@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useEffect, useRef, useState } from "react";
 import {
   saveRepaymentRecovery,
@@ -192,9 +193,7 @@ export function CustomerRepayment({
     try {
       const db = supabase as any;
 
-      const { data, error } = await db.rpc(
-        "neo_ar_record_customer_payment",
-        {
+      const { data, error } = await guardedRpc(db, "neo_ar_record_customer_payment", {
           _invoice: input.invoiceId,
           _amount: amount,
           _method: input.method,
@@ -204,8 +203,7 @@ export function CustomerRepayment({
           _campaign: null,
           _intent_key: input.intentKey,
           _account: input.accountId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

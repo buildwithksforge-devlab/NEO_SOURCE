@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -129,10 +130,7 @@ export function BillReopening({
 
     queryFn:async():Promise<Context>=>{
 
-      const {data,error}=await db.rpc(
-        "neo_pos_bill_reopening_execution_context",
-        {_order:orderId}
-      );
+      const {data,error}=await guardedRpc(db, "neo_pos_bill_reopening_execution_context", {_order:orderId});
 
       if(error) throw new Error(error.message);
 
@@ -220,10 +218,7 @@ export function BillReopening({
 
       setAttempt(next);
 
-      const {data,error}=await db.rpc(
-        next.command,
-        next.payload
-      );
+      const {data,error}=await guardedRpc(db, next.command, next.payload);
 
       if(error) throw new Error(error.message);
 

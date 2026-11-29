@@ -26,6 +26,7 @@ import {
   type OnboardingDomain,
 } from "@/lib/onboarding/domains";
 import { downloadCsv } from "@/lib/onboarding/parse";
+import { adapterFor } from "@/lib/onboarding/adapters";
 import {
   DISCARDABLE_STAGES,
   isEngineBatch,
@@ -156,6 +157,10 @@ function OnboardingCentre() {
   const adopt = useAdoptBatch();
 
   const domain = useMemo(() => domainByKey(domainKey) ?? ONBOARDING_DOMAINS[0]!, [domainKey]);
+  const canUseImport = (candidate: OnboardingDomain) =>
+    !adapterFor(candidate.key)?.operational ||
+    ((isAdmin || can("migration", "create")) && (isAdmin || can("migration", "edit")) &&
+      can(candidate.capability.module, candidate.capability.action));
   const prerequisites = useMemo(() => prerequisiteDomains(domain), [domain]);
   const visibleRows = useMemo(
     () => (rows.data ?? []).filter((row) => rowFilter === "all" || rowState(row).key === rowFilter),
@@ -180,7 +185,7 @@ function OnboardingCentre() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Hotel Data Onboarding</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Migration Centre</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           Choose what you are bringing into NEØ. Each data type tells you what is expected before you upload
           anything — and when you do upload, NEØ reads your file as you already keep it.
@@ -245,10 +250,12 @@ function OnboardingCentre() {
             <FileSpreadsheet aria-hidden className="mr-2 size-4" />
             Completed example
           </Button>
-          <Button disabled={!domain.supported} onClick={() => setWizardOpen(true)}>
-            <Upload aria-hidden className="mr-2 size-4" />
-            Upload existing data
-          </Button>
+          {canUseImport(domain) ? (
+            <Button disabled={!domain.supported} onClick={() => setWizardOpen(true)}>
+              <Upload aria-hidden className="mr-2 size-4" />
+              Upload existing data
+            </Button>
+          ) : null}
         </div>
 
         <div className="mt-5 grid gap-4 lg:grid-cols-3">
@@ -358,7 +365,7 @@ function OnboardingCentre() {
                         <Button variant="ghost" size="sm" onClick={() => setSelectedBatch(id)}>
                           Inspect
                         </Button>
-                        {continuable ? (
+                        {continuable && canUseImport(domainByKey(String(batch["data_type"])) ?? domain) ? (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -382,7 +389,7 @@ function OnboardingCentre() {
                             Continue
                           </Button>
                         ) : null}
-                        {!batch["reversed_at"] && Number(batch["imported_rows"] ?? 0) > 0 ? (
+                        {!adapterFor(String(batch["data_type"]))?.operational && !batch["reversed_at"] && Number(batch["imported_rows"] ?? 0) > 0 ? (
                           <Button
                             variant="ghost"
                             size="sm"

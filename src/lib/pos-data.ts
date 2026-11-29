@@ -553,14 +553,11 @@ export function usePosFullPeriodFinancialEvidence(
       to,
     ),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "neo_pos_full_period_financial_evidence" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_pos_full_period_financial_evidence" as never, {
           _from: from,
           _to: to,
           _branch: branchId ?? null,
-        } as never,
-      );
+        } as never);
 
       if (error) throw error;
 
@@ -636,17 +633,11 @@ export function usePosFinanceRoomTransferRegister(
         offset <= maximumRows;
         offset += pageSize
       ) {
-        const { data, error, count } = await supabase
-          .rpc(
-            "neo_pos_finance_room_transfer_register" as never,
-            {
+        const { data, error, count } = await guardedRpc(supabase, "neo_pos_finance_room_transfer_register" as never, {
               _from: from,
               _to: to,
               _branch: branchId ?? null,
-            } as never,
-            { count: "exact" },
-          )
-          .range(offset, offset + pageSize - 1);
+            } as never, { count: "exact" }, { from: offset, to: offset + pageSize - 1 });
 
         if (error) throw error;
 
@@ -731,14 +722,11 @@ export function usePosCollectionEvidence(
       to,
     ),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "neo_employee_pos_collection_evidence" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_employee_pos_collection_evidence" as never, {
           _from: from,
           _to: to,
           _branch: branchId ?? null,
-        } as never,
-      );
+        } as never);
 
       if (error) throw error;
 
@@ -831,14 +819,11 @@ export function useTeamPosPerformance(from: string, to: string) {
     ],
     enabled: Boolean(organizationId && user?.id && from && to),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "neo_employee_pos_performance" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_employee_pos_performance" as never, {
           _from: from,
           _to: to,
           _branch: branchId ?? null,
-        } as never,
-      );
+        } as never);
 
       if (error) throw error;
 
@@ -864,14 +849,11 @@ export function useMyPosPerformance(from: string, to: string) {
     ],
     enabled: Boolean(organizationId && user?.id && from && to),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "neo_employee_pos_performance" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_employee_pos_performance" as never, {
           _from: from,
           _to: to,
           _branch: branchId ?? null,
-        } as never,
-      );
+        } as never);
 
       if (error) throw error;
 
@@ -1040,17 +1022,14 @@ export function useMyHandledPosOrders(
     queryFn: async (): Promise<MyHandledPosOrder[]> => {
       const safePage = Math.max(0, Math.floor(page));
 
-      const { data, error } = await supabase.rpc(
-        "neo_pos_my_order_history" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_pos_my_order_history" as never, {
           _from: fromDate || null,
           _to: toDate || null,
           _branch: branchId || null,
           _closed_only: closedOnly,
           _limit: 50,
           _offset: safePage * 50,
-        } as never,
-      );
+        } as never);
 
       if (error) {
         throw error;

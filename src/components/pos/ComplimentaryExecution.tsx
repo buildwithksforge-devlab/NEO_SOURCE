@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -81,10 +82,7 @@ export function ComplimentaryExecution({
 
     queryFn:async ():Promise<Context> => {
 
-      const {data,error} = await db.rpc(
-        "neo_pos_complimentary_context",
-        {_order:orderId}
-      );
+      const {data,error} = await guardedRpc(db, "neo_pos_complimentary_context", {_order:orderId});
 
       if (error) throw new Error(error.message);
 

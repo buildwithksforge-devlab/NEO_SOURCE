@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -49,14 +50,11 @@ export function useCashierPersonalCollections(
       // Read-only query. Existing database RLS remains authoritative.
       const db = supabase as any;
 
-      const { data, error } = await db.rpc(
-        "neo_cashier_personal_collection_history",
-        {
+      const { data, error } = await guardedRpc(db, "neo_cashier_personal_collection_history", {
           _branch: branchId,
           _from: from,
           _to: to,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

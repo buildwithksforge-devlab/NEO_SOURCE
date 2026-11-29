@@ -495,14 +495,18 @@ export function useBranchThresholds() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("stock_branch_thresholds")
-        .select("stock_item_id, reorder_point, par_level")
+        .select("stock_item_id, reorder_point, par_level, min_level, max_level")
         .eq("branch_id", branchId as string);
       if (error) throw error;
-      const byItem = new Map<string, { reorder: number | null; par: number | null }>();
+      const byItem = new Map<string, {
+        reorder: number | null; par: number | null; min: number | null; max: number | null;
+      }>();
       for (const row of (data ?? []) as unknown as Row[]) {
         byItem.set(String(row["stock_item_id"]), {
           reorder: row["reorder_point"] === null ? null : Number(row["reorder_point"]),
           par: row["par_level"] === null ? null : Number(row["par_level"]),
+          min: row["min_level"] == null ? null : Number(row["min_level"]),
+          max: row["max_level"] == null ? null : Number(row["max_level"]),
         });
       }
       return byItem;

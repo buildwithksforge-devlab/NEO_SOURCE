@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -64,12 +65,9 @@ export function SupplierLpoResponseRegister() {
     refetchInterval: expanded ? 15000 : false,
 
     queryFn: async () => {
-      const { data,error } = await db.rpc(
-        "neo_procurement_supplier_lpo_responses",
-        {
+      const { data,error } = await guardedRpc(db, "neo_procurement_supplier_lpo_responses", {
           _branch: branchId ?? null,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

@@ -1,3 +1,5 @@
+import { ErrorState } from "@/components/common/StateSystem";
+import { NeoDatePicker } from "@/components/common/DatePicker";
 import {outstandingPaidBill} from '@/lib/pos-payment-display';
 import { Fragment, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -76,10 +78,12 @@ function MyPosPerformanceCard({
           Loading personal performance...
         </p>
       ) : performance.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          Performance information is unavailable:{" "}
-          {performance.error.message}
-        </p>
+        <ErrorState
+          error={performance.error}
+          title="Performance information is unavailable"
+          onRetry={() => { void performance.refetch(); }}
+          inline
+        />
       ) : !result ? (
         <p className="text-sm text-muted-foreground">
           No attributed POS activity was found for this period.
@@ -241,24 +245,22 @@ function OrdersPage() {
           </SelectContent>
         </Select>
 
-        <Input
-          type="date"
-          aria-label="Orders from date"
+        <NeoDatePicker
+          ariaLabel="Orders from date"
           className="w-44"
           value={fromDate}
-          onChange={(e) => {
-            setFromDate(e.target.value);
+          onChange={(value) => {
+            setFromDate(value);
             setPage(0);
           }}
         />
 
-        <Input
-          type="date"
-          aria-label="Orders to date"
+        <NeoDatePicker
+          ariaLabel="Orders to date"
           className="w-44"
           value={toDate}
-          onChange={(e) => {
-            setToDate(e.target.value);
+          onChange={(value) => {
+            setToDate(value);
             setPage(0);
           }}
         />

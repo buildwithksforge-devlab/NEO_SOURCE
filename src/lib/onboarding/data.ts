@@ -64,6 +64,7 @@ export const RESOLVABLE_MASTER_TARGETS: RelationshipTarget[] = [
   "supplier",
   "room",
   "store",
+  "stock_item",
   "department",
   "employee",
   ...NAMED_MASTER_SOURCES.map(([target]) => target),
@@ -96,11 +97,25 @@ export function useOnboardingMasters(domain: OnboardingDomain | undefined) {
         toOption: (row: Record<string, unknown>) => MasterOption,
         scoped = true,
       ): Promise<MasterOption[]> => {
-        let query = db.from(table).select(select).limit(2000);
-        if (scoped && branchId) query = query.or(`branch_id.eq.${branchId},branch_id.is.null`);
-        const { data, error } = await query;
-        if (error) return [];
-        return ((data ?? []) as Record<string, unknown>[]).map(toOption).filter((o) => o.label);
+        const options: MasterOption[] = [];
+        const pageSize = 500;
+        for (let offset = 0; ; offset += pageSize) {
+          let page = db.from(table).select(select).order("id").range(offset, offset + pageSize - 1);
+          if (scoped && branchId) {
+            page = domain?.key === "opening_stock" && table === "stock_locations"
+              ? page.eq("branch_id", branchId)
+              : page.or(`branch_id.eq.${branchId},branch_id.is.null`);
+          }
+          if (table === "stock_items") page = page.eq("organization_id", organizationId).eq("active", true);
+          const { data, error } = await page;
+          if (error) {
+            if (table === "stock_items") throw error;
+            return [];
+          }
+          const rows = (data ?? []) as Record<string, unknown>[];
+          options.push(...rows.map(toOption).filter((option) => option.label));
+          if (rows.length < pageSize) return options;
+        }
       };
 
       if (targets.includes("asset_category")) {
@@ -134,6 +149,13 @@ export function useOnboardingMasters(domain: OnboardingDomain | undefined) {
           id: String(r["id"]),
           label: String(r["name"] ?? ""),
           aliases: r["code"] ? [String(r["code"])] : [],
+        }));
+      }
+      if (targets.includes("stock_item")) {
+        masters.stock_item = await load("stock_items", "id, name, sku", (row) => ({
+          id: String(row["id"]),
+          label: String(row["name"] ?? ""),
+          aliases: row["sku"] ? [String(row["sku"])] : [],
         }));
       }
       // Named masters that behave alike: a label plus an optional code alias.
@@ -196,7 +218,7 @@ export function useExistingIdentities(domain: OnboardingDomain | undefined) {
     staleTime: 30_000,
     queryFn: async () => {
       const map = new Map<string, string>();
-      if (!domain || !adapter) return map;
+      if (!domain || !adapter || adapter.operational) return map;
       const columns = ["id", ...new Set(adapter.identityColumns)].join(", ");
       let query = db.from(adapter.table).select(columns).limit(5000);
       if (adapter.branchScoped && branchId) query = query.eq("branch_id", branchId);
@@ -275,14 +297,22 @@ export function useOnboardingBatchRows(batchId: string | null, limit = 400) {
     queryKey: [...KEY, "rows", batchId, limit],
     enabled: Boolean(batchId),
     queryFn: async () => {
-      const { data, error } = await db
-        .from("data_migration_rows")
-        .select("*")
-        .eq("batch_id", batchId)
-        .order("row_number", { ascending: true })
-        .limit(limit);
-      if (error) throw error;
-      return (data ?? []) as BatchRow[];
+      const rows: BatchRow[] = [];
+      const pageSize = 500;
+      for (let offset = 0; offset < limit; offset += pageSize) {
+        const end = Math.min(limit, offset + pageSize);
+        const { data, error } = await db
+          .from("data_migration_rows")
+          .select("*")
+          .eq("batch_id", batchId)
+          .order("row_number", { ascending: true })
+          .range(offset, end - 1);
+        if (error) throw error;
+        const page = (data ?? []) as BatchRow[];
+        rows.push(...page);
+        if (page.length < end - offset) break;
+      }
+      return rows;
     },
   });
 }
@@ -698,17 +728,22 @@ export type StagedBatchInput = {
 export function useStageBatch() {
   const { organizationId, user } = useAuth();
   const branchId = useWriteBranchId();
+  const { branchId: selectedProperty } = useActivePropertyFilter();
   const qc = useQueryClient();
 
   return useMutation({
     mutationFn: async (input: StagedBatchInput) => {
+      const operational = adapterFor(input.domain.key)?.operational;
+      if (operational && !selectedProperty) {
+        throw new Error("Select a property before staging inventory onboarding.");
+      }
       const stage = input.ready ? "ready" : "prepared";
       const common = {
         data_type: input.domain.key,
         target_module: input.domain.module,
         entry_point: input.entryPoint,
-        status: stage,
-        stage,
+        status: "prepared",
+        stage: "prepared",
         source_filename: `${input.filename}${input.sheet ? ` · ${input.sheet}` : ""}`,
         row_count: input.prepared.length,
         valid_rows: input.prepared.filter((r) => r.action !== "skip").length,
@@ -724,13 +759,13 @@ export function useStageBatch() {
 
       let batch: BatchRow;
       if (input.batchId) {
-        const { data, error } = await db
+        let update = db
           .from("data_migration_batches")
           .update(common)
           .eq("id", input.batchId)
-          .in("stage", ["draft", "prepared", "ready"])
-          .select()
-          .maybeSingle();
+          .in("stage", ["draft", "prepared", "ready"]);
+        if (operational) update = update.eq("branch_id", selectedProperty);
+        const { data, error } = await update.select().maybeSingle();
         if (error) throw error;
         if (!data) throw new Error("This batch can no longer be prepared — it has already been imported.");
         batch = data as BatchRow;
@@ -747,7 +782,7 @@ export function useStageBatch() {
           .insert({
             ...common,
             organization_id: organizationId,
-            branch_id: branchId,
+            branch_id: operational ? selectedProperty : branchId,
             reference: reference("IMP"),
             created_by: user?.id ?? null,
           })
@@ -784,6 +819,15 @@ export function useStageBatch() {
       for (let i = 0; i < payload.length; i += 500) {
         const { error: rowError } = await db.from("data_migration_rows").insert(payload.slice(i, i + 500));
         if (rowError) throw rowError;
+      }
+
+      if (stage === "ready") {
+        const { data: readyBatch, error } = await db.from("data_migration_batches")
+          .update({ stage, status: stage }).eq("id", batch["id"]).eq("stage", "prepared")
+          .select("id").maybeSingle();
+        if (error) throw error;
+        if (!readyBatch) throw new Error("The staged batch changed before it could be marked ready.");
+        batch = { ...batch, stage, status: stage };
       }
 
       await logAudit({
@@ -824,6 +868,7 @@ type ExecuteResult = { imported: number; failed: number; remaining: number };
 export function useRunImport() {
   const { organizationId, user } = useAuth();
   const branchId = useWriteBranchId();
+  const { branchId: selectedProperty } = useActivePropertyFilter();
   const qc = useQueryClient();
 
   return useMutation({
@@ -855,6 +900,24 @@ export function useRunImport() {
       if (adapter.branchRequired && !branchId) {
         throw new Error(`${domain.label} records belong to a specific property. Select a property, then run the import.`);
       }
+      if (adapter.operational) {
+        if (!selectedProperty || batch["branch_id"] !== selectedProperty) {
+          throw new Error("Select the property that owns this batch before importing it.");
+        }
+        let after = 0;
+        for (;;) {
+          const { data, error } = await guardedRpc(db, "neo_run_inventory_onboarding", {
+            _batch: input.batchId, _after: after,
+          } as never);
+          if (error) throw new Error(error.message);
+          const result = data as (ExecuteResult & { next_row: number; more: boolean }) | null;
+          if (!result || (result.more && result.next_row <= after)) {
+            throw new Error("The inventory import did not confirm progress.");
+          }
+          if (!result.more) return result;
+          after = result.next_row;
+        }
+      }
       const identifierPolicy = adapter.generated ? domain.identifierPolicies?.[adapter.generated.field] : undefined;
 
       await db
@@ -862,16 +925,23 @@ export function useRunImport() {
         .update({ stage: "importing", status: "importing" })
         .eq("id", input.batchId);
 
-      const { data: pendingData, error: pendingError } = await db
-        .from("data_migration_rows")
-        .select("id, row_number, normalized_values, action, duplicate_of, severity")
-        .eq("batch_id", input.batchId)
-        .is("imported_at", null)
-        .in("action", ["create", "update"])
-        .order("row_number", { ascending: true })
-        .limit(10000);
-      if (pendingError) throw pendingError;
-      const pending = (pendingData ?? []) as BatchRow[];
+      const pending: BatchRow[] = [];
+      let after = 0;
+      for (;;) {
+        const { data, error } = await db.from("data_migration_rows")
+          .select("id, row_number, normalized_values, action, duplicate_of, severity")
+          .eq("batch_id", input.batchId)
+          .gt("row_number", after)
+          .is("imported_at", null)
+          .in("action", ["create", "update"])
+          .order("row_number", { ascending: true })
+          .limit(500);
+        if (error) throw error;
+        const page = (data ?? []) as BatchRow[];
+        pending.push(...page);
+        if (page.length < 500) break;
+        after = Number(page[page.length - 1]?.["row_number"]);
+      }
 
       const generating = input.generateIdentifiers && Boolean(adapter.generated);
       let identifierSeed =
@@ -1014,6 +1084,9 @@ export function useReverseBatch() {
         .maybeSingle();
       const adapter = adapterFor(String((batchRow as BatchRow | null)?.["data_type"] ?? ""));
       if (!adapter) throw new Error("This batch's data type has no destination in NEØ, so it cannot be reversed here.");
+      if (adapter.operational) {
+        throw new Error("Use stock reconciliation or a new threshold import to correct completed inventory work.");
+      }
 
       const { data, error } = await db
         .from("data_migration_rows")

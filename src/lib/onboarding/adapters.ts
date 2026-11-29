@@ -49,6 +49,8 @@ export type DomainAdapter = {
   invalidate?: string[];
   /** Destinations that do not record who created the row. */
   noCreatedBy?: boolean;
+  /** Uses a ledger-aware command instead of generic row writes and deletion. */
+  operational?: boolean;
 };
 
 const t = (column: string, from = column): WriteRule => ({ column, from, kind: "text" });
@@ -259,6 +261,8 @@ const ADAPTERS: DomainAdapter[] = [
       n("min_level"),
       n("max_level"),
       n("par_level"),
+      n("reorder_point"),
+      n("reorder_quantity"),
       rel("default_location_id", "default_location"),
       rel("preferred_supplier_id", "preferred_supplier"),
       n("container_volume_ml"),
@@ -266,6 +270,22 @@ const ADAPTERS: DomainAdapter[] = [
     ],
     dependents: [{ table: "stock_movements", column: "stock_item_id" }],
     invalidate: ["inventory"],
+  },
+  {
+    key: "opening_stock", table: "stock_movements", branchScoped: true, branchRequired: true,
+    identityColumns: ["stock_item_id", "location_id", "batch_number", "expiry_date"],
+    write: [
+      rel("stock_item_id","stock_item"), rel("location_id","store"), n("quantity"), t("unit"),
+      n("unit_cost"), t("batch_number"), d("expiry_date"),
+    ],
+    operational: true, invalidate: ["inventory"],
+  },
+  {
+    key: "stock_thresholds", table: "stock_branch_thresholds", branchScoped: true, branchRequired: true,
+    identityColumns: ["stock_item_id"],
+    write: [rel("stock_item_id","stock_item"), n("min_level"), n("max_level"),
+      n("reorder_point"), n("par_level"), n("reorder_quantity")],
+    operational: true, invalidate: ["inventory"],
   },
   {
     key: "guests",

@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { PosHandoffRecoveryCard } from "../components/pos/PosHandoffRecoveryCard";
 
 const neoHandoffRpc = async (
@@ -7,10 +8,7 @@ const neoHandoffRpc = async (
   data: unknown;
   error: { message: string } | null;
 }> => {
-  const result = await supabase.rpc(
-    name as never,
-    args as never
-  );
+  const result = await guardedRpc(supabase, name as never, args as never);
 
   return {
     data: result.data,

@@ -10,12 +10,13 @@
  * ledger; nothing here changes a balance.
  */
 import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Boxes, Search, Wine } from "lucide-react";
 import { PageHeader, SectionCard, StatCard, StatusPill, TableScroll } from "@/components/common/DataDisplay";
 import { OpsGuard } from "@/components/operations/OpsShared";
 import { QueryState } from "@/components/common/StateSystem";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -34,6 +35,7 @@ import {
 import { formatQuantity, num, type Row } from "@/lib/inventory";
 import { useStockItems, useStockLocations } from "@/lib/inventory-data";
 import { formatMl, useAllOpenContainers } from "@/lib/bottle-stock";
+import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/_shell/inventory/by-store")({
   head: () => ({
@@ -77,6 +79,7 @@ type StoreLine = {
 };
 
 function StockByStorePage() {
+  const { can, isAdmin } = useAuth();
   const locations = useStockLocations();
   const items = useStockItems();
   const open = useAllOpenContainers();
@@ -145,6 +148,12 @@ function StockByStorePage() {
       <PageHeader
         title="Stock by Store"
         description="Sealed containers and open millilitres held in one store. The two are reported apart, the way a bar counts them."
+        actions={(isAdmin || (can("migration", "view") && can("migration", "create") && can("migration", "edit"))) &&
+          can("inventory", "stock.manage") ? (
+          <Button variant="outline" asChild>
+            <Link to="/platform/migration" search={{ domain: "opening_stock" }}>Import opening stock</Link>
+          </Button>
+        ) : undefined}
       />
 
       <SectionCard

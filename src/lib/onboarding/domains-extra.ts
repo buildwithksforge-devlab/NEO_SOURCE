@@ -246,7 +246,9 @@ const STOCK_ITEM_FIELDS: DomainField[] = [
   f({ key: "base_unit", label: "Base unit", requirement: "recommended", meaning: "The unit you hold stock in.", aliases: ["unit", "uom", "base unit", "stock unit"] }),
   f({ key: "purchase_unit", label: "Purchase unit", meaning: "The unit you buy in.", aliases: ["purchase unit", "order unit", "buying unit"] }),
   f({ key: "purchase_to_base", label: "Units per purchase unit", format: "money", meaning: "How many base units one purchase unit contains.", aliases: ["conversion", "pack size", "units per case", "factor"] }),
-  f({ key: "min_level", label: "Minimum level", format: "money", meaning: "Level at which the item is short.", aliases: ["min", "minimum", "min level", "reorder level"] }),
+  f({ key: "min_level", label: "Minimum level", format: "money", meaning: "Safety stock in the item's base unit.", aliases: ["min", "minimum", "min level"] }),
+  f({ key: "reorder_point", label: "Reorder point", format: "money", meaning: "Quantity at or below which replenishment is recommended.", aliases: ["reorder point", "reorder level"] }),
+  f({ key: "reorder_quantity", label: "Reorder quantity", format: "money", meaning: "Fixed replenishment quantity when used.", aliases: ["reorder quantity", "order quantity"] }),
   f({ key: "max_level", label: "Maximum level", format: "money", meaning: "Level you do not hold above.", aliases: ["max", "maximum", "max level"] }),
   f({ key: "par_level", label: "Par level", format: "money", meaning: "Working level for the holding store.", aliases: ["par", "par level"] }),
   f({
@@ -403,6 +405,19 @@ const ACCOUNT_FIELDS: DomainField[] = [
   }),
   DESCRIPTION,
   f({ key: "currency", label: "Currency", meaning: "The currency the account is kept in.", aliases: ["currency", "ccy"] }),
+];
+
+const EXISTING_STOCK_ITEM = f({
+  key: "stock_item", label: "Stock item", requirement: "required",
+  meaning: "Match an active inventory item by SKU or name.", aliases: ["sku", "item", "stock item", "item code"],
+  relationship: "stock_item",
+});
+
+const THRESHOLD_FIELDS: DomainField[] = [
+  EXISTING_STOCK_ITEM,
+  ...(["min_level","reorder_point","par_level","max_level"] as const).map((key) =>
+    f({ ...STOCK_ITEM_FIELDS.find((field) => field.key === key)!, requirement: "required" })),
+  STOCK_ITEM_FIELDS.find((field) => field.key === "reorder_quantity")!,
 ];
 
 // -------------------------------------------------------------- the family
@@ -825,18 +840,53 @@ export const EXTRA_DOMAINS: OnboardingDomain[] = [
     fields: [],
     duplicateKeys: [],
   }),
-  planned({
+  {
     key: "opening_stock",
     label: "Opening Stock",
     module: "inventory",
     stage: "opening",
     blurb: "Your stock position on day one. It moves quantities and value, so it must post through the stock ledger rather than be written as rows.",
-    capability: { module: "inventory", action: "counts.create" },
-    linksTo: ["store"],
+    supported: true,
+    capability: { module: "inventory", action: "stock.manage" },
+    linksTo: ["stock_item","store"],
     dependsOn: ["stock_items", "stores"],
-    fields: [],
-    duplicateKeys: [],
-  }),
+    fields: [
+      EXISTING_STOCK_ITEM,
+      f({ key: "store", label: "Destination store", requirement: "required", relationship: "store",
+        meaning: "Choose the exact Main Store or departmental store holding this stock.", aliases: ["store", "location", "warehouse"] }),
+      f({ key: "quantity", label: "Opening quantity", requirement: "required", format: "money",
+        meaning: "Physical stock on hand for this row.", aliases: ["quantity", "qty", "opening quantity"] }),
+      f({ key: "unit", label: "Unit", requirement: "required",
+        meaning: "Unit used for both quantity and unit cost.", aliases: ["unit", "uom", "stock unit"] }),
+      f({ key: "unit_cost", label: "Unit cost", requirement: "required", format: "money",
+        meaning: "Cost per entered unit in the property's currency. Enter zero for verified zero-cost stock.", aliases: ["unit cost", "cost"] }),
+      f({ key: "batch_number", label: "Lot number",
+        meaning: "Required for batch-tracked stock.", aliases: ["lot", "lot number", "batch", "batch number"] }),
+      f({ key: "expiry_date", label: "Expiry date", format: "date",
+        meaning: "Required for expiry-tracked stock.", aliases: ["expiry", "expiration", "expiry date"] }),
+    ],
+    duplicateKeys: [["stock_item","store","batch_number","expiry_date"]],
+    example: [
+      { stock_item: "EX-100", store: "Main Store", quantity: "20", unit: "kg",
+        unit_cost: "100", batch_number: "LOT-001", expiry_date: "2027-12-31" },
+      { stock_item: "EX-100", store: "Kitchen Store", quantity: "5", unit: "kg",
+        unit_cost: "100", batch_number: "LOT-001", expiry_date: "2027-12-31" },
+    ],
+  },
+  {
+    key: "stock_thresholds",
+    label: "Stock Replenishment Settings",
+    module: "inventory",
+    stage: "opening",
+    blurb: "Set minimum, maximum, PAR and reorder quantities for existing stock items in the selected property.",
+    supported: true,
+    capability: { module: "inventory", action: "items.manage" },
+    linksTo: ["stock_item"],
+    dependsOn: ["stock_items"],
+    fields: THRESHOLD_FIELDS,
+    duplicateKeys: [["stock_item"]],
+    example: [{stock_item:"EX-100",min_level:"5",reorder_point:"8",par_level:"15",max_level:"20",reorder_quantity:""}],
+  },
   planned({
     key: "opening_balances",
     label: "Opening Balances",

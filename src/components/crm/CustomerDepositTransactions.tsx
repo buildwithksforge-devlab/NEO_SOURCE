@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -149,13 +150,10 @@ export function CustomerDepositTransactions({
 
     queryFn:async ():Promise<Context> => {
 
-      const {data,error} = await db.rpc(
-        "neo_customer_deposit_transaction_context",
-        {
+      const {data,error} = await guardedRpc(db, "neo_customer_deposit_transaction_context", {
           _branch:branchId,
           _customer:customerId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 
@@ -210,10 +208,7 @@ export function CustomerDepositTransactions({
 
       setUnresolved(attempt);
 
-      const {data,error} = await db.rpc(
-        attempt.command,
-        attempt.payload
-      );
+      const {data,error} = await guardedRpc(db, attempt.command, attempt.payload);
 
       if (error) throw new Error(error.message);
 
@@ -280,15 +275,12 @@ export function CustomerDepositTransactions({
 
     try {
 
-      const {data,error} = await db.rpc(
-        "neo_customer_deposit_attempt_status",
-        {
+      const {data,error} = await guardedRpc(db, "neo_customer_deposit_attempt_status", {
           _branch:branchId,
           _customer:customerId,
           _command:unresolved.command,
           _intent_key:unresolved.key,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

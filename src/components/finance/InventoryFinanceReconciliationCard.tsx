@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,10 +28,7 @@ export function InventoryFinanceReconciliationCard() {
     queryKey,
     enabled: Boolean(organizationId && user?.id),
     queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "neo_inventory_finance_exceptions" as never,
-        { _limit: 100, _branch: branchId ?? null } as never
-      );
+      const { data, error } = await guardedRpc(supabase, "neo_inventory_finance_exceptions" as never, { _limit: 100, _branch: branchId ?? null } as never);
 
       if (error) throw error;
 
@@ -72,14 +70,8 @@ export function InventoryFinanceReconciliationCard() {
 
     try {
       const result = kind === "consumption"
-        ? await supabase.rpc(
-            "neo_retry_inventory_consumption_finance" as never,
-            { _event_id: id } as never
-          )
-        : await supabase.rpc(
-            "neo_retry_inventory_restoration_finance" as never,
-            { _reversal_id: id } as never
-          );
+        ? await guardedRpc(supabase, "neo_retry_inventory_consumption_finance" as never, { _event_id: id } as never)
+        : await guardedRpc(supabase, "neo_retry_inventory_restoration_finance" as never, { _reversal_id: id } as never);
 
       if (result.error) throw result.error;
 

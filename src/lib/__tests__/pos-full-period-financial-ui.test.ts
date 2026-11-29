@@ -79,7 +79,8 @@ describe("NEO full-period financial UI integration", () => {
     )[0];
 
     expect(hook).toBeDefined();
-    expect(hook).toContain("supabase.rpc(");
+    expect(hook).toContain("guardedRpc(supabase,");
+    expect(hook).not.toContain("supabase.rpc(");
     expect(hook).not.toContain(".insert(");
     expect(hook).not.toContain(".update(");
     expect(hook).not.toContain(".delete(");

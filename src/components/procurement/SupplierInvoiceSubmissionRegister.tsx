@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { SupplierSubmissionCapture } from "@/components/procurement/SupplierSubmissionCapture";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -48,14 +49,11 @@ export function SupplierInvoiceSubmissionRegister() {
       decision:string;
       reason:string;
     }) => {
-      const {data,error} = await db.rpc(
-        "neo_supplier_submission_review",
-        {
+      const {data,error} = await guardedRpc(db, "neo_supplier_submission_review", {
           _submission:input.id,
           _decision:input.decision,
           _reason:input.reason,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 
@@ -113,12 +111,9 @@ export function SupplierInvoiceSubmissionRegister() {
     refetchInterval:expanded ? 30000 : false,
 
     queryFn:async () => {
-      const {data,error} = await db.rpc(
-        "neo_supplier_invoice_submission_register",
-        {
+      const {data,error} = await guardedRpc(db, "neo_supplier_invoice_submission_register", {
           _branch:branchId ?? null,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

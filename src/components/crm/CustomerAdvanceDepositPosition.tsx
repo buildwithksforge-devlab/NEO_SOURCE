@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { CustomerDepositRefunds } from "@/components/crm/CustomerDepositRefunds";
 import { CustomerDepositTransactions } from "@/components/crm/CustomerDepositTransactions";
 import { useQuery } from "@tanstack/react-query";
@@ -44,13 +45,10 @@ export function CustomerAdvanceDepositPosition({
     ),
 
     queryFn: async () => {
-      const {data,error} = await db.rpc(
-        "neo_customer_advance_deposit_position",
-        {
+      const {data,error} = await guardedRpc(db, "neo_customer_advance_deposit_position", {
           _branch:branchId,
           _customer:customerId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

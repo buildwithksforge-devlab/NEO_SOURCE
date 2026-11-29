@@ -625,6 +625,104 @@ export function useProductionBatches() {
   });
 }
 
+export function useProductionMeasurementTemplate(
+  batchId?: string,
+) {
+  return useQuery({
+    queryKey: ["kitchen", "production-measurement-template", batchId],
+    enabled: Boolean(batchId),
+    queryFn: async () => {
+      const { data, error } = await guardedRpc(
+        supabase as never,
+        "neo_production_measurement_template",
+        { _batch: batchId },
+      );
+
+      if (error) throw new Error(error.message);
+
+      return (data ?? []) as unknown as Row[];
+    },
+  });
+}
+
+export function useSaveProductionMeasurements() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      batchId,
+      grossOutput,
+      outputWaste,
+      preparedAt,
+      useBy,
+      servingQuantity,
+      servingUnit,
+      inputs,
+    }: {
+      batchId: string;
+      grossOutput: number;
+      outputWaste: number;
+      preparedAt: string | null;
+      useBy: string | null;
+      servingQuantity: number | null;
+      servingUnit: string | null;
+      inputs: {
+        stock_item_id: string;
+        issued_quantity: number;
+        input_waste_quantity: number;
+        unit: string;
+      }[];
+    }) => {
+      const { data, error } = await guardedRpc(
+        supabase as never,
+        "neo_production_measurements_record",
+        {
+          _batch: batchId,
+          _gross_output: grossOutput,
+          _output_waste: outputWaste,
+          _prepared_at: preparedAt,
+          _use_by: useBy,
+          _serving_quantity: servingQuantity,
+          _serving_unit: servingUnit,
+          _inputs: inputs,
+        },
+      );
+
+      if (error) throw new Error(error.message);
+
+      const result = (data ?? {}) as {
+        ok?: boolean;
+        input_lines?: number;
+      };
+
+      if (
+        result.ok !== true ||
+        !result.input_lines ||
+        result.input_lines <= 0
+      ) {
+        throw new Error(
+          "Production measurements were not confirmed.",
+        );
+      }
+
+      return result;
+    },
+    onSuccess: () => {
+      toast.success("Actual production measurements saved.");
+      void qc.invalidateQueries({
+        queryKey: ["kitchen", "batches"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [
+          "kitchen",
+          "production-measurement-template",
+        ],
+      });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+}
+
 export function useSaveBatch() {
   const qc = useQueryClient();
   const ctx = useCtx();
@@ -718,6 +816,12 @@ const BATCH_POST_REASONS: Record<string, string> = {
   forbidden: "That batch belongs to another property.",
   not_permitted: "You do not have permission to post production to stock.",
   no_actual_quantity: "Record the gross quantity produced before posting.",
+  input_measurements_required:
+    "Record the actual raw materials issued and their input wastage before making this batch available.",
+  recipe_changed_since_measurement:
+    "The approved recipe changed after measurements were recorded. Review and save the actual inputs again.",
+  output_stock_item_unavailable:
+    "The recipe’s prepared output item is unavailable for this property.",
   negative_waste: "Waste quantity cannot be negative.",
   waste_exceeds_production: "Waste quantity cannot be greater than the gross quantity produced.",
   no_recipe: "This batch has no recipe, so its ingredients are unknown.",
@@ -729,8 +833,7 @@ const BATCH_POST_REASONS: Record<string, string> = {
 };
 
 /**
- * Make prepared quantity available for sale. Ingredient stock is posted once,
- * when fulfilment consumes the batch.
+ * Post measured ingredient usage and make the finished output available for sale.
  */
 export function usePostProductionBatch() {
   const qc = useQueryClient();
@@ -741,13 +844,15 @@ export function usePostProductionBatch() {
         _location: input.locationId ?? null,
       });
       if (error) throw new Error(error.message);
-      const result = (data ?? {}) as { ok?: boolean; reason?: string };
+      const result = (data ?? {}) as {
+        ok?: boolean; reason?: string; finance_posting?: { status?: string };
+      };
       if (result.ok !== true) {
         throw new Error(
           BATCH_POST_REASONS[result.reason ?? ""] ?? "That batch could not be posted.",
         );
       }
-      return result as { ok: true; reason?: string };
+      return result;
     },
     onSuccess: (result) => {
       toast.success(
@@ -755,10 +860,32 @@ export function usePostProductionBatch() {
           ? "This production batch was already recorded."
           : "Batch is available for service.",
       );
+      if (result.finance_posting?.status === "failed") {
+        toast.warning("Stock posted. Production accounting needs review.");
+      }
       void qc.invalidateQueries({ queryKey: ["kitchen", "batches"] });
       void qc.invalidateQueries({ queryKey: ["inventory"] });
     },
     onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+export function useRetryProductionFinance() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (batchId: string) => {
+      const { data, error } = await guardedRpc(supabase as never, "neo_retry_production_finance", {
+        _batch: batchId,
+      });
+      if (error) throw new Error(error.message);
+      return (data ?? {}) as { status?: string };
+    },
+    onSuccess: ({ status }) => {
+      if (status === "posted" || status === "zero-value") toast.success("Production accounting verified.");
+      else toast.warning("Production accounting still needs review.");
+      void qc.invalidateQueries({ queryKey: ["kitchen", "batches"] });
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
 }
 

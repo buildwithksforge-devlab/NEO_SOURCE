@@ -152,9 +152,9 @@ function StockLevelsPage() {
       const categoryId = (row["category_id"] as string | null) ?? null;
       const category = categoryId ? categoryById.get(categoryId) : undefined;
       const group = category?.groupId ? groupById.get(category.groupId) : undefined;
-      const min = num(row["min_level"]);
       const id = String(row["id"]);
       const override = overrides?.get(id);
+      const min = override?.min ?? num(row["min_level"]);
       return {
         id,
         name: String(row["name"] ?? "Unnamed"),
@@ -163,7 +163,7 @@ function StockLevelsPage() {
         onHand: onHandOf(row, allowedLocations),
         min,
         reorder: override?.reorder ?? (num(row["reorder_point"]) || min),
-        par: override?.par ?? (num(row["par_level"]) || num(row["max_level"])),
+        par: override?.par ?? override?.max ?? (num(row["par_level"]) || num(row["max_level"])),
         active: row["active"] !== false,
         categoryId,
         categoryName: category?.name ?? "Not categorised",

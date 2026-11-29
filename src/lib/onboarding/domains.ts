@@ -36,6 +36,7 @@ export type RelationshipTarget =
   | "rate_plan"
   | "meal_plan"
   | "store"
+  | "stock_item"
   | "stock_item_group"
   | "stock_category"
   | "menu_category"
