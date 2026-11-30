@@ -33,7 +33,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatQuantity, num, type Row } from "@/lib/inventory";
-import { useStockItems, useStockLocations } from "@/lib/inventory-data";
+import { useStockItems, useStockLocations, useLocationReorderSuggestions } from "@/lib/inventory-data";
 import { formatMl, useAllOpenContainers } from "@/lib/bottle-stock";
 import { useAuth } from "@/lib/auth";
 
@@ -89,6 +89,7 @@ function StockByStorePage() {
 
   const locationRows = (locations.data ?? []) as Row[];
   const activeLocation = locationId || (locationRows[0] ? str(locationRows[0]["id"]) : "");
+  const replenishment = useLocationReorderSuggestions(activeLocation);
 
   const lines = useMemo<StoreLine[]>(() => {
     if (!activeLocation) return [];
@@ -194,6 +195,32 @@ function StockByStorePage() {
         <StatCard label="Bottles open" value={String(pourable.length)} icon={Wine} />
         <StatCard label="Open volume" value={formatMl(totalOpenMl)} hint="Across every open container in this store" />
       </div>
+
+      <SectionCard title="Replenishment">
+        <QueryState isLoading={replenishment.isLoading} error={replenishment.error}
+          isEmpty={!replenishment.data?.length}
+          empty="No replenishment recommendations for the selected store. Select a single property to review store settings.">
+          <TableScroll>
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Item</TableHead><TableHead>On hand</TableHead>
+                <TableHead>Reorder point</TableHead><TableHead>Recommended</TableHead><TableHead>Route</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{(replenishment.data ?? []).map((row) => (
+                <TableRow key={String(row["id"])}>
+                  <TableCell>{String(row["name"])}</TableCell>
+                  <TableCell>{String(row["on_hand"])} {String(row["base_unit"])}</TableCell>
+                  <TableCell>{String(row["reorder_point"])}</TableCell>
+                  <TableCell>{String(row["suggested_quantity"])} {String(row["base_unit"])}</TableCell>
+                  <TableCell>{row["replenishment_policy"] === "purchase-request"
+                    ? "Procurement purchase request" : "Internal Stores requisition"}</TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </TableScroll>
+        </QueryState>
+        {replenishment.error ? <Button variant="outline" onClick={() => void replenishment.refetch()}>Retry</Button> : null}
+      </SectionCard>
 
       <SectionCard
         title={`${str(storeName, "Store")} — sealed and open`}

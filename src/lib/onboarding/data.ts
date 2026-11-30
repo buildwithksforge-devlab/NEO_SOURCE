@@ -332,6 +332,8 @@ export function useAdoptBatch() {
         .update({ stage: "draft", status: "draft", entry_point: "data_migration" })
         .eq("id", batchId)
         .is("reversed_at", null)
+        .eq("imported_rows", 0)
+        .in("stage", ["draft", "prepared", "ready", "failed", "uploaded", "validated"])
         .select()
         .maybeSingle();
       if (error) throw error;
@@ -1154,4 +1156,23 @@ export function useReverseBatch() {
 /** Convenience for module entry points ("Import Assets" inside a module). */
 export function useDomainEntryPoint() {
   return useCallback((domainKey: string) => `/platform/migration?domain=${domainKey}`, []);
+}
+
+export function useCorrectInventoryImportRow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { row: BatchRow; values: Record<string, unknown>; reason: string }) => {
+      const { data, error } = await guardedRpc(db, "neo_correct_inventory_import_row", {
+        _row: String(input.row["id"]), _expected: input.row["normalized_values"],
+        _values: input.values, _reason: input.reason,
+      } as never);
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [...KEY] });
+      toast.success("Correction saved. Retry the failed rows to validate and post.");
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
 }

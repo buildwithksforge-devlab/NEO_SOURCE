@@ -415,9 +415,20 @@ const EXISTING_STOCK_ITEM = f({
 
 const THRESHOLD_FIELDS: DomainField[] = [
   EXISTING_STOCK_ITEM,
+  f({ key: "store", label: "Store", relationship: "store",
+    meaning: "Select a store for location settings. Leave blank to set the property fallback.",
+    aliases: ["store", "store_code", "location", "warehouse"] }),
+  f({ key: "base_unit", label: "Base unit", meaning: "Must match the stock item's base unit.",
+    aliases: ["base unit", "base_unit"] }),
   ...(["min_level","reorder_point","par_level","max_level"] as const).map((key) =>
     f({ ...STOCK_ITEM_FIELDS.find((field) => field.key === key)!, requirement: "required" })),
   STOCK_ITEM_FIELDS.find((field) => field.key === "reorder_quantity")!,
+  f({ key: "lead_time_days", label: "Lead time days", format: "integer",
+    meaning: "Expected replenishment lead time for this store.", aliases: ["lead_time_days", "lead time"] }),
+  f({ key: "minimum_order_quantity", label: "Minimum order quantity", format: "money",
+    meaning: "Minimum replenishment quantity for this store.", aliases: ["minimum_order_quantity", "moq"] }),
+  f({ key: "pack_size", label: "Pack size", format: "money",
+    meaning: "Round recommendations to this positive base-unit pack size.", aliases: ["pack_size", "pack size"] }),
 ];
 
 // -------------------------------------------------------------- the family
@@ -881,10 +892,10 @@ export const EXTRA_DOMAINS: OnboardingDomain[] = [
     blurb: "Set minimum, maximum, PAR and reorder quantities for existing stock items in the selected property.",
     supported: true,
     capability: { module: "inventory", action: "items.manage" },
-    linksTo: ["stock_item"],
+    linksTo: ["stock_item","store"],
     dependsOn: ["stock_items"],
     fields: THRESHOLD_FIELDS,
-    duplicateKeys: [["stock_item"]],
+    duplicateKeys: [["stock_item","store"]],
     example: [{stock_item:"EX-100",min_level:"5",reorder_point:"8",par_level:"15",max_level:"20",reorder_quantity:""}],
   },
   planned({

@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { ImportWizard } from "@/components/onboarding/ImportWizard";
+import { InventoryImportRowCorrection } from "@/components/onboarding/InventoryImportRowCorrection";
 import {
   ONBOARDING_DOMAINS,
   blankTemplateCsv,
@@ -35,6 +36,7 @@ import {
   useOnboardingBatches,
   useOnboardingBatchRows,
   useReverseBatch,
+  useRunImport,
 } from "@/lib/onboarding/data";
 
 export const Route = createFileRoute("/_shell/platform/migration")({
@@ -155,6 +157,7 @@ function OnboardingCentre() {
   const reverse = useReverseBatch();
   const discard = useDiscardBatch();
   const adopt = useAdoptBatch();
+  const runImport = useRunImport();
 
   const domain = useMemo(() => domainByKey(domainKey) ?? ONBOARDING_DOMAINS[0]!, [domainKey]);
   const canUseImport = (candidate: OnboardingDomain) =>
@@ -389,6 +392,14 @@ function OnboardingCentre() {
                             Continue
                           </Button>
                         ) : null}
+                        {adapterFor(String(batch["data_type"]))?.operational &&
+                          ["failed", "completed_with_exceptions", "importing", "ready"].includes(stage) &&
+                          canUseImport(domainByKey(String(batch["data_type"])) ?? domain) ? (
+                          <Button size="sm" variant="outline" disabled={runImport.isPending}
+                            onClick={() => runImport.mutate({ batchId: id, generateIdentifiers: false })}>
+                            {stage === "importing" ? "Resume import" : "Retry eligible rows"}
+                          </Button>
+                        ) : null}
                         {!adapterFor(String(batch["data_type"]))?.operational && !batch["reversed_at"] && Number(batch["imported_rows"] ?? 0) > 0 ? (
                           <Button
                             variant="ghost"
@@ -444,6 +455,20 @@ function OnboardingCentre() {
               </Button>
             ))}
             {rows.isLoading ? <span className="text-xs text-muted-foreground">Loading rows…</span> : null}
+            <Button size="sm" variant="outline" disabled={rows.isLoading}
+              onClick={() => {
+                const exceptions = (rows.data ?? []).filter((row) => rowState(row).key === "blocked");
+                const quote = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
+                downloadCsv("import-exceptions.csv", [
+                  ["row", "original_values", "corrected_values", "error"].map(quote).join(","),
+                  ...exceptions.map((row) => [
+                    row["row_number"], JSON.stringify(row["raw_values"]),
+                    JSON.stringify(row["normalized_values"]), row["error_message"] ?? JSON.stringify(row["errors"]),
+                  ].map(quote).join(",")),
+                ].join("\r\n"));
+              }}>
+              Download exceptions
+            </Button>
           </div>
           <div className="overflow-x-auto">
             <Table>
@@ -502,6 +527,14 @@ function OnboardingCentre() {
                               {message ? <li className="text-muted-foreground">{message}</li> : null}
                             </ul>
                           )}
+                          {(() => {
+                            const batch = (batches.data ?? []).find((candidate) => candidate["id"] === selectedBatch);
+                            const rowDomain = domainByKey(String(batch?.["data_type"]));
+                            return row["status"] === "failed" && !row["imported_at"] && rowDomain &&
+                              adapterFor(rowDomain.key)?.operational && canUseImport(rowDomain) ? (
+                              <InventoryImportRowCorrection row={row} domain={rowDomain} />
+                            ) : null;
+                          })()}
                         </TableCell>
                       </TableRow>
                     );

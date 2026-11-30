@@ -49157,6 +49157,43 @@ export type Database = {
         Args: { _item: string; _qty: number; _unit: string }
         Returns: number
       }
+      neo_property_reorder_suggestions: {
+        Args: { _branch: string }
+        Returns: {
+          id: string
+          branch_id: string
+          name: string
+          base_unit: string
+          on_hand: number
+          min_level: number
+          reorder_point: number
+          par_level: number
+          max_level: number | null
+          reorder_quantity: number
+          suggested_quantity: number
+          average_cost: number
+          preferred_supplier_id: string | null
+          supplier_name: string | null
+        }[]
+      }
+      neo_location_reorder_suggestions: {
+        Args: { _branch: string; _location: string }
+        Returns: {
+          id: string
+          branch_id: string
+          location_id: string
+          name: string
+          base_unit: string
+          on_hand: number
+          min_level: number
+          reorder_point: number
+          par_level: number
+          max_level: number | null
+          reorder_quantity: number
+          suggested_quantity: number
+          replenishment_policy: string
+        }[]
+      }
       inventory_round_for_unit: {
         Args: { _qty: number; _unit: string }
         Returns: number

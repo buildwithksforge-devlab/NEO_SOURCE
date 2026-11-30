@@ -540,8 +540,11 @@ FROM PUBLIC,anon,authenticated,service_role;
     await db.exec(`CREATE TRIGGER neo_stock_movement_finance AFTER INSERT ON stock_movements
       FOR EACH ROW WHEN (NEW.movement_type = 'opening')
       EXECUTE FUNCTION neo_stock_movement_finance_trigger()`);
+    await db.exec("CREATE FUNCTION can_read_stock() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$");
     await db.exec(migration("20261129113000_inventory_onboarding.sql"));
     await db.exec(migration("20261129120000_opening_stock_movement_compatibility.sql"));
+    await db.exec(migration("20261130090000_store_threshold_import.sql"));
+    await db.exec(migration("20261130110000_inventory_import_row_recovery.sql"));
 
   },60000);
 
@@ -673,6 +676,77 @@ FROM PUBLIC,anon,authenticated,service_role;
       .toEqual([{value:50},{value:50}]);
     expect(await count("journal_entries")).toBe(2);
   });
+
+  it("corrects only failed inventory rows and resumes without reimporting successful stock", async () => {
+    const firstValues = {quantity:1,unit:"kg",unit_cost:100,batch_number:"CORRECT-MAIN",
+      _resolved:{stock_item:item,store:main}};
+    const failedValues = {...firstValues,batch_number:"CORRECT-DEPT",_resolved:{stock_item:item,store:id(998)}};
+    const batchId = await stageInventoryImport("opening_stock",[firstValues,failedValues]);
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:1,failed:1});
+    const failed = (await db.query<{id:string;normalized_values:unknown}>(
+      "SELECT id,normalized_values FROM data_migration_rows WHERE batch_id=$1 AND status='failed'",[batchId],
+    )).rows[0]!;
+    const corrected = {...failedValues,_resolved:{stock_item:item,store:mini}};
+    await db.query("SELECT neo_correct_inventory_import_row($1,$2::jsonb,$3::jsonb,'Correct destination store')",
+      [failed.id,JSON.stringify(failed.normalized_values),JSON.stringify(corrected)]);
+    await expect(db.query("SELECT neo_correct_inventory_import_row($1,$2::jsonb,$3::jsonb,'Stale correction')",
+      [failed.id,JSON.stringify(failed.normalized_values),JSON.stringify(corrected)]))
+      .rejects.toThrow(/row changed/);
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:2,failed:0,remaining:0});
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:2,failed:0,remaining:0});
+    expect(await count("stock_movements")).toBe(2);
+    expect(await count("journal_entries")).toBe(2);
+    expect((await db.query<{history:unknown[]}>(
+      "SELECT correction_history history FROM data_migration_rows WHERE id=$1",[failed.id],
+    )).rows[0]!.history).toHaveLength(1);
+    await expect(db.query("UPDATE data_migration_rows SET normalized_values='{}'::jsonb WHERE id=$1",[failed.id]))
+      .rejects.toThrow(/Posted inventory import evidence is immutable/);
+    await expect(db.query("DELETE FROM data_migration_rows WHERE id=$1",[failed.id]))
+      .rejects.toThrow(/cannot be deleted/);
+  });
+
+  it("imports five thousand independent stock/store threshold combinations", async () => {
+    const stores = [main,mini,id(401),id(402),id(403)];
+    await db.query("INSERT INTO stock_locations(id,organization_id,branch_id,active,name) "+
+      "SELECT id,$1,$2,true,'Department store' FROM unnest($3::uuid[]) id",[org,branch,stores.slice(2)]);
+    const stock = (await db.query<{id:string}>(
+      "INSERT INTO stock_items(id,organization_id,name,base_unit,average_cost,track_batches) "+
+      "SELECT gen_random_uuid(),$1,'Bulk item '||n,'kg',0,false FROM generate_series(1,1000)n RETURNING id",[org],
+    )).rows;
+    const values = stock.flatMap(({id}) => stores.map((store) => ({
+      min_level:1,reorder_point:2,par_level:5,max_level:10,base_unit:"kg",
+      _resolved:{stock_item:id,store},
+    })));
+    const batchId=await stageInventoryImport("stock_thresholds",values);
+    for (let after=0;after<5000;after+=100) {
+      expect(await runInventoryImport(batchId,after)).toMatchObject({imported:after+100,failed:0});
+    }
+    expect(await count("stock_location_thresholds")).toBe(5000);
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:5000,remaining:0,failed:0});
+    expect(await count("stock_location_thresholds")).toBe(5000);
+  },60000);
+
+  it("imports and resumes over one thousand opening lots with exact inventory and journal totals", async () => {
+    const values=Array.from({length:1001},(_,index)=>({
+      quantity:1,unit:"kg",unit_cost:2,batch_number:"OPEN-"+index,
+      _resolved:{stock_item:item,store:index%2===0?main:mini},
+    }));
+    const batchId=await stageInventoryImport("opening_stock",values);
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:100,remaining:901});
+    // A resumed browser starts from zero. Imported rows are skipped durably.
+    for (let after=0;after<1000;after+=100) await runInventoryImport(batchId,after);
+    await runInventoryImport(batchId,1000);
+    expect(await runInventoryImport(batchId)).toMatchObject({imported:1001,failed:0,remaining:0});
+    expect(await count("stock_movements")).toBe(1001);
+    expect(await count("stock_batches")).toBe(1001);
+    expect(await count("journal_entries")).toBe(1001);
+    expect((await db.query(
+      "SELECT sum(quantity)::float8 AS quantity,sum(value)::float8 AS value FROM stock_movements",
+    )).rows).toEqual([{quantity:1001,value:2002}]);
+    expect((await db.query(
+      "SELECT sum(total_debit)::float8 AS debit,sum(total_credit)::float8 AS credit FROM journal_entries",
+    )).rows).toEqual([{debit:2002,credit:2002}]);
+  },90000);
 
   it("applies scoped threshold imports in chunks and uses only property stock for replenishment",async()=>{
     const otherBranch = id(301);

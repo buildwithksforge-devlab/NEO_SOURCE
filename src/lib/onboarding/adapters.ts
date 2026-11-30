@@ -282,9 +282,10 @@ const ADAPTERS: DomainAdapter[] = [
   },
   {
     key: "stock_thresholds", table: "stock_branch_thresholds", branchScoped: true, branchRequired: true,
-    identityColumns: ["stock_item_id"],
+    identityColumns: ["stock_item_id","location_id"],
     write: [rel("stock_item_id","stock_item"), n("min_level"), n("max_level"),
-      n("reorder_point"), n("par_level"), n("reorder_quantity")],
+      n("reorder_point"), n("par_level"), n("reorder_quantity"), rel("location_id","store"),
+      t("base_unit"), i("lead_time_days"), n("minimum_order_quantity"), n("pack_size")],
     operational: true, invalidate: ["inventory"],
   },
   {
