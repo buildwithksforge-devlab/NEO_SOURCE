@@ -439,8 +439,8 @@ function QuotationsPage() {
 /**
  * Request for quotation.
  *
- * Invitations are prepared first. A buyer confirms manual dispatch before
- * the supplier can see the RFQ in their private portal.
+ * Invitations appear in the invited supplier's private portal. Manual external
+ * dispatch is recorded separately after the buyer actually sends it.
  */
 /** Channels an RFQ invitation can actually travel on. */
 const RFQ_CHANNELS = ["email", "whatsapp"];
@@ -474,7 +474,7 @@ function RfqPanel({ requestId, mayManage }: { requestId: string; mayManage: bool
   return (
     <SectionCard
       title="Requests for quotation"
-      description="Invite suppliers to quote. NEØ prepares the invitation and records how it was actually sent — it never claims to have contacted a supplier on its own."
+      description="Invite suppliers to quote. NEØ places the invitation in the invited supplier’s portal and records external dispatch separately."
 
     >
       {noProvider ? (
@@ -485,7 +485,7 @@ function RfqPanel({ requestId, mayManage }: { requestId: string; mayManage: bool
           <span className="font-medium text-foreground">Provider not configured</span> —{" "}
           <span className="font-medium text-foreground">prepared for manual sending</span>. No email
           or WhatsApp provider is connected for this workspace, so NEØ cannot despatch this RFQ.
-          Download the invitation, send it to the supplier yourself, then record the despatch below.
+          Invited suppliers can respond in their portal. For external contact, send the invitation yourself and record the despatch below.
           Connect a provider under Integrations → Providers to change this.
         </div>
       ) : (

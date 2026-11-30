@@ -14,6 +14,9 @@
 export type RpcCaller = "anon" | "authenticated" | "service_role";
 
 export const RPC_MANIFEST: Record<string, RpcCaller> = {
+  neo_run_commercial_onboarding: "authenticated",
+  neo_run_stock_master_onboarding: "authenticated",
+  neo_correct_onboarding_row: "authenticated",
   neo_cashier_personal_collection_history: "authenticated",
   neo_customer_advance_deposit_position: "authenticated",
   neo_customer_deposit_attempt_status: "authenticated",
@@ -589,7 +592,6 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_stock_need_link_item: "authenticated",
   neo_stock_need_fulfil: "authenticated",
   neo_stock_need_to_procurement: "authenticated",
-  inventory_reorder_suggestions: "authenticated",
   neo_property_reorder_suggestions: "authenticated",
   neo_location_reorder_suggestions: "authenticated",
   neo_correct_inventory_import_row: "authenticated",

@@ -27,11 +27,13 @@ function useCtx() {
 
 export function useInventoryMetrics() {
   const { organizationId } = useCtx();
+  const { branchId } = useActivePropertyFilter();
   return useQuery({
-    queryKey: ["inventory", "metrics", organizationId],
+    queryKey: ["inventory", "metrics", organizationId, branchId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await guardedRpc(supabase, "inventory_metrics", {});
+      if (!branchId) throw new Error("Select a single property to view inventory metrics.");
+      const { data, error } = await guardedRpc(supabase, "inventory_metrics", { _branch: branchId });
       if (error) throw error;
       return (data ?? {}) as Record<string, number>;
     },
@@ -43,8 +45,12 @@ export function useReorderSuggestions() {
   const { branchId } = useActivePropertyFilter();
   return useQuery({
     queryKey: ["inventory", "reorder", organizationId, branchId],
-    enabled: Boolean(organizationId && branchId),
+    enabled: Boolean(organizationId),
     queryFn: async () => {
+      if (!branchId) {
+        throw new Error("Select a single property to view reorder suggestions.");
+      }
+
       const { data, error } = await guardedRpc(supabase, "neo_property_reorder_suggestions", {
         _branch: branchId as string,
       });

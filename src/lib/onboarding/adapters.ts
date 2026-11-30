@@ -51,6 +51,7 @@ export type DomainAdapter = {
   noCreatedBy?: boolean;
   /** Uses a ledger-aware command instead of generic row writes and deletion. */
   operational?: boolean;
+  operationalRpc?: "neo_run_commercial_onboarding" | "neo_run_stock_master_onboarding";
 };
 
 const t = (column: string, from = column): WriteRule => ({ column, from, kind: "text" });
@@ -60,6 +61,21 @@ const d = (column: string, from = column): WriteRule => ({ column, from, kind: "
 const rel = (column: string, from: string): WriteRule => ({ column, from, kind: "relation" });
 
 const ADAPTERS: DomainAdapter[] = [
+  {
+    key: "reservations", table: "reservations", branchScoped: true, branchRequired: true,
+    identityColumns: ["confirmation_number"], operational: true,
+    operationalRpc: "neo_run_commercial_onboarding",
+    write: [t("confirmation_number"), rel("customer_id", "customer"), rel("room_id", "room"),
+      rel("rate_plan_id", "rate_plan"), d("arrival_date"), d("departure_date"), i("adults"), i("children"),
+      n("nightly_rate"), n("total_amount"), n("tax_amount"), n("discount_amount"), t("special_requests")],
+    invalidate: ["pms", "reservations", "rooms"],
+  },
+  {
+    key: "opening_balances", table: "journal_entries", branchScoped: true, branchRequired: true,
+    identityColumns: [], operational: true, operationalRpc: "neo_run_commercial_onboarding",
+    write: [t("journal_reference"), d("accounting_date"), t("currency"), rel("account_id", "account"), n("debit"), n("credit")],
+    invalidate: ["finance", "journals"],
+  },
   {
     key: "assets",
     table: "assets",
@@ -247,6 +263,7 @@ const ADAPTERS: DomainAdapter[] = [
   {
     key: "stock_items",
     table: "stock_items",
+    branchRequired: true, operational: true, operationalRpc: "neo_run_stock_master_onboarding",
     branchScoped: true,
     identityColumns: ["name", "sku", "barcode", "base_unit"],
     write: [

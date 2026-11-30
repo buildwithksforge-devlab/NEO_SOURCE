@@ -218,21 +218,33 @@ export function useExistingIdentities(domain: OnboardingDomain | undefined) {
     staleTime: 30_000,
     queryFn: async () => {
       const map = new Map<string, string>();
-      if (!domain || !adapter || adapter.operational) return map;
+      if (!domain || !adapter || (adapter.operational && domain.key !== "stock_items")) return map;
       const columns = ["id", ...new Set(adapter.identityColumns)].join(", ");
-      let query = db.from(adapter.table).select(columns).limit(5000);
-      if (adapter.branchScoped && branchId) query = query.eq("branch_id", branchId);
-      const { data, error } = await query;
-      if (error) return map;
-      for (const row of (data ?? []) as Record<string, unknown>[]) {
-        const id = String(row["id"]);
-        for (const fields of domain.duplicateKeys) {
-          const parts = fields.map((field) =>
-            String(row[columnForField(adapter, field)] ?? "").trim().toLowerCase(),
-          );
-          if (parts.some((p) => !p)) continue;
-          map.set(`${fields.join("+")}::${parts.join("|")}`, id);
+      const ambiguous = new Set<string>();
+      for (let offset = 0; ; offset += 500) {
+        let query = db.from(adapter.table).select(columns).order("id").range(offset, offset + 499);
+        if (adapter.branchScoped && branchId) query = domain.key === "stock_items"
+          ? query.or(`branch_id.eq.${branchId},branch_id.is.null`)
+          : query.eq("branch_id", branchId);
+        const { data, error } = await query;
+        if (error) throw error;
+        const page = (data ?? []) as Record<string, unknown>[];
+        for (const row of page) {
+          const id = String(row["id"]);
+          for (const fields of domain.duplicateKeys) {
+            const parts = fields.map((field) =>
+              String(row[columnForField(adapter, field)] ?? "").trim().toLowerCase(),
+            );
+            if (parts.some((p) => !p)) continue;
+            const key = `${fields.join("+")}::${parts.join("|")}`;
+            if (ambiguous.has(key)) continue;
+            if (map.has(key) && map.get(key) !== id) {
+              map.delete(key);
+              ambiguous.add(key);
+            } else map.set(key, id);
+          }
         }
+        if (page.length < 500) break;
       }
       return map;
     },
@@ -887,7 +899,7 @@ export function useRunImport() {
       // The readiness gate is enforced here as well as in the wizard, so no
       // route, retry or refresh can import a batch with decisions still open.
       const currentStage = String(batch["stage"] ?? "");
-      if (!["ready", "importing", "completed_with_exceptions", "failed"].includes(currentStage)) {
+      if (!["ready", "importing", "completed_with_exceptions", "failed", "completed"].includes(currentStage)) {
         throw new Error(
           currentStage === "draft" || currentStage === "prepared"
             ? "This batch still has open decisions. Finish resolving it, then import."
@@ -898,6 +910,9 @@ export function useRunImport() {
       const adapter = domain ? adapterFor(domain.key) : undefined;
       if (!domain || !adapter) {
         throw new Error("This data type cannot be imported yet — it has no destination configured in NEØ.");
+      }
+      if (currentStage === "completed" && !adapter.operational) {
+        throw new Error("This batch has already been imported.");
       }
       if (adapter.branchRequired && !branchId) {
         throw new Error(`${domain.label} records belong to a specific property. Select a property, then run the import.`);
@@ -925,7 +940,7 @@ export function useRunImport() {
 
         let after = 0;
         for (;;) {
-          const { data, error } = await guardedRpc(db, executor, {
+          const { data, error } = await guardedRpc(db, adapter.operationalRpc ?? executor, {
             _batch: input.batchId, _after: after,
           } as never);
           if (error) throw new Error(error.message);
@@ -1104,7 +1119,7 @@ export function useReverseBatch() {
       const adapter = adapterFor(String((batchRow as BatchRow | null)?.["data_type"] ?? ""));
       if (!adapter) throw new Error("This batch's data type has no destination in NEØ, so it cannot be reversed here.");
       if (adapter.operational) {
-        throw new Error("Use stock reconciliation or a new threshold import to correct completed inventory work.");
+        throw new Error("Correct completed operational imports in their owning workflow: reservation cancellation, journal reversal, stock reconciliation or a new threshold import.");
       }
 
       const { data, error } = await db
@@ -1191,5 +1206,23 @@ export function useCorrectInventoryImportRow() {
       toast.success("Correction saved. Retry the failed rows to validate and post.");
     },
     onError: (error: Error) => toast.error(error.message),
+  });
+}
+
+
+/** Correct one failed source row; the existing command validates it on retry. */
+export function useCorrectOnboardingRow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { rowId: string; values: Record<string, unknown> }) => {
+      const { data, error } = await guardedRpc<{row_id: string; corrected: boolean} | null>(db, "neo_correct_onboarding_row", {
+        _row: input.rowId, _values: input.values,
+      });
+      if (error) throw new Error(error.message);
+      if (!data || data.corrected !== true || data.row_id !== input.rowId)
+        throw new Error("The correction was not confirmed. Retry without changing the row.");
+      return data;
+    },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...KEY] }); },
   });
 }

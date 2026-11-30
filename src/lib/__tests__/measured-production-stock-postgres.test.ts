@@ -543,6 +543,22 @@ FROM PUBLIC,anon,authenticated,service_role;
     await db.exec("CREATE FUNCTION can_read_stock() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$");
     await db.exec(migration("20261129113000_inventory_onboarding.sql"));
     await db.exec(migration("20261129120000_opening_stock_movement_compatibility.sql"));
+    // Install every new onboarding/scoping migration in order. PMS composite
+    // types are boundary fixtures here; stock movement and Finance execute
+    // the actual engines installed above.
+    await db.exec(`
+      CREATE TABLE rooms(id uuid,organization_id uuid,branch_id uuid,room_type_id uuid,status text);
+      CREATE TABLE rate_plans(id uuid,organization_id uuid,branch_id uuid,room_type_id uuid,
+        meal_plan_id uuid,status text,currency text);
+      ALTER TABLE audit_logs ADD COLUMN old_value jsonb;
+    `);
+    for (const sql of [
+      "20261129123000_operational_record_prerequisite.sql",
+      "20261129130000_commercial_onboarding.sql",
+      "20261129133000_onboarding_failed_row_correction.sql",
+      "20261129140000_scoped_reorder_suggestions.sql",
+      "20261129143000_inventory_metrics_property_scope.sql",
+    ]) await db.exec(migration(sql));
     await db.exec(migration("20261130090000_store_threshold_import.sql"));
     await db.exec(migration("20261130110000_inventory_import_row_recovery.sql"));
 
@@ -700,12 +716,14 @@ FROM PUBLIC,anon,authenticated,service_role;
       "SELECT correction_history history FROM data_migration_rows WHERE id=$1",[failed.id],
     )).rows[0]!.history).toHaveLength(1);
     await expect(db.query("UPDATE data_migration_rows SET normalized_values='{}'::jsonb WHERE id=$1",[failed.id]))
-      .rejects.toThrow(/Posted inventory import evidence is immutable/);
+      .rejects.toThrow(/Imported source evidence is immutable/);
     await expect(db.query("DELETE FROM data_migration_rows WHERE id=$1",[failed.id]))
-      .rejects.toThrow(/cannot be deleted/);
+      .rejects.toThrow(/Imported source evidence is immutable/);
   });
 
   it("imports five thousand independent stock/store threshold combinations", async () => {
+    // Allow pending Vitest worker messages to be processed.
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const stores = [main,mini,id(401),id(402),id(403)];
     await db.query("INSERT INTO stock_locations(id,organization_id,branch_id,active,name) "+
       "SELECT id,$1,$2,true,'Department store' FROM unnest($3::uuid[]) id",[org,branch,stores.slice(2)]);
@@ -720,11 +738,12 @@ FROM PUBLIC,anon,authenticated,service_role;
     const batchId=await stageInventoryImport("stock_thresholds",values);
     for (let after=0;after<5000;after+=100) {
       expect(await runInventoryImport(batchId,after)).toMatchObject({imported:after+100,failed:0});
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
     expect(await count("stock_location_thresholds")).toBe(5000);
     expect(await runInventoryImport(batchId)).toMatchObject({imported:5000,remaining:0,failed:0});
     expect(await count("stock_location_thresholds")).toBe(5000);
-  },60000);
+  },180000);
 
   it("imports and resumes over one thousand opening lots with exact inventory and journal totals", async () => {
     const values=Array.from({length:1001},(_,index)=>({
@@ -2051,5 +2070,46 @@ FROM PUBLIC,anon,authenticated,service_role;
       expect(result.allowed).toBe(false);
     }
   });
+
+  it("requires opening lot/expiry evidence, preserves zero cost, and refuses a duplicate upload",async()=>{
+    await db.query("UPDATE stock_items SET track_expiry=true WHERE id=$1",[item]);
+    const base={quantity:1,unit:"kg",unit_cost:0,_resolved:{stock_item:item,store:mini}};
+    const importId=await stageInventoryImport("opening_stock",[
+      {...base,expiry_date:"2027-12-31"},
+      {...base,batch_number:"OPEN-ZERO"},
+      {...base,batch_number:"OPEN-ZERO",expiry_date:"2027-12-31"},
+    ]);
+    expect(await runInventoryImport(importId)).toMatchObject({imported:1,failed:2});
+    expect((await db.query<{batch_number:string,expiry_date:string,quantity:number,unit_cost:number}>(
+      "SELECT batch_number,expiry_date::text,quantity::float8,unit_cost::float8 FROM stock_batches",
+    )).rows).toEqual([{batch_number:"OPEN-ZERO",expiry_date:"2027-12-31",quantity:1,unit_cost:0}]);
+    expect(await count("journal_entries")).toBe(0);
+    await db.query("INSERT INTO data_migration_batches(id,organization_id,branch_id,reference,data_type,stage,row_count) VALUES($1,$2,$3,'DUPLICATE-OPENING','opening_stock','ready',1)",[id(990),org,branch]);
+    await db.query("INSERT INTO data_migration_rows(organization_id,batch_id,row_number,action,status,normalized_values) VALUES($1,$2,1,'create','valid',$3::jsonb)",
+      [org,id(990),JSON.stringify({...base,batch_number:"OPEN-ZERO",expiry_date:"2027-12-31"})]);
+    expect(await runInventoryImport(id(990))).toMatchObject({imported:0,failed:1});
+    expect(await count("stock_movements")).toBe(1);
+    expect(await count("stock_batches")).toBe(1);
+  });
+
+  it("imports 1001 opening lots into Main and departmental stores with balanced accounting and no retry duplicates",async()=>{
+    const source=Array.from({length:1001},(_,i)=>({quantity:1,unit:"kg",unit_cost:1,
+      batch_number:`BULK-OPEN-${i+1}`,_resolved:{stock_item:item,store:i%2===0 ? main : mini}}));
+    const importId=await stageInventoryImport("opening_stock",source);
+    for(let after=0;after<1000;after+=100){
+      expect(await runInventoryImport(importId,after)).toMatchObject({imported:after+100,next_row:after+100,more:true});
+    }
+    expect(await runInventoryImport(importId,1000)).toMatchObject({imported:1001,failed:0,remaining:0,more:false});
+    await runInventoryImport(importId);
+    expect((await db.query<{location_id:string,quantity:number}>(
+      "SELECT location_id,quantity_on_hand::float8 quantity FROM stock_levels ORDER BY location_id",
+    )).rows).toEqual([{location_id:main,quantity:501},{location_id:mini,quantity:500}]);
+    expect(await count("stock_movements")).toBe(1001);
+    expect(await count("stock_batches")).toBe(1001);
+    expect(await count("journal_entries")).toBe(1001);
+    expect((await db.query<{debit:number,credit:number}>(
+      "SELECT sum(total_debit)::float8 debit,sum(total_credit)::float8 credit FROM journal_entries WHERE status='posted'",
+    )).rows).toEqual([{debit:1001,credit:1001}]);
+  },60000);
 
 });

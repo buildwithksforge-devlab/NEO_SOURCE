@@ -77,6 +77,8 @@ function Page() {
   // Stock-item authority is `stores.items.*` only; supplier administration is
   // not an alternative route into editing the catalogue.
   const mayEditItems = can("stores", "items", "edit");
+  const mayReceive = can("inventory", "stock.manage");
+  const mayReceiveOrder = can("procurement", "receiving.manage");
 
 
   const m = metrics.data ?? {};
@@ -94,13 +96,13 @@ function Page() {
         description="Every store, item and movement in one ledger — valued at weighted average cost and deducted automatically through recipes when items are sold."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setReceiveOpen(true)}>
+            {mayReceive ? <Button onClick={() => setReceiveOpen(true)}>
               <PackagePlus className="size-4" />
               Receive stock
-            </Button>
-            <Button variant="outline" asChild>
+            </Button> : null}
+            {mayReceiveOrder ? <Button variant="outline" asChild>
               <Link to="/inventory/receiving">Receive against PO</Link>
-            </Button>
+            </Button> : null}
             {mayEditItems ? (
               <Button variant="outline" asChild>
                 <Link to="/inventory/items">Stock items</Link>
@@ -110,9 +112,12 @@ function Page() {
         }
       />
 
-      <ReceiveStockDialog open={receiveOpen} onOpenChange={setReceiveOpen} />
+      {mayReceive ? <ReceiveStockDialog open={receiveOpen} onOpenChange={setReceiveOpen} /> : null}
 
 
+      <QueryState isLoading={metrics.isLoading} error={metrics.error} isEmpty={!metrics.data}
+        empty={<p className="text-sm text-muted-foreground">Select a property to view inventory metrics.</p>}
+        query={metrics} skeleton="cards">
       <div className="neo-kpi-grid">
         <StatCard
           lead
@@ -122,7 +127,7 @@ function Page() {
           icon={Warehouse}
         />
         <StatCard
-          label="Below minimum"
+          label="At reorder point"
           value={String(num(m["low_stock"]))}
           hint={`${num(m["out_of_stock"])} out of stock`}
           icon={AlertTriangle}
@@ -142,10 +147,11 @@ function Page() {
           icon={Boxes}
         />
       </div>
+      </QueryState>
 
       <SectionCard
         title="Reorder suggestions"
-        description="Items at or below their minimum level, with the quantity needed to return to par."
+        description="Items at or below the property’s reorder point. Suggested quantities follow its PAR, reorder quantity and maximum settings."
       >
         <QueryState
           isLoading={reorder.isLoading}

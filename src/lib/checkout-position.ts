@@ -78,19 +78,21 @@ export function useCheckoutPosition(reservationId:string,enabled:boolean){
         folioPosition.amountDue-
         folioPosition.creditDue;
 
-      const projectedNet=
-        currentNet+missingAmount;
+      const projectedNet = currentNet + missingAmount;
+
+      // The RPC reports a stay-wide amount without a destination folio.
+      // Keep posted balances separate when allocating it would require a guess.
+      const canProjectAccommodation = positions.length === 1 && missingAmount > 0;
 
       return {
         ...folioPosition,
 
-        amountDue:
-          Math.max(projectedNet,0),
+        amountDue: canProjectAccommodation ? Math.max(projectedNet, 0) : folioPosition.amountDue,
 
         creditDue:
           integrity.blocked===true
             ? 0
-            : Math.max(-projectedNet,0),
+            : canProjectAccommodation ? Math.max(-projectedNet, 0) : folioPosition.creditDue,
 
         accommodation:{
           blocked:

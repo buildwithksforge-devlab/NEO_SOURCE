@@ -7,16 +7,16 @@ DECLARE
     replacement text;
 BEGIN
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   IF _q.rfq_id IS NOT NULL AND NOT EXISTS
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
 
@@ -137,6 +137,7 @@ $new$;
       RAISE EXCEPTION 'Quotation recommendation anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;

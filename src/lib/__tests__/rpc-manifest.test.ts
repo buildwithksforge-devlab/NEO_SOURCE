@@ -22,6 +22,21 @@ function callSites(): Map<string, string[]> {
   const files = [...walk(SRC), ...walk(join(process.cwd(), "supabase/functions/neo-staff-pin-login"))];
   for (const file of files) {
     const source = readFileSync(file, "utf8");
+    // The import runner takes an explicit adapter RPC or its inventory executor.
+    const normalizedFile = file.replace(/\\/g, "/");
+    const dispatch = normalizedFile.endsWith("/lib/onboarding/adapters.ts")
+      ? /\boperationalRpc:\s*"([a-z0-9_]+)"/g
+      : normalizedFile.endsWith("/lib/onboarding/data.ts") &&
+        /guardedRpc\(db,\s*adapter\.operationalRpc\s*\?\?\s*executor,/.test(source)
+        ? /\bconst executor\s*=[^;]*\?\s*"([a-z0-9_]+)"\s*:\s*"([a-z0-9_]+)"/g
+        : null;
+    if (dispatch) {
+      for (const match of source.matchAll(dispatch)) {
+        for (const name of match.slice(1)) {
+          if (name) found.set(name, [...(found.get(name) ?? []), file]);
+        }
+      }
+    }
     // Client calls go through `guardedRpc(client, "name")` or the `callRpc`
     // helper; token-authenticated server routes use `trustedRpc`. All
     // forms are call sites, and the name may sit on the next line when the

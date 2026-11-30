@@ -1,3 +1,4 @@
+import { FailedImportRowCorrection } from "@/components/onboarding/FailedImportRowCorrection";
 /**
  * Hotel Data Onboarding Centre.
  *
@@ -154,6 +155,7 @@ function OnboardingCentre() {
   const batches = useOnboardingBatches();
   // Every uploaded row stays visible: nothing is hidden behind a page limit.
   const rows = useOnboardingBatchRows(selectedBatch, 10000);
+  const inspectedDomain = domainByKey(String((batches.data ?? []).find(batch => batch["id"] === selectedBatch)?.["data_type"] ?? ""));
   const reverse = useReverseBatch();
   const discard = useDiscardBatch();
   const adopt = useAdoptBatch();
@@ -163,7 +165,8 @@ function OnboardingCentre() {
   const canUseImport = (candidate: OnboardingDomain) =>
     !adapterFor(candidate.key)?.operational ||
     ((isAdmin || can("migration", "create")) && (isAdmin || can("migration", "edit")) &&
-      can(candidate.capability.module, candidate.capability.action));
+      can(candidate.capability.module, candidate.capability.action) &&
+      (candidate.key !== "opening_balances" || can("finance", "journals.create")));
   const prerequisites = useMemo(() => prerequisiteDomains(domain), [domain]);
   const visibleRows = useMemo(
     () => (rows.data ?? []).filter((row) => rowFilter === "all" || rowState(row).key === rowFilter),
@@ -525,6 +528,11 @@ function OnboardingCentre() {
                                 </li>
                               ))}
                               {message ? <li className="text-muted-foreground">{message}</li> : null}
+                              {row["status"] === "failed" && !row["imported_at"] ? (
+                                <li><FailedImportRowCorrection row={row}
+                                  domain={inspectedDomain}
+                                  allowed={Boolean(inspectedDomain && canUseImport(inspectedDomain))} /></li>
+                              ) : null}
                             </ul>
                           )}
                           {(() => {
@@ -544,8 +552,8 @@ function OnboardingCentre() {
             </Table>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            To correct these rows, use <strong>Continue</strong> on the batch above. Its rows are already stored, so
-            the columns can be re-matched and the batch revalidated without uploading the file again.
+            Failed operational rows can be corrected here, then validated with <strong>Retry pending rows</strong>.
+            Successfully imported rows stay unchanged. For drafts, use <strong>Continue</strong> to review mapping.
           </p>
         </SectionCard>
       ) : null}

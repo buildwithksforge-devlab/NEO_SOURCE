@@ -11,16 +11,16 @@ BEGIN
     -- RFQ CREATION
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
         'public.neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)'
         ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   IF _prior IS NOT NULL THEN RETURN _prior || jsonb_build_object('replayed', true); END IF;
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF _prior IS NOT NULL THEN
@@ -63,13 +63,14 @@ $new$;
       RAISE EXCEPTION 'RFQ replay anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
 WHERE organization_id = _org AND id = ANY(_suppliers)) THEN
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
 WHERE organization_id = _org
@@ -84,13 +85,14 @@ $new$;
       RAISE EXCEPTION 'RFQ supplier eligibility anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
   _number := public.next_document_number('rfq');
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF EXISTS (
@@ -118,6 +120,7 @@ $new$;
       RAISE EXCEPTION 'RFQ document numbering anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -126,16 +129,16 @@ $new$;
     -- SUPPLIER QUOTATION REPLAY
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
     RETURN _prior || jsonb_build_object('replayed', true);
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
     IF NOT EXISTS (
@@ -158,13 +161,14 @@ $new$;
       RAISE EXCEPTION 'Supplier quotation replay anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
 IF _price < 0 OR _price > 100000000 OR _tax < 0 OR _tax > 100
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
 IF _price IS NULL
@@ -178,6 +182,7 @@ $new$;
       RAISE EXCEPTION 'Supplier quotation price anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -186,15 +191,16 @@ $new$;
     -- OFFLINE SUPPLIER QUOTATION CAPTURE
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     IF strpos(d,anchor) = 0 THEN
       RAISE EXCEPTION 'Offline quotation price anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -203,16 +209,16 @@ $new$;
     -- SUPPLIER RECOMMENDATION
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   IF _q.id IS NULL OR _q.status NOT IN ('received', 'selected') OR _q.total_amount < 0
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF _q.id IS NULL
@@ -239,6 +245,7 @@ $new$;
       RAISE EXCEPTION 'Supplier recommendation anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;

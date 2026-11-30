@@ -11,16 +11,16 @@ BEGIN
     -- RFQ PROPERTY-SCOPED NUMBERING
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   _number := public.next_document_number('rfq');
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   _number := public.next_document_number(
@@ -38,6 +38,7 @@ $new$;
       RAISE EXCEPTION 'RFQ numbering anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -47,10 +48,10 @@ $new$;
     -- PROCUREMENT COMPETING QUOTATION ELIGIBILITY
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   SELECT count(DISTINCT supplier_id) INTO _count FROM public.supplier_quotations
@@ -59,7 +60,7 @@ $new$;
       AND currency = public.neo_fact_currency(_org, _request_row.branch_id);
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   SELECT count(DISTINCT q.supplier_id)
@@ -144,6 +145,7 @@ $new$;
       RAISE EXCEPTION 'Competing quotation count anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -153,16 +155,16 @@ $new$;
     -- SUPPLIER RFQ RESPONSE ELIGIBILITY INDICATORS
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_rfqs(uuid,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
     SELECT f.id, f.rfq_number, f.title, f.notes, f.issued_at, f.closes_at,
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
     SELECT f.id, f.rfq_number, f.title, f.notes, f.issued_at, f.closes_at,
@@ -212,6 +214,7 @@ $new$;
       RAISE EXCEPTION 'Supplier RFQ response-state anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;

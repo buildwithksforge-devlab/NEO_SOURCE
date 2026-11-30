@@ -129,3 +129,49 @@ Status: Critical ? installed operational correction required.
 - Preserve existing migration work.
 
 No live payment, refund or journal mutation has been authorized.
+
+
+## phase01-commercial-recovery-20261129-v1
+
+Source: verified 150-file snapshot from checkpoint eedd907. This section supersedes the earlier open-defect labels; it does not certify the live hotel workspace.
+
+| Area | Current evidence and acceptance boundary |
+| --- | --- |
+| Prepared output cancellation | Trigger execution covers original lot/counters, finished output only, KDS/prior-status/pour evidence, remake separation, rollback, multiple allocations, ml/L, zero cost, altered evidence and unresolved COGS recovery. Full installed prerequisite replay remains separate. |
+| Opening stock | Shared and property-specific items use the private purpose-bound mover. Main Store and departmental imports, required lot/expiry evidence, zero value, failed-row correction, rollback and retry are covered. A 1,001-lot execution posted 1,001 balanced journals with no retry duplicates. |
+| RFQ and quotations | Reproduced missing operational eligibility helper, wrong inbox anchor indentation, patch sequencing and mixed-line-ending failures. Seven complete RFQ migrations replay in checked-in and CRLF forms. Internal capture, supplier response, recommendation, idempotency and access rejection execute successfully. Existing installed eligibility definitions and fingerprint guards are preserved. |
+| Missing imports | Future Reservations and Opening Balances now use the shared catalogue, staging and dispatcher. Reservations call canonical creation/assignment, require a resolved guest/room/rate and preserve agreed money. Payments/deposits are not fabricated by this import. Opening journals group all lines atomically, require Finance creation/approval, validate source/account/currency/date/amounts and freeze posted evidence. |
+| Failed-row recovery | Existing Migration Centre offers corrections and retry for failed operational rows without replacing posted rows. The correction command retains the original upload, audits changes and requires the owning property/capabilities. Completed operational retries can confirm a lost completion response. |
+| Replenishment and valuation scope | One private calculation now serves automation and dashboard. Property stock/settings, fixed reorder quantity and maximum caps agree. Inventory metrics honor the existing property argument and property-local day; valuation retains the existing weighted-average method. |
+| PMS and supplier accounting | The broader disposable workflow run passed 674 tests in 46 files, including check-in/deposit/folio/checkout and supplier payable/settlement tests. This is execution evidence, not signed-in new/existing hotel acceptance. |
+| Visibility | Reviewed after workflows: 612 tests passed, five environment-dependent checks skipped. A stale certification fixture used a nonexistent audit route; the actual /audit-logs route is retained. No role grant was broadened. |
+| Release gates | Windows baseline before this patch: TypeScript, 1,297 migration versions, production build, smoke, 6,738 offline tests, device checks, 16 print tests and whitespace passed; 155 offline tests were skipped. The patch runner records fresh exact-checkout outcomes below. |
+
+External/transfer boundaries: this upload is a scoped snapshot, not the complete current checkout or migration history. The assistant's supplementary older copy cannot certify the exact Windows TypeScript/build/full replay gates. No connected signed-in NEO browser tab was available. The supplied Windows logs show no psql, database/API connection settings or running Docker daemon. No live security sweep, full Supabase fresh/upgrade replay, push, deployment or live migration is claimed.
+
+
+## Phase 02A and recovered-copy verification — 30 November 2026
+
+Stock master imports now commit canonical item saves and source receipts atomically. Bulk updates preserve shared identity and existing SKU, validate selected suppliers/stores/categories and known units, reject invalid or inconsistent conversions, protect used base units and support failed-row correction. Duplicate preview now includes shared stock, pages all identities and reports failed reads; posting is locked until reference reads finish.
+
+Fresh workflow regression: 819 tests passed in 63 files. This includes 23 stock-master PostgreSQL execution tests, three identity-read tests, two rendered wizard failure/retry tests and the original 87-test finished-stock/finance suite. The final recovered-copy production build passed. The migration version checker passed for the 1,230 versions present in this scoped/supplemented copy; this does not cover the complete current Windows history. TypeScript failed solely in the supplementary older PMS dashboard: src/routes/_shell.pms.index.tsx:189 still passes a string to usePostAccommodation, whose current hook requires {branch, operationalDate}. That dashboard was not in the authoritative upload, so it was not substituted into the Windows patch. Build smoke reached HTTP 500 because SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are absent here; no credentials were invented. A separate production build with a random non-production server-secret sentinel passed, and its client-secret scan passed across 926 public files. Device catalogue passed; print tests passed 15 with one skipped. Whitespace passed for all 41 changed files, and installer review/apply/reapply/conflict preservation passed. Exact Windows TypeScript/build/offline outcomes are recorded by the continuation runner.
+
+Phase 02A.12 remains open: no purchase tax mapping exists in the supplied stock master service. Clarification requested: purchase-tax defaults, linked-menu sales tax, or both. No silent tax assignment was added. PHASE_02_CHECKLIST.md records each of the 18 acceptance criteria and distinguishes implementation from signed-in acceptance.
+
+
+## Exact-checkout verification 2026-11-30T05:20:53.982Z
+
+| Check | Result | Log |
+| --- | --- | --- |
+| migration-versions | Failed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\migration-versions.log |
+| typecheck | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\typecheck.log |
+| workflow-execution | Failed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\workflow-execution.log |
+| production-build | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\production-build.log |
+| offline-regression | Failed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\offline-regression.log |
+| device-capability | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\device-capability.log |
+| print-agent | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\print-agent.log |
+| build-smoke | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\build-smoke.log |
+| client-secret-scan | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\client-secret-scan.log |
+| whitespace | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-continued-3pYWt4\whitespace.log |
+
+Full Supabase fresh/upgrade replay and signed-in/live security acceptance are separate gates. No live migrations, push or deployment performed.
