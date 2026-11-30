@@ -61,6 +61,7 @@ it("routes personal and display PINs on authorised devices and revokes station a
     }
     await db.exec(installer);
     await db.exec(installer);
+    await db.exec(readFileSync("supabase/migrations/20261130145000_combined_station_display_entry.sql","utf8"));
     const configure = (pin: string) => db.query("SELECT neo_station_display_pin_admin($1,$2,$3,$4)", [branch,station,worker,pin]);
     const enter = (pin: string | null) => db.query("SELECT neo_production_display_entry($1,$2) AS result", [token,pin]);
     await expect(configure("135790")).rejects.toMatchObject({ code: "42501" });
@@ -110,6 +111,15 @@ it("routes personal and display PINs on authorised devices and revokes station a
     expect(display).not.toHaveProperty("user_id");
     await db.exec("RESET ROLE");
     expect(await stationFor(display?.display_token)).toEqual([{ stations: [station] }]);
+    await db.query("SELECT neo_station_group_login_admin($1,$2::uuid[],$3)",[branch,[station,otherStation],worker]);
+    const combined = await signIn("135790");
+    expect(await stationFor(combined?.display_token)).toEqual([{stations:[station,otherStation]}]);
+    await db.query("DELETE FROM user_stations WHERE station_id=$1",[otherStation]);
+    expect(await signIn("135790")).toMatchObject({reason:"credentials"});
+    await db.query("INSERT INTO user_stations VALUES($1,$2,$3)",[org,otherStation,worker]);
+    await db.query("SELECT neo_station_login_admin($1,$2,$3)",[branch,station,worker]);
+    const separated = await signIn("135790");
+    expect(await stationFor(separated?.display_token)).toEqual([{stations:[station]}]);
     await configure("135791");
     await expect(stationFor(display?.display_token)).rejects.toMatchObject({ code: "42501" });
     expect(await signIn("135790")).toMatchObject({ reason: "credentials" });
@@ -124,4 +134,4 @@ it("routes personal and display PINs on authorised devices and revokes station a
   } finally {
     await db.close();
   }
-}, 30000);
+}, 60000);

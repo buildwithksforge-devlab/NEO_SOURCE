@@ -47,13 +47,13 @@ import {
 export const Route = createFileRoute("/_shell/events/quotations")({
   head: () => ({
     meta: [
-      { title: "Event Quotations ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NEÃƒÆ’Ã‹Å“" },
+      { title: "Event Quotations — NEØ" },
       {
         name: "description",
         content:
           "Versioned event quotations with deposits, balances and conversion to confirmed events.",
       },
-      { property: "og:title", content: "Event Quotations ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NEÃƒÆ’Ã‹Å“" },
+      { property: "og:title", content: "Event Quotations — NEØ" },
       {
         property: "og:description",
         content: "Versioned event quotations with deposits, balances and conversion.",
@@ -395,7 +395,7 @@ function Page() {
             </FormDialog>
           ) : null
         }
-        description="Sent quotations are never overwritten ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â a revision supersedes the previous version and keeps its history."
+        description="Sent quotations are never overwritten — a revision supersedes the previous version and keeps its history."
       />
 
       {canCreate && !branchId ? <PropertyRequired what="A quotation" /> : null}
@@ -436,9 +436,9 @@ function Page() {
                 <tr key={String(q["id"])}>
                   <td className="py-2 pr-4 font-medium">{String(q["quotation_number"])}</td>
                   <td className="py-2 pr-4">{num(q["version"]) || 1}</td>
-                  <td className="py-2 pr-4">{String(q["title"] || "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â")}</td>
+                  <td className="py-2 pr-4">{String(q["title"] || "—")}</td>
                   <td className="py-2 pr-4">
-                    {String((q["customers"] as Row | null)?.["full_name"] ?? "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â")}
+                    {String((q["customers"] as Row | null)?.["full_name"] ?? "—")}
                   </td>
                   <td className="py-2 pr-4">{formatDate(q["event_date"])}</td>
                   <td className="py-2 pr-4">{num(q["guest_count"])}</td>

@@ -88,6 +88,7 @@ function Page() {
   const { can } = useAuth();
   const canApprove = can("procurement", "requests", "approve");
   const canOrder = can("procurement", "lpos", "create");
+  const canQuote = can("procurement", "quotations.manage") || can("procurement", "orders.create");
   const canPrice = can("procurement", "requests", "create") || canApprove;
 
   const submit = useSubmitRequisition();
@@ -349,6 +350,13 @@ function Page() {
           ) : isPending ? (
             <span className="text-xs text-muted-foreground">Awaiting an authorised buyer</span>
           ) : null}
+          {isApproved && canQuote ? (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/procurement/quotations" search={{ requestId: id }}>
+                Raise quotation
+              </Link>
+            </Button>
+          ) : null}
           {liveOrder ? (
             <span className="text-xs text-muted-foreground">
               {`Purchase order ${String(liveOrder["order_number"] ?? "")} already raised — ${titleCase(String(liveOrder["status"] ?? "draft"))}`}
@@ -408,7 +416,7 @@ function Page() {
                   {String((quote?.["suppliers"] as Row | null)?.["name"] ?? "Supplier")} · {String(quote?.["quotation_number"] ?? "")} · {Number(quote?.["total_amount"]).toLocaleString()} {String(quote?.["currency"] ?? "")}
                 </p> : <p className="text-sm text-destructive">
                   Select an itemized, current supplier quotation before raising the order.{" "}
-                  <Link to="/procurement/quotations" className="underline" onClick={() => setConvertFor(null)}>Open quotations</Link>
+                  <Link to="/procurement/quotations" search={{ requestId: String(convertFor?.["id"] ?? "") }} className="underline" onClick={() => setConvertFor(null)}>Raise quotation</Link>
                 </p>}
             </div>
             <div className="space-y-2">

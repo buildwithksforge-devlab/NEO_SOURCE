@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Money against a delivery order.
  *
  * The invoice must exist first; this dialog only tells the database how much
@@ -77,7 +77,7 @@ export function DeliveryPaymentDialog({
     <Dialog open={orderId !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Record money â€” {orderNumber ?? "delivery order"}</DialogTitle>
+          <DialogTitle>Record money — {orderNumber ?? "delivery order"}</DialogTitle>
           <DialogDescription>
             The receipt, the invoice balance and the accounting entry are all written together.
           </DialogDescription>
@@ -116,7 +116,7 @@ export function DeliveryPaymentDialog({
               id="delivery-payment-reference"
               value={reference}
               onChange={(e) => setReference(e.target.value)}
-              placeholder="M-Pesa code, slip numberâ€¦"
+              placeholder="M-Pesa code, slip number…"
             />
           </div>
 
@@ -185,7 +185,7 @@ export function DeliveryPaymentDialog({
               );
             }}
           >
-            {record.isPending ? "Recordingâ€¦" : "Record"}
+            {record.isPending ? "Recording…" : "Record"}
           </Button>
         </DialogFooter>
       </DialogContent>

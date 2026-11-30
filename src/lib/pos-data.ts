@@ -1745,9 +1745,9 @@ export function explainPosStatusError(message: string) {
   if (!m) return message;
   const [, from, to] = m;
   const allowed = allowedTransitions(from);
-  return `Cannot move this order from â€œ${titleCase(from)}â€ to â€œ${titleCase(to)}â€. Allowed from â€œ${titleCase(
+  return `Cannot move this order from “${titleCase(from)}” to “${titleCase(to)}”. Allowed from “${titleCase(
     from,
-  )}â€: ${allowed.length ? allowed.map(titleCase).join(", ") : "none"}.`;
+  )}”: ${allowed.length ? allowed.map(titleCase).join(", ") : "none"}.`;
 }
 
 /**

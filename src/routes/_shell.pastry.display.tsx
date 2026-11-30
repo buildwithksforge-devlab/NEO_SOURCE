@@ -7,6 +7,6 @@ export const Route = createFileRoute("/_shell/pastry/display")({
   component: DisplayPage,
 });
 function DisplayPage() {
-  const { station, property } = Route.useSearch();
-  return <ProductionDisplay department="pastry" requestedStation={station} requestedProperty={property} />;
+  const { station, property, stations } = Route.useSearch();
+  return <ProductionDisplay department="pastry" requestedStation={station} requestedProperty={property} requestedStations={stations} />;
 }

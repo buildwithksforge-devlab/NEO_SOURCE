@@ -190,10 +190,24 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
     }
     clearStaffPinSession();
     setBusy(true);
-    const { error, data } = await supabase.auth.signInWithPassword({ email, password });
+    let signedIn: Awaited<ReturnType<typeof supabase.auth.signInWithPassword>>;
+    try {
+      signedIn = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    } catch {
+      setBusy(false);
+      setFormError("Sign-in could not reach the authentication service. Check the connection and try again.");
+      return;
+    }
+    const { error, data } = signedIn;
     setBusy(false);
 
     if (error) {
+      if (error.code === "email_not_confirmed") {
+        const message = "Confirm your email address using the account activation email, then sign in. Ask your administrator to review the account if the email has not arrived.";
+        setFormError(message);
+        toast.error(message);
+        return;
+      }
       const count = (lock.count ?? 0) + 1;
       const payload =
         count >= MAX_ATTEMPTS ? { count: 0, until: Date.now() + LOCK_MINUTES * 60000 } : { count };

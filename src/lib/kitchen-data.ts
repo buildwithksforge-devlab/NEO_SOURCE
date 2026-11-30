@@ -210,7 +210,7 @@ export function useSavePreparationTarget() {
 }
 
 /* ------------------------------------------------------------------ *
- * Live queue â€” reuses Phase 7 station_tickets / station_ticket_items
+ * Live queue — reuses Phase 7 station_tickets / station_ticket_items
  * ------------------------------------------------------------------ */
 
 const TICKET_SELECT = sel(
@@ -264,7 +264,7 @@ export function useTicketHistory(ticketId?: string) {
   });
 }
 
-/** Server-enforced item transition â€” the database validates the move and rolls the ticket up. */
+/** Server-enforced item transition — the database validates the move and rolls the ticket up. */
 export function useItemTransition() {
   const qc = useQueryClient();
   return useMutation({
@@ -1118,7 +1118,7 @@ export function useReviewWaste() {
 
 /**
  * Take an approved waste record off stock. The database decides the store, the
- * cost and whether it has already been posted â€” posting twice is refused there,
+ * cost and whether it has already been posted — posting twice is refused there,
  * not here, so a double click cannot double-deduct.
  */
 export function usePostWasteToStock() {
@@ -1139,7 +1139,7 @@ export function usePostWasteToStock() {
       toast.success(
         (result as { reason?: string }).reason === "already_posted"
           ? "This waste was already taken off stock."
-          : "Waste posted â€” stock reduced.",
+          : "Waste posted — stock reduced.",
       );
       void qc.invalidateQueries({ queryKey: ["kitchen", "waste"] });
       void qc.invalidateQueries({ queryKey: ["inventory"] });
@@ -1579,7 +1579,7 @@ export function useRoutingCoverage() {
  *
  * A sold dish only deducts stock when its station resolves to a stock
  * location. Without that binding the recipe engine returns "no-location"
- * and the sale leaves the store untouched â€” which is why a ticket could
+ * and the sale leaves the store untouched — which is why a ticket could
  * post a zero-value consumption line. These read and write the binding
  * itself; nothing is guessed on the workspace's behalf.
  * ------------------------------------------------------------------ */
@@ -1599,8 +1599,8 @@ export type StationStoreRow = {
 };
 
 /**
- * Every outlet that prepares something â€” grill, hot kitchen, coffee station,
- * bar â€” needs its own supply store for the selected property. This reads the
+ * Every outlet that prepares something — grill, hot kitchen, coffee station,
+ * bar — needs its own supply store for the selected property. This reads the
  * same resolver the consumption service uses, so the screen and the deduction
  * can never disagree.
  */

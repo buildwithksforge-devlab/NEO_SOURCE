@@ -315,8 +315,8 @@ function CustomerTracking({ userId }: { userId: string }) {
 }
 
 /**
- * Where the order is going, who is bringing it and â€” while the run is live and
- * the property allows it â€” the courier's last known position. There is no map
+ * Where the order is going, who is bringing it and — while the run is live and
+ * the property allows it — the courier's last known position. There is no map
  * provider here: a position is shown as a place and an age, with a link the
  * guest's own phone can open.
  */
@@ -368,7 +368,7 @@ function LiveDeliveryCard({ organizationId, reference, orderId, userId }: { orga
             {courier.display_name} is bringing your order
           </p>
           <p className="mt-1 text-xs" style={{ color: brandFallback.steel }}>
-            {[courier.vehicle_type, courier.vehicle_registration].filter(Boolean).join(" Â· ") ||
+            {[courier.vehicle_type, courier.vehicle_registration].filter(Boolean).join(" · ") ||
               "Vehicle details not recorded"}
           </p>
           {courier.phone ? (
@@ -400,7 +400,7 @@ function LiveDeliveryCard({ organizationId, reference, orderId, userId }: { orga
                 {age !== null && age < 60
                   ? "Updated moments ago"
                   : `Updated ${Math.round((age ?? 0) / 60)} min ago`}
-                {stale ? " â€” the signal has dropped, so this may have moved." : ""}
+                {stale ? " — the signal has dropped, so this may have moved." : ""}
               </p>
               <a
                 href={`https://maps.apple.com/?ll=${location.latitude},${location.longitude}`}
@@ -424,7 +424,7 @@ function LiveDeliveryCard({ organizationId, reference, orderId, userId }: { orga
 
 /**
  * The collection PIN, shown only to the customer who placed this order.
- * Staff and riders cannot read it anywhere â€” the rider types it in and the
+ * Staff and riders cannot read it anywhere — the rider types it in and the
  * database checks it against a stored fingerprint.
  */
 function DeliveryPinCard({ orderId, userId }: { orderId: string; userId: string }) {
@@ -457,7 +457,7 @@ function DeliveryPinCard({ orderId, userId }: { orderId: string; userId: string 
       ) : (
         <>
           <p className="mt-2 text-3xl font-semibold tracking-[0.35em]" style={{ color: brandFallback.secondary }}>
-            {data.pin ?? "â€”â€”â€”â€”â€”â€”"}
+            {data.pin ?? "——————"}
           </p>
           <p className="mt-2 text-xs" style={{ color: brandFallback.steel }}>
             Give this to the rider when your order arrives. Do not share it with anyone else.

@@ -1,8 +1,8 @@
 /**
  * How one menu item consumes stock.
  *
- * The mode lives on the menu item itself, so every channel â€” restaurant,
- * delivery, pickup, room service, minibar, events, complimentary â€” sells by
+ * The mode lives on the menu item itself, so every channel — restaurant,
+ * delivery, pickup, room service, minibar, events, complimentary — sells by
  * menu item and the fulfilment engine decides what to deduct. A recipe is
  * never required merely to sell something.
  */
@@ -103,7 +103,7 @@ export function MenuConsumptionCard({
         <p className="font-medium">{consumptionModeLabel(mode)}</p>
         {needsStock ? (
           <p className="text-muted-foreground">
-            {item.direct_stock_item_name ?? "No stock item chosen"} Â· 1 sale ={" "}
+            {item.direct_stock_item_name ?? "No stock item chosen"} · 1 sale ={" "}
             {Number(item.direct_stock_quantity ?? 1)} {item.direct_stock_unit ?? "unit"}
           </p>
         ) : null}
@@ -162,7 +162,7 @@ export function MenuConsumptionCard({
                 {choices.map((r) => (
                   <SelectItem key={String(r["id"])} value={String(r["id"])}>
                     {String(r["name"])}
-                    {r["sku"] ? ` Â· ${String(r["sku"])}` : ""}
+                    {r["sku"] ? ` · ${String(r["sku"])}` : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -171,7 +171,7 @@ export function MenuConsumptionCard({
               <p className="text-xs text-muted-foreground">
                 Base unit {String(selected["base_unit"] ?? "unit")}
                 {selected["container_volume_ml"]
-                  ? ` Â· container ${Number(selected["container_volume_ml"])} ml`
+                  ? ` · container ${Number(selected["container_volume_ml"])} ml`
                   : ""}
               </p>
             ) : (

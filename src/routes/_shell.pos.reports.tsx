@@ -71,13 +71,13 @@ import {
 export const Route = createFileRoute("/_shell/pos/reports")({
   head: () => ({
     meta: [
-      { title: "POS Reports â€” NEÃ˜" },
+      { title: "POS Reports — NEØ" },
       {
         name: "description",
         content:
           "Sales by outlet, order type and payment method, calculated only from finalised transactions.",
       },
-      { property: "og:title", content: "POS Reports â€” NEÃ˜" },
+      { property: "og:title", content: "POS Reports — NEØ" },
       {
         property: "og:description",
         content:
@@ -533,7 +533,7 @@ function ReportsPage() {
       <SectionCard
         className="mt-6"
         title="Source bills"
-        description="The exact records the figures above are built from â€” open any of them to verify."
+        description="The exact records the figures above are built from — open any of them to verify."
       >
         <QueryState
           isLoading={orders.isLoading}

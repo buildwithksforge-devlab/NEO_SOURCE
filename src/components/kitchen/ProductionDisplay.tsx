@@ -21,6 +21,7 @@ import {
   DISPLAY_ROUTES,
   displayStations,
   selectedDisplayStation,
+  stationDepartment,
   type DisplayDepartment,
 } from "@/lib/production-displays";
 import {
@@ -38,10 +39,12 @@ export function ProductionDisplay({
   department,
   requestedStation,
   requestedProperty,
+  requestedStations,
 }: {
   department: DisplayDepartment;
   requestedStation?: string | undefined;
   requestedProperty?: string | undefined;
+  requestedStations?: string | undefined;
 }) {
   const { can, loading } = useAuth();
   if (loading) return <Skeleton className="h-64" />;
@@ -49,10 +52,11 @@ export function ProductionDisplay({
     return <AccessDeniedPanel subject={DISPLAY_LABELS[department]} />;
   const display = (
     <ScopedDisplay
-      key={`${requestedProperty ?? ""}:${department}:${requestedStation ?? ""}`}
+      key={`${requestedProperty ?? ""}:${department}:${requestedStation ?? ""}:${requestedStations ?? ""}`}
       department={department}
       requestedStation={requestedStation}
       requestedProperty={requestedProperty}
+      requestedStations={requestedStations}
     />
   );
   return requestedProperty ? <DisplayPropertyGate propertyId={requestedProperty}>{display}</DisplayPropertyGate> : display;
@@ -76,10 +80,12 @@ function ScopedDisplay({
   department,
   requestedStation,
   requestedProperty,
+  requestedStations,
 }: {
   department: DisplayDepartment;
   requestedStation?: string | undefined;
   requestedProperty?: string | undefined;
+  requestedStations?: string | undefined;
 }) {
   const scope = useScopedStations();
   const { branchId } = useActivePropertyFilter();
@@ -99,7 +105,17 @@ function ScopedDisplay({
         <span />
       </QueryState>
     );
-  const stations = displayStations(scope.stations, department);
+  const combinedIds = requestedStations?.split(",").filter(Boolean) ?? [];
+  const combined = combinedIds.length > 1;
+  const productionStations = scope.stations.filter((station) => stationDepartment(station));
+  const stations = combined
+    ? productionStations.filter((station) => combinedIds.includes(station.id))
+    : displayStations(scope.stations, department);
+  if (requestedStations && (combinedIds.length > 16 ||
+      new Set(combinedIds).size !== combinedIds.length ||
+      combinedIds.some((id) => !productionStations.some((station) => station.id === id)))) {
+    return <AccessDeniedPanel reason="scope" subject="the combined display stations" />;
+  }
   if (!stations.length)
     return (
       <AccessDeniedPanel
@@ -114,6 +130,7 @@ function ScopedDisplay({
     <DisplayBoard
       key={`${branchId}:${selected.id}`}
       department={department}
+      combined={combined}
       stationId={selected.id}
       stations={stations}
       pairableStations={displayStations(scope.stations, "overview")}
@@ -130,6 +147,7 @@ function DisplayBoard({
   pairableStations,
   propertyName,
   requestedProperty,
+  combined = false,
 }: {
   department: DisplayDepartment;
   stationId: string;
@@ -137,6 +155,7 @@ function DisplayBoard({
   pairableStations: { id: string; name: string }[];
   propertyName: string;
   requestedProperty?: string | undefined;
+  combined?: boolean;
 }) {
   const qc = useQueryClient();
   const { user, can, canExact } = useAuth();
@@ -157,7 +176,7 @@ function DisplayBoard({
     canExact("kitchen", "chef.assign") ||
     canExact("bar", "queue", "assign");
   const { canWorkStation } = useStationAuthority();
-  const queue = useKitchenTickets(department === "overview" ? "all" : stationId, "live");
+  const queue = useKitchenTickets(department === "overview" || combined ? "all" : stationId, "live");
   const transition = useKitchenTicketTransition();
   const delay = useKitchenTicketDelay();
   useKitchenTicketRealtime();
@@ -182,7 +201,7 @@ function DisplayBoard({
     (t) =>
       t.station_id &&
       allowedIds.has(t.station_id) &&
-      (department === "overview" || t.station_id === stationId),
+      (department === "overview" || combined || t.station_id === stationId),
   );
   const readOnly = department === "overview";
   return (
