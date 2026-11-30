@@ -22,12 +22,13 @@ type CustodyCount = {
 };
 
 export function ReceivingCustody() {
-  const { organizationId, user, permissionsLoaded } = useAuth();
+  const { organizationId, user, permissionsLoaded, can } = useAuth();
   const { branchId, filterKey } = useActivePropertyFilter();
   const queryClient = useQueryClient();
+  const canAcceptCustody = permissionsLoaded && can("stores", "issues", "create");
   const queue = useQuery({
     queryKey: ["procurement", "receiving-custody", organizationId, user?.id, filterKey],
-    enabled: Boolean(organizationId && user && permissionsLoaded),
+    enabled: Boolean(organizationId && user && canAcceptCustody),
     queryFn: async () => {
       const { data, error } = await guardedRpc<CustodyCount[]>(
         supabase, "neo_receiving_custody_queue", {},
@@ -38,6 +39,8 @@ export function ReceivingCustody() {
   });
 
   const counts = (queue.data ?? []).filter((count) => !branchId || count.branch_id === branchId);
+
+  if (!canAcceptCustody) return null;
   return (
     <SectionCard title="Storekeeper custody"
       description="Confirm that Stores took custody. Enter an independent count when a reviewer requests one.">

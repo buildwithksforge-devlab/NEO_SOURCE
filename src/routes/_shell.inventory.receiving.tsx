@@ -1,3 +1,4 @@
+import { ReceivingCustody } from "@/components/inventory/ReceivingCustody";
 import { ApprovedReceivingPosting } from "@/components/inventory/ApprovedReceivingPosting";
 import { ReceivingDocumentHistory } from "@/components/inventory/ReceivingDocumentHistory";
 import { useEffect, useRef, useState } from "react";
@@ -500,6 +501,10 @@ function Page() {
       )}
         </TabsContent>
       </Tabs>
+
+      <div className="mt-6">
+        <ReceivingCustody />
+      </div>
 
       <dialog
         ref={confirmationRef}
