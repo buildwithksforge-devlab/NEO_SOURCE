@@ -16,16 +16,16 @@ BEGIN
     -- 1. LPO AUTHORISATION BEFORE REPLAY
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_order_from_request(uuid,uuid,date,uuid,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   IF _org IS NULL THEN RAISE EXCEPTION 'no_organisation' USING ERRCODE='42501'; END IF;
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF _org IS NULL
@@ -68,13 +68,14 @@ $new$;
       RAISE EXCEPTION 'LPO permission anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
   IF _prior IS NOT NULL THEN RETURN _prior || jsonb_build_object('replayed', true); END IF;
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF _prior IS NOT NULL THEN
@@ -123,13 +124,14 @@ $new$;
       RAISE EXCEPTION 'LPO replay anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
   _number := public.next_document_number('purchase_order', 'LPO', _r.branch_id);
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF EXISTS (
@@ -226,6 +228,7 @@ $new$;
       RAISE EXCEPTION 'LPO quotation validation anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -235,17 +238,18 @@ $new$;
     -- 2. RFQ CONCURRENT SUBMISSION PROTECTION
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   SELECT result INTO _prior FROM public.procurement_attempts WHERE organization_id = _org
+
     AND action = 'rfq.create' AND attempt_key = _attempt;
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   IF auth.uid() IS NULL THEN
@@ -302,6 +306,7 @@ $new$;
       RAISE EXCEPTION 'RFQ attempt anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -311,16 +316,16 @@ $new$;
     -- 3. SUPPLIER QUOTATION REPLAY PAYLOAD VALIDATION
     -- =============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
     RETURN _prior || jsonb_build_object('replayed', true);
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
     IF jsonb_typeof(_lines) IS DISTINCT FROM 'array' THEN
@@ -424,6 +429,7 @@ $new$;
       RAISE EXCEPTION 'Supplier quotation replay anchor missing';
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;

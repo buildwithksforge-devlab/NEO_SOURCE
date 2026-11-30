@@ -1,6 +1,6 @@
 import {canVerifyRegisterRow,isDepositRegisterRow,paymentEvidenceLabel} from '@/lib/payment-register-contract';
 ﻿/**
- * The payment register â€” every collection, whatever module took it.
+ * The payment register — every collection, whatever module took it.
  *
  * Rows come from one source (`neo_payment_register`), which the database keeps
  * in step with folio payments, till payments, event payments and M-Pesa
@@ -195,7 +195,7 @@ function PaymentsPage() {
           </Select>
         </div>
         <p className="text-xs text-muted-foreground">
-          {shortDate(scope.from)} â€“ {shortDate(scope.to)}
+          {shortDate(scope.from)} – {shortDate(scope.to)}
         </p>
       </div>
 
@@ -248,10 +248,10 @@ function Row({
   return (
     <tr>
       <td className="py-2 pr-4 font-medium">
-        {row.reference ?? "â€”"}
+        {row.reference ?? "—"}
         <span className="block text-xs text-muted-foreground">
           {shortDate(row.requested_at)}
-          {row.environment ? ` Â· ${row.environment}` : ""}
+          {row.environment ? ` · ${row.environment}` : ""}
         </span>
       </td>
       <td className="py-2 pr-4">
@@ -283,7 +283,7 @@ function Row({
         ) : needsVerification ? (
           <span className="text-destructive">Not checked</span>
         ) : (
-          "â€”"
+          "—"
         )}
       </td>
       <td className="py-2">

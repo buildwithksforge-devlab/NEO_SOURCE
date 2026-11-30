@@ -433,9 +433,9 @@ shell, responsive-width and shared-state contracts.
 - `platform-console.tsx`
 
 <!-- NEO_CURRENT_ROUTE_AUDIT -->
-## Current source snapshot — 2026-10-20
+## Current source snapshot - 2026-11-29
 
-Generated from scripts/ux-audit.ts. Source classification only; this does not certify live workflows.
+Generated from scripts/ux-audit.ts. Static source classification; live workflows require separate verification.
 
 | Route | Class | Detected defects |
 |---|---|---|
@@ -457,12 +457,15 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.automation.tsx | L | None detected |
 | _shell.automation.workflows.$id.tsx | A | None detected |
 | _shell.automation.workflows.index.tsx | A | None detected |
+| _shell.bar.display.tsx | B | None detected |
 | _shell.bar.index.tsx | A | None detected |
 | _shell.bar.menu.tsx | A | None detected |
 | _shell.bar.queue.tsx | D | None detected |
 | _shell.bar.requisitions.tsx | A | None detected |
 | _shell.bar.sell.tsx | D | None detected |
 | _shell.bar.wastage.tsx | A | None detected |
+| _shell.coffee.display.tsx | B | None detected |
+| _shell.coffee.production.tsx | A | None detected |
 | _shell.complimentary.tsx | A | None detected |
 | _shell.credit-accounts.tsx | A | None detected |
 | _shell.crm.communications.tsx | A | None detected |
@@ -485,6 +488,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.delivery.tasks.tsx | A | None detected |
 | _shell.delivery.verification.tsx | A | None detected |
 | _shell.departments.tsx | A | None detected |
+| _shell.device-authorisation.tsx | A | None detected |
 | _shell.events.banqueting.tsx | A | None detected |
 | _shell.events.billing.tsx | A | None detected |
 | _shell.events.bookings.$id.tsx | A | None detected |
@@ -535,8 +539,8 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.finance.revenue.tsx | A | None detected |
 | _shell.finance.sessions.tsx | A | None detected |
 | _shell.finance.tax.tsx | A | None detected |
-| _shell.finance.till.tsx | A | None detected |
 | _shell.finance.till-reconciliation.tsx | A | None detected |
+| _shell.finance.till.tsx | A | None detected |
 | _shell.finance.tsx | L | None detected |
 | _shell.front-office.tsx | R | None detected |
 | _shell.guests.tsx | R | None detected |
@@ -586,6 +590,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.inventory.tsx | L | None detected |
 | _shell.inventory.weekly-report.tsx | A | None detected |
 | _shell.kitchen.dashboard.tsx | A | None detected |
+| _shell.kitchen.display.tsx | D | None detected |
 | _shell.kitchen.index.tsx | A | None detected |
 | _shell.kitchen.my-station.tsx | A | None detected |
 | _shell.kitchen.needs.tsx | A | None detected |
@@ -642,6 +647,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.my-work.tsx | A | None detected |
 | _shell.notifications.tsx | A | None detected |
 | _shell.pastry.custom-cakes.tsx | A | None detected |
+| _shell.pastry.display.tsx | B | None detected |
 | _shell.pastry.index.tsx | A | None detected |
 | _shell.pastry.my-production.tsx | A | None detected |
 | _shell.pastry.needs.tsx | A | None detected |
@@ -658,7 +664,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.platform.migration.tsx | A | None detected |
 | _shell.platform.operations.tsx | A | None detected |
 | _shell.platform.performance.tsx | A | None detected |
-| _shell.platform.printers.tsx | A | None detected |
+| _shell.platform.printers.tsx | R | None detected |
 | _shell.platform.quality.tsx | A | None detected |
 | _shell.platform.recovery.tsx | A | None detected |
 | _shell.platform.simulation.tsx | A | None detected |
@@ -671,8 +677,8 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.pms.folios.$id.tsx | A | None detected |
 | _shell.pms.folios.index.tsx | A | None detected |
 | _shell.pms.groups.tsx | A | None detected |
-| _shell.pms.index.tsx | A | None detected |
 | _shell.pms.in-house.tsx | A | None detected |
+| _shell.pms.index.tsx | A | None detected |
 | _shell.pms.minibar.tsx | A | None detected |
 | _shell.pms.rack.tsx | A | None detected |
 | _shell.pms.reports.tsx | A | None detected |
@@ -710,6 +716,8 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.procurement.supplies.tsx | A | None detected |
 | _shell.procurement.tasks.tsx | A | None detected |
 | _shell.procurement.tsx | L | None detected |
+| _shell.production-displays.tsx | B | None detected |
+| _shell.production-overview.tsx | B | None detected |
 | _shell.profile.tsx | A | None detected |
 | _shell.rates.tsx | A | None detected |
 | _shell.reports.tsx | A | None detected |
@@ -727,8 +735,9 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | _shell.security.visitors.tsx | A | None detected |
 | _shell.settings.tsx | A | None detected |
 | _shell.staff-board.tsx | A | None detected |
-| _shell.stations.tsx | A | None detected |
+| _shell.staff-display-code.tsx | B | None detected |
 | _shell.station-stock.tsx | A | None detected |
+| _shell.stations.tsx | A | None detected |
 | _shell.stays.tsx | A | None detected |
 | _shell.tasks.tsx | A | None detected |
 | _shell.tsx | R | None detected |
@@ -769,6 +778,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | admin.partner-billing.tsx | B | None detected |
 | admin.partner-messages.tsx | B | None detected |
 | admin.payments-mpesa.tsx | A | None detected |
+| admin.printers.tsx | A | None detected |
 | admin.procurement-policy.tsx | A | None detected |
 | admin.public-experience.tsx | B | None detected |
 | admin.regional.tsx | A | None detected |
@@ -782,6 +792,7 @@ Generated from scripts/ux-audit.ts. Source classification only; this does not ce
 | admin.user-defaults.tsx | A | None detected |
 | admin.workspace-preview.tsx | A | None detected |
 | platform-console.tsx | R | None detected |
+| station-screen.tsx | D | None detected |
 <!-- /NEO_CURRENT_ROUTE_AUDIT -->
 
 ## Routes added since the previous audit

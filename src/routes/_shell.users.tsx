@@ -839,9 +839,10 @@ function UsersPage() {
         branches={(branchesQuery.data ?? []) as { id: string; name: string }[]}
         departments={deptQuery.data ?? []}
         onCreate={async (payload) => {
-          await createUserFn({ data: payload });
+          const result = await createUserFn({ data: payload });
           void qc.invalidateQueries({ queryKey: ["profiles"] });
           void qc.invalidateQueries({ queryKey: ["user-roles"] });
+          return { emailConfirmationRequired: result.emailConfirmationRequired };
         }}
       />
 
@@ -1763,7 +1764,7 @@ function AddUserDialog({
     employment_status: string;
     role_ids: string[];
     reporting_manager_profile_id: string | null;
-  }) => Promise<void>;
+  }) => Promise<{ emailConfirmationRequired: boolean }>;
 }) {
   const [form, setForm] = useState({
     email: "",
@@ -1872,8 +1873,12 @@ function AddUserDialog({
     }
     setBusy(true);
     try {
-      await onCreate({ ...payload, reporting_manager_profile_id: managerId || null });
-      toast.success("Staff account created");
+      const result = await onCreate({ ...payload, reporting_manager_profile_id: managerId || null });
+      if (result.emailConfirmationRequired) {
+        toast.warning("Staff account created. The staff member must confirm their email before password sign-in. Enroll their personal PIN through Device Authorisation.");
+      } else {
+        toast.success("Staff account created. Enroll their personal PIN through Device Authorisation for PIN sign-in.");
+      }
       onOpenChange(false);
       setForm({
         email: "",

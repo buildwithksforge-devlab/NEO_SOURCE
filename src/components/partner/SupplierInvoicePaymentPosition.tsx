@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -58,14 +59,11 @@ export function SupplierInvoicePaymentPosition({
 
     queryFn:async ():Promise<Position> => {
 
-      const {data,error} = await db.rpc(
-        "neo_partner_supplier_invoice_payment_position",
-        {
+      const {data,error} = await guardedRpc(db, "neo_partner_supplier_invoice_payment_position", {
           _branch:branchId,
           _relationship:relationshipId,
           _submission:submissionId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

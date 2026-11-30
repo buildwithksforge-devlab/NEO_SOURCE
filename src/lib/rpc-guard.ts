@@ -40,7 +40,8 @@ export async function guardedRpc<T = any>(
   name: string,
   args?: Record<string, unknown> | undefined,
   options?: unknown,
-): Promise<{ data: T; error: GuardedRpcError | null }> {
+  range?: { from: number; to: number },
+): Promise<{ data: T; error: GuardedRpcError | null; count: number | null }> {
   const required = requiredCallerFor(name);
   const role = await resolveExecutingRole();
   const started = Date.now();
@@ -56,14 +57,33 @@ export async function guardedRpc<T = any>(
       message: "No authenticated session; call not dispatched.",
       at: started,
     });
-    return { data: null as T, error: { code: "no_session", message: REAUTH_MESSAGE } };
+    return { data: null as T, error: { code: "no_session", message: REAUTH_MESSAGE }, count: null };
   }
 
-  const result = (await (options === undefined
+  let request = options === undefined
     ? client.rpc(name, args)
-    : client.rpc(name, args, options))) as {
+    : client.rpc(name, args, options);
+
+  if (range) {
+    if (
+      !Number.isSafeInteger(range.from) ||
+      !Number.isSafeInteger(range.to) ||
+      range.from < 0 ||
+      range.to < range.from
+    ) {
+      throw new Error("Invalid RPC pagination range.");
+    }
+
+    const builder = request as typeof request & {
+      range: (from: number, to: number) => PromiseLike<any>;
+    };
+    request = builder.range(range.from, range.to);
+  }
+
+  const result = (await request) as {
     data: T;
     error?: { code?: string | null; message?: string | null } | null;
+    count?: number | null;
   };
   const durationMs = Date.now() - started;
   const error = result?.error ?? null;
@@ -79,7 +99,11 @@ export async function guardedRpc<T = any>(
     at: started,
   });
 
-  return { data: result?.data as T, error: error ? { ...error, message: error.message ?? `${name} failed.` } : null };
+  return {
+    data: result?.data as T,
+    error: error ? { ...error, message: error.message ?? `${name} failed.` } : null,
+    count: result?.count ?? null,
+  };
 }
 
 /**

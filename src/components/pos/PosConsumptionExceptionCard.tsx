@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -54,13 +55,10 @@ export function usePosConsumptionExceptions() {
     refetchInterval: 30_000,
 
     queryFn: async (): Promise<PosConsumptionException[]> => {
-      const { data, error } = await supabase.rpc(
-        "neo_pos_consumption_exception_queue" as never,
-        {
+      const { data, error } = await guardedRpc(supabase, "neo_pos_consumption_exception_queue" as never, {
           _branch: branchId ?? null,
           _limit: 100,
-        } as never,
-      );
+        } as never);
 
       if (error) throw error;
 

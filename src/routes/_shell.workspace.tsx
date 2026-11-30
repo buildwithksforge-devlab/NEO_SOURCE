@@ -21,11 +21,13 @@ import { MobileWorkToday } from "@/components/layout/MobileWorkToday";
 import { AccessDeniedPanel } from "@/components/common/AccessState";
 import { PageHeader } from "@/components/common/DataDisplay";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
   displayStations,
   DISPLAY_LABELS,
   DISPLAY_ROUTES,
   stationAccountSignInPath,
+  stationDepartment,
   type DisplayDepartment,
 } from "@/lib/production-displays";
 import { supabase } from "@/integrations/supabase/client";
@@ -325,14 +327,16 @@ function WorkspaceEntrance({
   const alreadyAuthorized = trustedDevice?.branchId === propertyId;
   const [selectedDisplay, setSelectedDisplay] = useState<DisplayChoice | null>(null);
   const [selectedStationIds, setSelectedStationIds] = useState<string[]>([]);
+  const [displayDepartments, setDisplayDepartments] = useState<DisplayChoice["department"][]>([]);
   const [displayLabel, setDisplayLabel] = useState("");
   const [pairingDisplay, setPairingDisplay] = useState(false);
   const [displayActivation, setDisplayActivation] = useState<{ code: string; expires_at: string } | null>(null);
 
   const availableStations = useMemo(
     () =>
-      selectedDisplay ? displayStations(stationScope.stations, selectedDisplay.department) : [],
-    [selectedDisplay, stationScope.stations],
+      selectedDisplay ? stationScope.stations.filter((station) =>
+        displayDepartments.includes(stationDepartment(station) as DisplayChoice["department"])) : [],
+    [selectedDisplay, displayDepartments, stationScope.stations],
   );
 
   function openDisplaySetup(display: DisplayChoice) {
@@ -356,6 +360,7 @@ function WorkspaceEntrance({
     }
 
     setSelectedDisplay(display);
+    setDisplayDepartments([display.department]);
     setDisplayActivation(null);
     setSelectedStationIds(stations.length === 1 && stations[0] ? [stations[0].id] : []);
     setDisplayLabel(`${propertyName} · ${display.label}`);
@@ -364,7 +369,9 @@ function WorkspaceEntrance({
   async function copyStationSignInLink() {
     const stationId = selectedStationIds[0];
     if (!selectedDisplay || selectedStationIds.length !== 1 || !stationId || !availableStations.some((station) => station.id === stationId)) return;
-    const path = stationAccountSignInPath(selectedDisplay.department, propertyId, stationId);
+    const department = stationDepartment(availableStations.find((station) => station.id === stationId)!);
+    if (!department) return;
+    const path = stationAccountSignInPath(department, propertyId, stationId);
     try {
       await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
       toast.success("Station sign-in link copied.");
@@ -396,7 +403,7 @@ function WorkspaceEntrance({
     const permittedIds = new Set(availableStations.map((station) => station.id));
 
     if (selectedStationIds.some((stationId) => !permittedIds.has(stationId))) {
-      toast.error("Choose stations from the selected display department.");
+      toast.error("Choose stations from the selected display departments.");
       return;
     }
 
@@ -487,6 +494,24 @@ function WorkspaceEntrance({
           </label>
 
           <div className="space-y-2">
+            <p className="text-sm font-medium">Departments sharing this screen</p>
+            <div className="flex flex-wrap gap-2">
+              {displays.map((display) => (
+                <Button key={display.department} type="button" variant="outline"
+                  aria-pressed={displayDepartments.includes(display.department)}
+                  onClick={() => {
+                    const next = displayDepartments.includes(display.department)
+                      ? displayDepartments.filter((entry) => entry !== display.department)
+                      : [...displayDepartments, display.department];
+                    if (!next.length) return;
+                    setDisplayDepartments(next);
+                    setSelectedStationIds((ids) => ids.filter((id) => stationScope.stations.some((station) =>
+                      station.id === id && next.includes(stationDepartment(station) as DisplayChoice["department"]))));
+                  }}>
+                  {display.label}
+                </Button>
+              ))}
+            </div>
             <p className="text-sm font-medium text-foreground">Stations shown on this display</p>
 
             <div className="grid gap-2 sm:grid-cols-2">

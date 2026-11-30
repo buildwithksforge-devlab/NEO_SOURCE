@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { useCustomerSession } from "@/lib/public-session";
 import { useRef, useState } from "react";
 
@@ -72,10 +73,7 @@ export function SupplierRfqMessages(props: Props) {
     refetchInterval: expanded ? 15000 : false,
 
     queryFn: async () => {
-      const { data, error } = await db.rpc(
-        "neo_supplier_rfq_message_history",
-        args
-      );
+      const { data, error } = await guardedRpc(db, "neo_supplier_rfq_message_history", args);
 
       if (error) throw new Error(error.message);
 
@@ -88,14 +86,11 @@ export function SupplierRfqMessages(props: Props) {
       body: string;
       attemptId: string;
     }) => {
-      const { data, error } = await db.rpc(
-        "neo_supplier_rfq_message_send",
-        {
+      const { data, error } = await guardedRpc(db, "neo_supplier_rfq_message_send", {
           ...args,
           _message: input.body,
           _attempt: input.attemptId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 

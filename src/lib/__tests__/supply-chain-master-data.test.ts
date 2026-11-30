@@ -94,7 +94,10 @@ describe("requests for quotation", () => {
       "sent",
     ]);
     expect(procurementDepartment).toContain("export function useRecordRfqDispatch");
-    expect(procurementDepartment).toContain("nothing is sent until you despatch it");
+    expect(procurementDepartment).toContain("Eligible invited suppliers can access it through their portal.");
+    expect(procurementDepartment).toContain("External delivery is recorded separately.");
+    expect(procurementDepartment).toContain('if (input.state !== "marked-sent" || !input.channel)');
+    expect(procurementDepartment).toContain('"neo_procurement_record_rfq_dispatch"');
   });
 
   it("a new invitation starts prepared, not sent", () => {

@@ -29,7 +29,7 @@ export function StationAccountSetup() {
   });
   if (!allowed.data) return null;
   return (
-    <SectionCard title="Display sign-in setup" description="Choose the station that opens after an assigned staff member signs in.">
+    <SectionCard title="Display sign-in setup" description="Choose the property and stations that open after an assigned staff member signs in.">
       <div className="space-y-4">
         <div className="space-y-1">
           <Label htmlFor="station-entry-property">Property</Label>
@@ -54,35 +54,45 @@ export function StationAccountSetup() {
 
 function PropertyStationAccounts({ branchId }: { branchId: string }) {
   const scope = useScopedStations(branchId);
-  const [stationId, setStationId] = useState("");
+  const [stationIds, setStationIds] = useState<string[]>([]);
   const stations = scope.stations.filter((station) => stationDepartment(station));
-  const selected = stations.some((station) => station.id === stationId);
+  const selected = stationIds.filter((id) => stations.some((station) => station.id === id));
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <Label htmlFor="station-entry-station">Display station</Label>
-        <select id="station-entry-station" className="block min-h-11 w-full rounded-md border bg-background px-3"
-          value={selected ? stationId : ""} disabled={scope.isLoading} onChange={(event) => setStationId(event.target.value)}>
-          <option value="">{scope.isLoading ? "Loading stations…" : "Choose a station"}</option>
-          {stations.map((station) => <option key={station.id} value={station.id}>{station.name}</option>)}
-        </select>
+        <p className="text-sm font-medium">Display stations</p>
+        <p className="text-sm text-muted-foreground">Choose one station for its own display, or combine stations on this screen. The assigned account must have access to every selected station.</p>
+        {scope.isLoading ? <p role="status">Loading stations…</p> : null}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {stations.map((station) => (
+            <label key={station.id} className="flex min-h-11 items-center gap-2 rounded-md border px-3">
+              <input type="checkbox" checked={selected.includes(station.id)} disabled={scope.isLoading}
+                onChange={() => setStationIds((current) => current.includes(station.id)
+                  ? current.filter((id) => id !== station.id)
+                  : current.length < 16 ? [...current, station.id] : current)} />
+              {station.name}
+            </label>
+          ))}
+        </div>
         {scope.error ? <p role="alert" className="text-sm text-destructive">Stations could not be loaded. Reload and try again.</p> : null}
       </div>
-      {selected ? <StationAccounts key={stationId} branchId={branchId} stationId={stationId} /> : null}
+      {selected.length ? <StationAccounts key={selected.join(",")} branchId={branchId} stationIds={selected} /> : null}
     </div>
   );
 }
 
-function StationAccounts({ branchId, stationId }: { branchId: string; stationId: string }) {
+function StationAccounts({ branchId, stationIds }: { branchId: string; stationIds: string[] }) {
   const { organizationId, user } = useAuth();
   const [accountId, setAccountId] = useState("");
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const stationId = stationIds[0]!;
   const args = { _branch: branchId, _station: stationId };
   const accounts = useQuery({
-    queryKey: ["station-entry-accounts", organizationId, user?.id, branchId, stationId],
+    queryKey: ["station-entry-accounts", organizationId, user?.id, branchId, stationIds],
     queryFn: async () => {
-      const { data, error } = await guardedRpc<StationAccount[]>(supabase, "neo_station_display_pin_admin", args);
+      const { data, error } = await guardedRpc<StationAccount[]>(supabase, "neo_station_group_login_admin",
+        { _branch: branchId, _stations: stationIds });
       if (error) throw error;
       return data;
     },
@@ -94,7 +104,8 @@ function StationAccounts({ branchId, stationId }: { branchId: string; stationId:
       if (action === "pin" && (pin.length !== 6 || pin !== confirmPin)) throw new Error("Enter and confirm the same six-digit PIN.");
       const { data, error } = action === "pin" || action === "disable-pin"
         ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_display_pin_admin", { ...args, _user: account.id, _pin: action === "pin" ? pin : null })
-        : await guardedRpc<{ ok: boolean }>(supabase, "neo_station_login_admin", { ...args, _user: account.id, _remove: action === "remove" });
+        : await guardedRpc<{ ok: boolean }>(supabase, "neo_station_group_login_admin",
+          { _branch: branchId, _stations: stationIds, _user: account.id, _remove: action === "remove" });
       if (error || !data?.ok) throw new Error(error?.message ?? "The setting could not be saved.");
       return action;
     },
@@ -119,7 +130,7 @@ function StationAccounts({ branchId, stationId }: { branchId: string; stationId:
       <Button variant="outline" onClick={() => void accounts.refetch()}>Retry loading assigned staff</Button>
     </div>;
   }
-  if (!accounts.data?.length) return <p className="text-sm">Assign staff to this station in <Link className="underline" to="/users">Users</Link> to configure their display login.</p>;
+  if (!accounts.data?.length) return <p className="text-sm">Assign a staff account to every selected station in <Link className="underline" to="/users">Users</Link> to configure this display login.</p>;
   return (
     <div className="space-y-3">
       <Label htmlFor="station-entry-account">Assigned staff account</Label>
@@ -129,10 +140,10 @@ function StationAccounts({ branchId, stationId }: { branchId: string; stationId:
         {accounts.data.map((staff) => <option key={staff.id} value={staff.id}>{staff.name ?? staff.email ?? "Staff account"}{staff.name && staff.email ? ` · ${staff.email}` : ""}</option>)}
       </select>
       {account ? <>
-        <p className="text-sm text-muted-foreground">Direct display entry chooses where this account lands after signing in. The display PIN opens this station from Staff PIN Login on an authorised device or unlocks a paired screen. Staff use their personal PIN to authorize work or approve as a supervisor when permitted.</p>
+        <p className="text-sm text-muted-foreground">Save the selected stations as this account's display entry. Its display PIN opens that selection on an authorised device. Staff use their personal PIN to authorize work or approve as a supervisor when permitted.</p>
         <Button type="button" variant={account.opens_station ? "outline" : "default"} disabled={save.isPending}
           onClick={() => save.mutate(account.opens_station ? "remove" : "route")}>
-          {account.opens_station ? "Remove direct display entry" : "Open this station after sign-in"}
+          {account.opens_station ? "Remove direct display entry" : "Open selected stations after sign-in"}
         </Button>
         <form className="space-y-3 border-t pt-3" onSubmit={(event) => { event.preventDefault(); save.mutate("pin"); }}>
           <p className="text-sm font-medium">{account.display_pin_set ? "Display PIN active" : "Display PIN not set"}</p>

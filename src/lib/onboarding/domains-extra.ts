@@ -246,7 +246,9 @@ const STOCK_ITEM_FIELDS: DomainField[] = [
   f({ key: "base_unit", label: "Base unit", requirement: "recommended", meaning: "The unit you hold stock in.", aliases: ["unit", "uom", "base unit", "stock unit"] }),
   f({ key: "purchase_unit", label: "Purchase unit", meaning: "The unit you buy in.", aliases: ["purchase unit", "order unit", "buying unit"] }),
   f({ key: "purchase_to_base", label: "Units per purchase unit", format: "money", meaning: "How many base units one purchase unit contains.", aliases: ["conversion", "pack size", "units per case", "factor"] }),
-  f({ key: "min_level", label: "Minimum level", format: "money", meaning: "Level at which the item is short.", aliases: ["min", "minimum", "min level", "reorder level"] }),
+  f({ key: "min_level", label: "Minimum level", format: "money", meaning: "Safety stock in the item's base unit.", aliases: ["min", "minimum", "min level"] }),
+  f({ key: "reorder_point", label: "Reorder point", format: "money", meaning: "Quantity at or below which replenishment is recommended.", aliases: ["reorder point", "reorder level"] }),
+  f({ key: "reorder_quantity", label: "Reorder quantity", format: "money", meaning: "Fixed replenishment quantity when used.", aliases: ["reorder quantity", "order quantity"] }),
   f({ key: "max_level", label: "Maximum level", format: "money", meaning: "Level you do not hold above.", aliases: ["max", "maximum", "max level"] }),
   f({ key: "par_level", label: "Par level", format: "money", meaning: "Working level for the holding store.", aliases: ["par", "par level"] }),
   f({
@@ -405,11 +407,33 @@ const ACCOUNT_FIELDS: DomainField[] = [
   f({ key: "currency", label: "Currency", meaning: "The currency the account is kept in.", aliases: ["currency", "ccy"] }),
 ];
 
+const EXISTING_STOCK_ITEM = f({
+  key: "stock_item", label: "Stock item", requirement: "required",
+  meaning: "Match an active inventory item by SKU or name.", aliases: ["sku", "item", "stock item", "item code"],
+  relationship: "stock_item",
+});
+
+const THRESHOLD_FIELDS: DomainField[] = [
+  EXISTING_STOCK_ITEM,
+  f({ key: "store", label: "Store", relationship: "store",
+    meaning: "Select a store for location settings. Leave blank to set the property fallback.",
+    aliases: ["store", "store_code", "location", "warehouse"] }),
+  f({ key: "base_unit", label: "Base unit", meaning: "Must match the stock item's base unit.",
+    aliases: ["base unit", "base_unit"] }),
+  ...(["min_level","reorder_point","par_level","max_level"] as const).map((key) =>
+    f({ ...STOCK_ITEM_FIELDS.find((field) => field.key === key)!, requirement: "required" })),
+  STOCK_ITEM_FIELDS.find((field) => field.key === "reorder_quantity")!,
+  f({ key: "lead_time_days", label: "Lead time days", format: "integer",
+    meaning: "Expected replenishment lead time for this store.", aliases: ["lead_time_days", "lead time"] }),
+  f({ key: "minimum_order_quantity", label: "Minimum order quantity", format: "money",
+    meaning: "Minimum replenishment quantity for this store.", aliases: ["minimum_order_quantity", "moq"] }),
+  f({ key: "pack_size", label: "Pack size", format: "money",
+    meaning: "Round recommendations to this positive base-unit pack size.", aliases: ["pack_size", "pack size"] }),
+];
+
 // -------------------------------------------------------------- the family
 
-function planned(domain: Omit<OnboardingDomain, "supported" | "example"> & { example?: Record<string, string>[] }): OnboardingDomain {
-  return { ...domain, supported: false, example: domain.example ?? [] };
-}
+
 
 export const EXTRA_DOMAINS: OnboardingDomain[] = [
   // ---- Stage 1: hotel foundation
@@ -813,40 +837,89 @@ export const EXTRA_DOMAINS: OnboardingDomain[] = [
     ],
     example: [{ code: "0000", name: "Example Account", category: "asset", account_group: "", parent: "", description: "", currency: "" }],
   },
-  planned({
-    key: "reservations",
-    label: "Future Reservations",
-    module: "pms",
-    stage: "commercial",
-    blurb: "On-the-books bookings. A reservation is a commitment against inventory, so it is imported only once guests, rooms and rates exist — and through the reservation engine, never a direct write.",
-    capability: { module: "pms", action: "reservations.create" },
-    linksTo: ["room_type", "room", "rate_plan", "customer"],
-    dependsOn: ["rooms", "rates", "guests"],
-    fields: [],
-    duplicateKeys: [],
-  }),
-  planned({
+  {
+    key: "reservations", label: "Future Reservations", module: "pms", stage: "commercial",
+    blurb: "Import future stays through reservation creation, availability and room assignment. Resolve an existing guest, room and rate plan. Payments and deposits use their existing collection workflows.",
+    supported: true, capability: { module: "pms", action: "reservations.create" },
+    linksTo: ["room", "rate_plan", "customer"], dependsOn: ["rooms", "rates", "guests"],
+    fields: [
+      f({ key: "confirmation_number", label: "Confirmation number", requirement: "required", meaning: "Original unique booking reference. Retained for duplicate prevention.", aliases: ["confirmation", "booking reference", "reservation number"] }),
+      f({ key: "customer", label: "Guest", requirement: "required", relationship: "customer", meaning: "Existing guest who owns the booking.", aliases: ["guest", "customer", "guest code"] }),
+      f({ key: "room", label: "Room", requirement: "required", relationship: "room", meaning: "Existing room to reserve. Resolve unassigned legacy bookings before import.", aliases: ["room", "room number"] }),
+      f({ key: "rate_plan", label: "Rate plan", requirement: "required", relationship: "rate_plan", meaning: "Existing rate plan for this room type.", aliases: ["rate plan", "rate code"] }),
+      ...["arrival_date", "departure_date"].map(key => f({ key, label: key === "arrival_date" ? "Arrival date" : "Departure date", format: "date", requirement: "required", meaning: "Stay date in the property's calendar.", aliases: [key.replaceAll("_", " ")] })),
+      f({ key: "adults", label: "Adults", format: "integer", requirement: "required", meaning: "Number of adults, at least one.", aliases: ["adults"] }),
+      f({ key: "children", label: "Children", format: "integer", meaning: "Number of children; blank means zero.", aliases: ["children"] }),
+      ...["nightly_rate", "total_amount"].map(key => f({ key, label: key === "nightly_rate" ? "Nightly rate" : "Stay total", format: "money", requirement: "required", meaning: "Agreed legacy price in property currency, preserved as a documented imported rate.", aliases: [key.replaceAll("_", " ")] })),
+      ...["tax_amount", "discount_amount"].map(key => f({ key, label: key === "tax_amount" ? "Tax amount" : "Discount amount", format: "money", meaning: "Amount already included in the agreed stay calculation; blank means zero.", aliases: [key.replaceAll("_", " ")] })),
+      f({ key: "special_requests", label: "Special requests", format: "longtext", meaning: "Guest notes preserved with the booking.", aliases: ["notes", "special requests"] }),
+    ],
+    duplicateKeys: [["confirmation_number"]],
+    example: [{ confirmation_number: "LEGACY-001", customer: "GUEST-001", room: "101", rate_plan: "BB", arrival_date: "2027-01-15", departure_date: "2027-01-17", adults: "1", children: "0", nightly_rate: "100", total_amount: "200", tax_amount: "0", discount_amount: "0", special_requests: "" }],
+  },
+  {
     key: "opening_stock",
     label: "Opening Stock",
     module: "inventory",
     stage: "opening",
     blurb: "Your stock position on day one. It moves quantities and value, so it must post through the stock ledger rather than be written as rows.",
-    capability: { module: "inventory", action: "counts.create" },
-    linksTo: ["store"],
+    supported: true,
+    capability: { module: "inventory", action: "stock.manage" },
+    linksTo: ["stock_item","store"],
     dependsOn: ["stock_items", "stores"],
-    fields: [],
-    duplicateKeys: [],
-  }),
-  planned({
-    key: "opening_balances",
-    label: "Opening Balances",
-    module: "finance",
+    fields: [
+      EXISTING_STOCK_ITEM,
+      f({ key: "store", label: "Destination store", requirement: "required", relationship: "store",
+        meaning: "Choose the exact Main Store or departmental store holding this stock.", aliases: ["store", "location", "warehouse"] }),
+      f({ key: "quantity", label: "Opening quantity", requirement: "required", format: "money",
+        meaning: "Physical stock on hand for this row.", aliases: ["quantity", "qty", "opening quantity"] }),
+      f({ key: "unit", label: "Unit", requirement: "required",
+        meaning: "Unit used for both quantity and unit cost.", aliases: ["unit", "uom", "stock unit"] }),
+      f({ key: "unit_cost", label: "Unit cost", requirement: "required", format: "money",
+        meaning: "Cost per entered unit in the property's currency. Enter zero for verified zero-cost stock.", aliases: ["unit cost", "cost"] }),
+      f({ key: "batch_number", label: "Lot number",
+        meaning: "Required for batch-tracked stock.", aliases: ["lot", "lot number", "batch", "batch number"] }),
+      f({ key: "expiry_date", label: "Expiry date", format: "date",
+        meaning: "Required for expiry-tracked stock.", aliases: ["expiry", "expiration", "expiry date"] }),
+    ],
+    duplicateKeys: [["stock_item","store","batch_number","expiry_date"]],
+    example: [
+      { stock_item: "EX-100", store: "Main Store", quantity: "20", unit: "kg",
+        unit_cost: "100", batch_number: "LOT-001", expiry_date: "2027-12-31" },
+      { stock_item: "EX-100", store: "Kitchen Store", quantity: "5", unit: "kg",
+        unit_cost: "100", batch_number: "LOT-001", expiry_date: "2027-12-31" },
+    ],
+  },
+  {
+    key: "stock_thresholds",
+    label: "Stock Replenishment Settings",
+    module: "inventory",
     stage: "opening",
-    blurb: "Your ledger position on day one. Debits and credits must balance inside an open accounting period, so this posts as a journal rather than as rows.",
-    capability: { module: "finance", action: "journals.create" },
-    linksTo: ["account"],
-    dependsOn: ["chart_of_accounts"],
-    fields: [],
+    blurb: "Set minimum, maximum, PAR and reorder quantities for existing stock items in the selected property.",
+    supported: true,
+    capability: { module: "inventory", action: "items.manage" },
+    linksTo: ["stock_item","store"],
+    dependsOn: ["stock_items"],
+    fields: THRESHOLD_FIELDS,
+    duplicateKeys: [["stock_item","store"]],
+    example: [{stock_item:"EX-100",min_level:"5",reorder_point:"8",par_level:"15",max_level:"20",reorder_quantity:""}],
+  },
+  {
+    key: "opening_balances", label: "Opening Balances", module: "finance", stage: "opening",
+    blurb: "One posted journal per source reference. All lines in a journal must share a date and property currency, and balance. Finance approval is required; no balancing account or payment is invented.",
+    supported: true, capability: { module: "finance", action: "approve" },
+    linksTo: ["account"], dependsOn: ["chart_of_accounts"],
+    fields: [
+      f({ key: "journal_reference", label: "Journal reference", requirement: "required", meaning: "Same source reference on every line of one balanced opening journal.", aliases: ["journal reference", "journal", "opening reference"] }),
+      f({ key: "accounting_date", label: "Accounting date", requirement: "required", format: "date", meaning: "Date within an open accounting period.", aliases: ["date", "accounting date"] }),
+      f({ key: "currency", label: "Currency", requirement: "required", meaning: "Property reporting currency. Foreign balances must first be translated using the hotel's approved process.", aliases: ["currency", "ccy"] }),
+      f({ key: "account", label: "Ledger account", requirement: "required", relationship: "account", meaning: "Existing active postable ledger account; use its exact code.", aliases: ["account", "account code", "gl code"] }),
+      ...["debit", "credit"].map(key => f({ key, label: key === "debit" ? "Debit" : "Credit", format: "money", requirement: "required", meaning: "Enter zero on the unused side. Each line must have exactly one positive side.", aliases: [key] })),
+    ],
     duplicateKeys: [],
-  }),
+    example: [
+      { journal_reference: "OPEN-001", accounting_date: "2027-01-01", currency: "KES", account: "1000", debit: "100", credit: "0" },
+      { journal_reference: "OPEN-001", accounting_date: "2027-01-01", currency: "KES", account: "3000", debit: "0", credit: "100" },
+    ],
+  },
 ];

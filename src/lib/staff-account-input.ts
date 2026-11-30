@@ -22,6 +22,17 @@ export type StaffAccountInput = {
 /** Minimum accepted by the authentication provider for this project. */
 export const MIN_PASSWORD_LENGTH = 8;
 
+export function requireStaffProvisioningResult(value: unknown, userId: string): { status: "ready"; user_id: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("The authentication account was created, but staff setup was not confirmed. Ask an administrator to review the provisioning run before retrying.");
+  }
+  const result = value as Record<string, unknown>;
+  if (result["status"] !== "ready" || result["user_id"] !== userId) {
+    throw new Error("The authentication account was created, but its staff role and property setup are incomplete. Review the provisioning run before retrying.");
+  }
+  return { status: "ready", user_id: userId };
+}
+
 export function normaliseFullName(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }

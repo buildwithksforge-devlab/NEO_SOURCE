@@ -1,3 +1,5 @@
+import { guardedRpc } from "@/lib/rpc-guard";
+import { NeoDatePicker } from "@/components/common/DatePicker";
 import { SupplierInvoicePaymentPosition } from "@/components/partner/SupplierInvoicePaymentPosition";
 import { useRef, useState } from "react";
 
@@ -78,13 +80,10 @@ export function SupplierInvoiceSubmissions({
     enabled: Boolean(expanded && user?.id),
 
     queryFn: async () => {
-      const {data,error} = await db.rpc(
-        "neo_partner_supplier_invoice_submissions",
-        {
+      const {data,error} = await guardedRpc(db, "neo_partner_supplier_invoice_submissions", {
           _branch:branchId,
           _relationship:relationshipId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 
@@ -103,9 +102,7 @@ export function SupplierInvoiceSubmissions({
       >;
       attemptId:string;
     }) => {
-      const {data,error} = await db.rpc(
-        "neo_partner_supplier_invoice_submit",
-        {
+      const {data,error} = await guardedRpc(db, "neo_partner_supplier_invoice_submit", {
           _branch:branchId,
           _relationship:relationshipId,
           _order_number:input.draft.orderNumber,
@@ -115,8 +112,7 @@ export function SupplierInvoiceSubmissions({
           _delivery_reference:input.draft.deliveryReference,
           _notes:input.draft.notes,
           _attempt:input.attemptId,
-        }
-      );
+        });
 
       if (error) throw error;
 
@@ -296,12 +292,11 @@ export function SupplierInvoiceSubmissions({
             <label className="text-xs">
               Invoice date
 
-              <input
-                type="date"
+              <NeoDatePicker ariaLabel="Invoice date"
                 disabled={locked}
                 value={draft.invoiceDate}
-                onChange={(e) =>
-                  change("invoiceDate",e.target.value)
+                onChange={(value) =>
+                  change("invoiceDate",value)
                 }
                 className={inputClass}
               />

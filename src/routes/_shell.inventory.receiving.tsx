@@ -1,3 +1,4 @@
+import { ReceivingCustody } from "@/components/inventory/ReceivingCustody";
 import { ApprovedReceivingPosting } from "@/components/inventory/ApprovedReceivingPosting";
 import { ReceivingDocumentHistory } from "@/components/inventory/ReceivingDocumentHistory";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { toast } from "sonner";
 
 import { guardedRpc } from "@/lib/rpc-guard";
 import { supabase } from "@/integrations/supabase/client";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { OpsGuard } from "@/components/operations/OpsShared";
 import { PageHeader, SectionCard } from "@/components/common/DataDisplay";
 import { QueryState } from "@/components/pms/PmsShared";
@@ -33,6 +34,7 @@ type BlindOrder = {
   supplier_name: string;
   branch_id: string;
   deliver_to_location_id: string | null;
+  has_selected_quotation: boolean;
   items: BlindItem[];
 };
 
@@ -59,6 +61,7 @@ export const Route = createFileRoute("/_shell/inventory/receiving")({
 
 function Page() {
   const { can, permissionsLoaded } = useAuth();
+  const canQuote = can("procurement", "quotations.manage") || can("procurement", "orders.create");
   const canPost = permissionsLoaded && (can("procurement", "receiving", "create") || can("procurement", "receiving.manage"));
   const [view, setView] = useState("count");
   const orders = useReceivableOrders();
@@ -130,7 +133,7 @@ function Page() {
 
   const rows = (orders.data ?? []) as BlindOrder[];
 
-  const active = rows.find((order) => order.id === selected);
+  const active = rows.find((order) => order.id === selected && order.has_selected_quotation);
 
   useEffect(() => {
     if (selected) deliveryNoteRef.current?.focus();
@@ -229,7 +232,7 @@ function Page() {
   }
 
   function confirmSubmission() {
-    if (!pendingConfirmation || submittingRef.current) return;
+    if (!pendingConfirmation || active?.id !== pendingConfirmation.payload.orderId || submittingRef.current) return;
     submittingRef.current = true;
     submitCount.mutate(pendingConfirmation.payload);
   }
@@ -240,7 +243,7 @@ function Page() {
       <PageHeader
         title="Blind Goods Receiving"
         icon={PackageCheck}
-        description="Submit delivery quantities for review, then create the GRN from the approved count."
+        description="Start with a selected supplier quotation and an eligible purchase order, then submit the delivery count for review and GRN posting."
       />
 
       <Tabs
@@ -262,6 +265,16 @@ function Page() {
           <ReceivingDocumentHistory />
         </TabsContent>
         <TabsContent value="count" forceMount className="space-y-4 data-[state=inactive]:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-4">
+        <p className="text-sm text-muted-foreground">
+          Goods entry stays locked until the purchase order is backed by a selected supplier quotation.
+        </p>
+        {canQuote ? (
+          <Button variant="outline" asChild>
+            <Link to="/procurement/quotations">Raise quotation</Link>
+          </Button>
+        ) : null}
+      </div>
       {!active ? (
       <QueryState
         isLoading={orders.isLoading}
@@ -290,11 +303,14 @@ function Page() {
                   <p className="text-sm text-muted-foreground">
                     {order.supplier_name}
                   </p>
+                  {!order.has_selected_quotation ? (
+                    <p className="text-sm text-muted-foreground">Procurement must issue an order backed by a selected quotation.</p>
+                  ) : null}
                 </div>
 
                 <Button
                   className="min-h-11 rounded-full"
-                  disabled={submitCount.isPending}
+                  disabled={submitCount.isPending || !order.has_selected_quotation}
                   onClick={() => openOrder(order.id)}
                 >
                   Start blind count
@@ -500,6 +516,10 @@ function Page() {
       )}
         </TabsContent>
       </Tabs>
+
+      <div className="mt-6">
+        <ReceivingCustody />
+      </div>
 
       <dialog
         ref={confirmationRef}

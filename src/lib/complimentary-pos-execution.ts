@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { supabase } from "@/integrations/supabase/client";
 
 const db = supabase as any;
@@ -38,10 +39,7 @@ export async function executeApprovedComplimentary(
     orderId,itemId,approvalId
   );
 
-  const {data,error} = await db.rpc(
-    "neo_pos_execute_complimentary",
-    payload
-  );
+  const {data,error} = await guardedRpc(db, "neo_pos_execute_complimentary", payload);
 
   if (error) throw new Error(error.message);
 

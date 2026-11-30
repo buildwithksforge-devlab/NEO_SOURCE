@@ -1,3 +1,4 @@
+import { FailedImportRowCorrection } from "@/components/onboarding/FailedImportRowCorrection";
 /**
  * Hotel Data Onboarding Centre.
  *
@@ -16,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { ImportWizard } from "@/components/onboarding/ImportWizard";
+import { InventoryImportRowCorrection } from "@/components/onboarding/InventoryImportRowCorrection";
 import {
   ONBOARDING_DOMAINS,
   blankTemplateCsv,
@@ -26,6 +28,7 @@ import {
   type OnboardingDomain,
 } from "@/lib/onboarding/domains";
 import { downloadCsv } from "@/lib/onboarding/parse";
+import { adapterFor } from "@/lib/onboarding/adapters";
 import {
   DISCARDABLE_STAGES,
   isEngineBatch,
@@ -34,6 +37,7 @@ import {
   useOnboardingBatches,
   useOnboardingBatchRows,
   useReverseBatch,
+  useRunImport,
 } from "@/lib/onboarding/data";
 
 export const Route = createFileRoute("/_shell/platform/migration")({
@@ -151,11 +155,18 @@ function OnboardingCentre() {
   const batches = useOnboardingBatches();
   // Every uploaded row stays visible: nothing is hidden behind a page limit.
   const rows = useOnboardingBatchRows(selectedBatch, 10000);
+  const inspectedDomain = domainByKey(String((batches.data ?? []).find(batch => batch["id"] === selectedBatch)?.["data_type"] ?? ""));
   const reverse = useReverseBatch();
   const discard = useDiscardBatch();
   const adopt = useAdoptBatch();
+  const runImport = useRunImport();
 
   const domain = useMemo(() => domainByKey(domainKey) ?? ONBOARDING_DOMAINS[0]!, [domainKey]);
+  const canUseImport = (candidate: OnboardingDomain) =>
+    !adapterFor(candidate.key)?.operational ||
+    ((isAdmin || can("migration", "create")) && (isAdmin || can("migration", "edit")) &&
+      can(candidate.capability.module, candidate.capability.action) &&
+      (candidate.key !== "opening_balances" || can("finance", "journals.create")));
   const prerequisites = useMemo(() => prerequisiteDomains(domain), [domain]);
   const visibleRows = useMemo(
     () => (rows.data ?? []).filter((row) => rowFilter === "all" || rowState(row).key === rowFilter),
@@ -180,7 +191,7 @@ function OnboardingCentre() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Hotel Data Onboarding</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Migration Centre</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           Choose what you are bringing into NEØ. Each data type tells you what is expected before you upload
           anything — and when you do upload, NEØ reads your file as you already keep it.
@@ -245,10 +256,12 @@ function OnboardingCentre() {
             <FileSpreadsheet aria-hidden className="mr-2 size-4" />
             Completed example
           </Button>
-          <Button disabled={!domain.supported} onClick={() => setWizardOpen(true)}>
-            <Upload aria-hidden className="mr-2 size-4" />
-            Upload existing data
-          </Button>
+          {canUseImport(domain) ? (
+            <Button disabled={!domain.supported} onClick={() => setWizardOpen(true)}>
+              <Upload aria-hidden className="mr-2 size-4" />
+              Upload existing data
+            </Button>
+          ) : null}
         </div>
 
         <div className="mt-5 grid gap-4 lg:grid-cols-3">
@@ -358,7 +371,7 @@ function OnboardingCentre() {
                         <Button variant="ghost" size="sm" onClick={() => setSelectedBatch(id)}>
                           Inspect
                         </Button>
-                        {continuable ? (
+                        {continuable && canUseImport(domainByKey(String(batch["data_type"])) ?? domain) ? (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -382,7 +395,15 @@ function OnboardingCentre() {
                             Continue
                           </Button>
                         ) : null}
-                        {!batch["reversed_at"] && Number(batch["imported_rows"] ?? 0) > 0 ? (
+                        {adapterFor(String(batch["data_type"]))?.operational &&
+                          ["failed", "completed_with_exceptions", "importing", "ready"].includes(stage) &&
+                          canUseImport(domainByKey(String(batch["data_type"])) ?? domain) ? (
+                          <Button size="sm" variant="outline" disabled={runImport.isPending}
+                            onClick={() => runImport.mutate({ batchId: id, generateIdentifiers: false })}>
+                            {stage === "importing" ? "Resume import" : "Retry eligible rows"}
+                          </Button>
+                        ) : null}
+                        {!adapterFor(String(batch["data_type"]))?.operational && !batch["reversed_at"] && Number(batch["imported_rows"] ?? 0) > 0 ? (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -437,6 +458,20 @@ function OnboardingCentre() {
               </Button>
             ))}
             {rows.isLoading ? <span className="text-xs text-muted-foreground">Loading rows…</span> : null}
+            <Button size="sm" variant="outline" disabled={rows.isLoading}
+              onClick={() => {
+                const exceptions = (rows.data ?? []).filter((row) => rowState(row).key === "blocked");
+                const quote = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
+                downloadCsv("import-exceptions.csv", [
+                  ["row", "original_values", "corrected_values", "error"].map(quote).join(","),
+                  ...exceptions.map((row) => [
+                    row["row_number"], JSON.stringify(row["raw_values"]),
+                    JSON.stringify(row["normalized_values"]), row["error_message"] ?? JSON.stringify(row["errors"]),
+                  ].map(quote).join(",")),
+                ].join("\r\n"));
+              }}>
+              Download exceptions
+            </Button>
           </div>
           <div className="overflow-x-auto">
             <Table>
@@ -493,8 +528,21 @@ function OnboardingCentre() {
                                 </li>
                               ))}
                               {message ? <li className="text-muted-foreground">{message}</li> : null}
+                              {row["status"] === "failed" && !row["imported_at"] ? (
+                                <li><FailedImportRowCorrection row={row}
+                                  domain={inspectedDomain}
+                                  allowed={Boolean(inspectedDomain && canUseImport(inspectedDomain))} /></li>
+                              ) : null}
                             </ul>
                           )}
+                          {(() => {
+                            const batch = (batches.data ?? []).find((candidate) => candidate["id"] === selectedBatch);
+                            const rowDomain = domainByKey(String(batch?.["data_type"]));
+                            return row["status"] === "failed" && !row["imported_at"] && rowDomain &&
+                              adapterFor(rowDomain.key)?.operational && canUseImport(rowDomain) ? (
+                              <InventoryImportRowCorrection row={row} domain={rowDomain} />
+                            ) : null;
+                          })()}
                         </TableCell>
                       </TableRow>
                     );
@@ -504,8 +552,8 @@ function OnboardingCentre() {
             </Table>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            To correct these rows, use <strong>Continue</strong> on the batch above. Its rows are already stored, so
-            the columns can be re-matched and the batch revalidated without uploading the file again.
+            Failed operational rows can be corrected here, then validated with <strong>Retry pending rows</strong>.
+            Successfully imported rows stay unchanged. For drafts, use <strong>Continue</strong> to review mapping.
           </p>
         </SectionCard>
       ) : null}

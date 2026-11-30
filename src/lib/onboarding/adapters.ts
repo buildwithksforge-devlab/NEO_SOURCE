@@ -49,6 +49,9 @@ export type DomainAdapter = {
   invalidate?: string[];
   /** Destinations that do not record who created the row. */
   noCreatedBy?: boolean;
+  /** Uses a ledger-aware command instead of generic row writes and deletion. */
+  operational?: boolean;
+  operationalRpc?: "neo_run_commercial_onboarding" | "neo_run_stock_master_onboarding";
 };
 
 const t = (column: string, from = column): WriteRule => ({ column, from, kind: "text" });
@@ -58,6 +61,21 @@ const d = (column: string, from = column): WriteRule => ({ column, from, kind: "
 const rel = (column: string, from: string): WriteRule => ({ column, from, kind: "relation" });
 
 const ADAPTERS: DomainAdapter[] = [
+  {
+    key: "reservations", table: "reservations", branchScoped: true, branchRequired: true,
+    identityColumns: ["confirmation_number"], operational: true,
+    operationalRpc: "neo_run_commercial_onboarding",
+    write: [t("confirmation_number"), rel("customer_id", "customer"), rel("room_id", "room"),
+      rel("rate_plan_id", "rate_plan"), d("arrival_date"), d("departure_date"), i("adults"), i("children"),
+      n("nightly_rate"), n("total_amount"), n("tax_amount"), n("discount_amount"), t("special_requests")],
+    invalidate: ["pms", "reservations", "rooms"],
+  },
+  {
+    key: "opening_balances", table: "journal_entries", branchScoped: true, branchRequired: true,
+    identityColumns: [], operational: true, operationalRpc: "neo_run_commercial_onboarding",
+    write: [t("journal_reference"), d("accounting_date"), t("currency"), rel("account_id", "account"), n("debit"), n("credit")],
+    invalidate: ["finance", "journals"],
+  },
   {
     key: "assets",
     table: "assets",
@@ -245,6 +263,7 @@ const ADAPTERS: DomainAdapter[] = [
   {
     key: "stock_items",
     table: "stock_items",
+    branchRequired: true, operational: true, operationalRpc: "neo_run_stock_master_onboarding",
     branchScoped: true,
     identityColumns: ["name", "sku", "barcode", "base_unit"],
     write: [
@@ -259,6 +278,8 @@ const ADAPTERS: DomainAdapter[] = [
       n("min_level"),
       n("max_level"),
       n("par_level"),
+      n("reorder_point"),
+      n("reorder_quantity"),
       rel("default_location_id", "default_location"),
       rel("preferred_supplier_id", "preferred_supplier"),
       n("container_volume_ml"),
@@ -266,6 +287,23 @@ const ADAPTERS: DomainAdapter[] = [
     ],
     dependents: [{ table: "stock_movements", column: "stock_item_id" }],
     invalidate: ["inventory"],
+  },
+  {
+    key: "opening_stock", table: "stock_movements", branchScoped: true, branchRequired: true,
+    identityColumns: ["stock_item_id", "location_id", "batch_number", "expiry_date"],
+    write: [
+      rel("stock_item_id","stock_item"), rel("location_id","store"), n("quantity"), t("unit"),
+      n("unit_cost"), t("batch_number"), d("expiry_date"),
+    ],
+    operational: true, invalidate: ["inventory"],
+  },
+  {
+    key: "stock_thresholds", table: "stock_branch_thresholds", branchScoped: true, branchRequired: true,
+    identityColumns: ["stock_item_id","location_id"],
+    write: [rel("stock_item_id","stock_item"), n("min_level"), n("max_level"),
+      n("reorder_point"), n("par_level"), n("reorder_quantity"), rel("location_id","store"),
+      t("base_unit"), i("lead_time_days"), n("minimum_order_quantity"), n("pack_size")],
+    operational: true, invalidate: ["inventory"],
   },
   {
     key: "guests",

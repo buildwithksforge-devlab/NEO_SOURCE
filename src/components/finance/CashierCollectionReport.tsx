@@ -1,3 +1,4 @@
+import { NeoDatePicker } from "@/components/common/DatePicker";
 import { useMemo, useState } from "react";
 import { useCashierPersonalCollections } from "@/lib/cashier-personal-collections";
 import {
@@ -142,20 +143,18 @@ export function CashierCollectionReport() {
         <div className="flex flex-wrap gap-3">
           <label className="text-sm">
             From
-            <input
-              type="date"
+            <NeoDatePicker ariaLabel="Collections from date"
               value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
+              onChange={(value) => setCustomFrom(value)}
               className="ml-2 rounded-md border bg-background p-2"
             />
           </label>
 
           <label className="text-sm">
             To
-            <input
-              type="date"
+            <NeoDatePicker ariaLabel="Collections to date"
               value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
+              onChange={(value) => setCustomTo(value)}
               className="ml-2 rounded-md border bg-background p-2"
             />
           </label>

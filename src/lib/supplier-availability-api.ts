@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import {
   useMutation,
   useQuery,
@@ -36,17 +37,14 @@ export function useSubmitSupplierAvailability() {
         throw new Error("Incomplete supplier response.");
       }
 
-      const { data, error } = await db.rpc(
-        "neo_partner_supplier_availability_submit",
-        {
+      const { data, error } = await guardedRpc(db, "neo_partner_supplier_availability_submit", {
           _branch: input.branchId,
           _relationship: input.relationshipId,
           _rfq: input.rfqId,
           _lines: input.lines,
           _notes: input.notes ?? null,
           _attempt: input.attemptId,
-        }
-      );
+        });
 
       if (error) throw error;
 
@@ -96,12 +94,9 @@ export function useSupplierAvailabilityHistory(
     ),
 
     queryFn: async () => {
-      const { data, error } = await db.rpc(
-        "neo_procurement_supplier_availability_history",
-        {
+      const { data, error } = await guardedRpc(db, "neo_procurement_supplier_availability_history", {
           _rfq: rfqId,
-        }
-      );
+        });
 
       if (error) throw error;
 

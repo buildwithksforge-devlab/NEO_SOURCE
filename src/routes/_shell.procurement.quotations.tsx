@@ -1,7 +1,7 @@
 import { SupplierAvailabilityHistory } from "@/components/procurement/SupplierAvailabilityHistory";
 import { useMemo, useState } from "react";
 import { NeoDatePicker } from "@/components/common/DatePicker";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { FileSpreadsheet, Star } from "lucide-react";
 import { PageHeader, SectionCard, StatusPill } from "@/components/common/DataDisplay";
 import { EmptyState, QueryState } from "@/components/pms/PmsShared";
@@ -38,6 +38,8 @@ import {
 } from "@/lib/procurement-department";
 
 export const Route = createFileRoute("/_shell/procurement/quotations")({
+  validateSearch: (search): { requestId?: string } =>
+    typeof search.requestId === "string" ? { requestId: search.requestId } : {},
   head: () => ({
     meta: [
       { title: "Supplier Quotations — NEØ" },
@@ -58,19 +60,24 @@ export const Route = createFileRoute("/_shell/procurement/quotations")({
   }),
   component: () => (
     <OpsGuard path="/procurement/quotations">
-      <QuotationsPage />
+      <RequestedQuotations />
     </OpsGuard>
   ),
 });
 
-function QuotationsPage() {
+function RequestedQuotations() {
+  const { requestId = "" } = Route.useSearch();
+  return <QuotationsPage key={requestId} initialRequestId={requestId} />;
+}
+
+function QuotationsPage({ initialRequestId }: { initialRequestId: string }) {
   const { can } = useAuth();
   const mayManage = can("procurement", "quotations.manage") || can("procurement", "orders.create");
 
   const requests = usePurchaseRequests();
   const suppliers = useSuppliers();
 
-  const [requestId, setRequestId] = useState<string>("");
+  const [requestId, setRequestId] = useState(initialRequestId);
   const quotations = useSupplierQuotations(requestId || null);
   const recordQuote = useRecordQuotation();
   const selectQuote = useSelectQuotation();
@@ -119,6 +126,10 @@ function QuotationsPage() {
         title="Choose a request"
         description="Quotations are compared against the request being sourced, and its lines are shown here so a quote is never entered blind."
       >
+        <p className="mb-3 text-sm text-muted-foreground">
+          Select a supplier quotation before raising the purchase order for goods receiving.{" "}
+          <Link to="/procurement/requests" className="underline">Open purchase requests</Link>
+        </p>
         <select
           className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm md:max-w-xl"
           value={requestId}
@@ -439,8 +450,8 @@ function QuotationsPage() {
 /**
  * Request for quotation.
  *
- * Invitations are prepared first. A buyer confirms manual dispatch before
- * the supplier can see the RFQ in their private portal.
+ * Invitations appear in the invited supplier's private portal. Manual external
+ * dispatch is recorded separately after the buyer actually sends it.
  */
 /** Channels an RFQ invitation can actually travel on. */
 const RFQ_CHANNELS = ["email", "whatsapp"];
@@ -474,7 +485,7 @@ function RfqPanel({ requestId, mayManage }: { requestId: string; mayManage: bool
   return (
     <SectionCard
       title="Requests for quotation"
-      description="Invite suppliers to quote. NEØ prepares the invitation and records how it was actually sent — it never claims to have contacted a supplier on its own."
+      description="Invite suppliers to quote. NEØ places the invitation in the invited supplier’s portal and records external dispatch separately."
 
     >
       {noProvider ? (
@@ -485,7 +496,7 @@ function RfqPanel({ requestId, mayManage }: { requestId: string; mayManage: bool
           <span className="font-medium text-foreground">Provider not configured</span> —{" "}
           <span className="font-medium text-foreground">prepared for manual sending</span>. No email
           or WhatsApp provider is connected for this workspace, so NEØ cannot despatch this RFQ.
-          Download the invitation, send it to the supplier yourself, then record the despatch below.
+          Invited suppliers can respond in their portal. For external contact, send the invitation yourself and record the despatch below.
           Connect a provider under Integrations → Providers to change this.
         </div>
       ) : (

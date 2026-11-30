@@ -1,3 +1,4 @@
+import { assertRfqCreated } from "@/lib/supplier-quotation-workflow";
 import { invalidateSupplyViews } from "@/lib/supply-view-refresh";
 import { createDepartmentTask } from "@/lib/task-creation";
 /**
@@ -251,7 +252,7 @@ export function useCreateRfq() {
         _attempt: attempt.current.id,
       });
       if (error) throw new Error(error.message);
-      return data as { id: string; rfq_number: string };
+      return assertRfqCreated(data);
     },
     onSuccess: (rfq) => {
       attempt.current = null;

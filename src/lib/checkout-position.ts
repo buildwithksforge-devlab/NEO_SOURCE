@@ -29,7 +29,103 @@ export function useCheckoutPosition(reservationId:string,enabled:boolean){
         if(error)throw error;
         return mapCheckoutFolio(row,data,stay.branch_id);
       }));
-      return checkoutPosition(positions);
+      const {data:accommodation,error:accommodationError}=await guardedRpc(
+        supabase,
+        "neo_pms_checkout_accommodation_position",
+        {_reservation:reservationId},
+      );
+
+      if(accommodationError)throw accommodationError;
+
+      const folioPosition=checkoutPosition(positions);
+
+      const integrity=(accommodation??{}) as {
+        blocked?:boolean;
+        reason?:string;
+        message?:string;
+        missing_nights?:number;
+        missing_amount?:number;
+        future_nights?:number;
+        future_amount?:number;
+        posted_accommodation?:number;
+      };
+
+      const missingAmount=
+        Number(integrity.missing_amount??0);
+
+      if(
+        !Number.isFinite(missingAmount)
+        || missingAmount<0
+      ){
+        throw new Error(
+          "Accommodation reconciliation amount is invalid."
+        );
+      }
+
+      /*
+       * Folio position may currently be a credit.
+       *
+       * Example from the live defect:
+       *
+       *   current folio credit    39,000
+       *   missing accommodation  78,000
+       *   actual projected due   39,000
+       *
+       * Therefore calculate from the signed net position,
+       * not amountDue alone.
+       */
+      const currentNet=
+        folioPosition.amountDue-
+        folioPosition.creditDue;
+
+      const projectedNet = currentNet + missingAmount;
+
+      // The RPC reports a stay-wide amount without a destination folio.
+      // Keep posted balances separate when allocating it would require a guess.
+      const canProjectAccommodation = positions.length === 1 && missingAmount > 0;
+
+      return {
+        ...folioPosition,
+
+        amountDue: canProjectAccommodation ? Math.max(projectedNet, 0) : folioPosition.amountDue,
+
+        creditDue:
+          integrity.blocked===true
+            ? 0
+            : canProjectAccommodation ? Math.max(-projectedNet, 0) : folioPosition.creditDue,
+
+        accommodation:{
+          blocked:
+            integrity.blocked===true,
+
+          reason:String(
+            integrity.reason??"clear"
+          ),
+
+          message:String(
+            integrity.message??
+            "Accommodation posting is reconciled."
+          ),
+
+          missingNights:Number(
+            integrity.missing_nights??0
+          ),
+
+          missingAmount,
+
+          futureNights:Number(
+            integrity.future_nights??0
+          ),
+
+          futureAmount:Number(
+            integrity.future_amount??0
+          ),
+
+          postedAccommodation:Number(
+            integrity.posted_accommodation??0
+          ),
+        },
+      };
     },
   });
 }

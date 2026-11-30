@@ -140,12 +140,12 @@ function readable(value?: string | null): string {
 }
 
 function formatDate(value?: string | null): string {
-  if (!value) return "â€”";
+  if (!value) return "—";
 
   const date = new Date(value);
 
   return Number.isNaN(date.getTime())
-    ? "â€”"
+    ? "—"
     : date.toLocaleString();
 }
 
@@ -409,7 +409,7 @@ export function PosHandoffRecoveryCard({
                   }}
                 >
                   {readable(record.recovery_status)}
-                  {" Â· "}
+                  {" · "}
                   {formatDate(record.first_failed_at)}
                 </div>
               </div>
@@ -432,11 +432,11 @@ export function PosHandoffRecoveryCard({
 
             <div style={{ fontSize: 13 }}>
               Items: {record.order_item_count}
-              {" Â· "}
+              {" · "}
               Routed: {record.routed_item_count}
-              {" Â· "}
+              {" · "}
               Tickets: {record.ticket_count}
-              {" Â· "}
+              {" · "}
               Attempts: {record.attempts}
             </div>
           </article>
@@ -509,13 +509,13 @@ export function PosHandoffRecoveryCard({
 
               <p>
                 Total items: {investigation.total_items}
-                {" Â· "}
+                {" · "}
                 Verified: {investigation.verified_items}
-                {" Â· "}
+                {" · "}
                 Missing tickets: {
                   investigation.items_without_tickets
                 }
-                {" Â· "}
+                {" · "}
                 Review required: {
                   investigation.items_requiring_review
                 }

@@ -1,3 +1,5 @@
+import { guardedRpc } from "@/lib/rpc-guard";
+import { NeoDatePicker } from "@/components/common/DatePicker";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -50,12 +52,9 @@ export function SupplierSubmissionCapture({
 
     queryFn:async ():Promise<Context> => {
 
-      const {data,error} = await db.rpc(
-        "neo_supplier_submission_capture_context",
-        {
+      const {data,error} = await guardedRpc(db, "neo_supplier_submission_capture_context", {
           _submission:submissionId,
-        }
-      );
+        });
 
       if (error) throw new Error(error.message);
 
@@ -165,11 +164,7 @@ export function SupplierSubmissionCapture({
         };
       });
 
-      const {data,error} = await db.rpc(
-
-        "neo_supplier_submission_capture",
-
-        {
+      const {data,error} = await guardedRpc(db, "neo_supplier_submission_capture", {
 
           _submission:submissionId,
 
@@ -179,8 +174,7 @@ export function SupplierSubmissionCapture({
 
           _due_date:dueDate || null,
 
-        }
-      );
+        });
 
       if (error) {
 
@@ -341,11 +335,10 @@ export function SupplierSubmissionCapture({
 
       <label className="block text-sm">
         Due date
-        <input
-          type="date"
+        <NeoDatePicker ariaLabel="Due date"
           min={context.invoice_date}
           value={dueDate}
-          onChange={e=>setDueDate(e.target.value)}
+          onChange={(value) =>setDueDate(value)}
           className="mt-1 block rounded border border-input bg-background p-2"
         />
       </label>

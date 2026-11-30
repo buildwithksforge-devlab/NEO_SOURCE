@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { buildStaffInviteMetadata } from "@/lib/auth-email-metadata";
-import { normaliseStaffAccountInput, validateStaffAccountInput } from "@/lib/staff-account-input";
+import { normaliseStaffAccountInput, validateStaffAccountInput, requireStaffProvisioningResult } from "@/lib/staff-account-input";
 
 type CapabilityClient = Pick<SupabaseClient<Database>, "rpc">;
 
@@ -54,7 +54,7 @@ async function requireCapability(supabase: CapabilityClient, feature: string, ac
 }
 
 /**
- * Canonical role â†” department â†” property check. The interface filters the
+ * Canonical role ↔ department ↔ property check. The interface filters the
  * dropdowns, but a typed request must never seat a role in a department it does
  * not belong to, so the same catalogue relationships are re-evaluated in the
  * database by `neo_validate_role_assignment` before anything is written.
@@ -97,8 +97,8 @@ type CreateInput = {
  * Universal worker provisioning.
  *
  * The authentication account is the only thing created here; everything that
- * makes a worker functional â€” profile, property, department, work area, roles,
- * primary role, notification preferences and the audit record â€” is written by
+ * makes a worker functional — profile, property, department, work area, roles,
+ * primary role, notification preferences and the audit record — is written by
  * the single backend routine `neo_provision_worker`, which validates scope,
  * refuses to grant restricted authority incidentally and records a resumable
  * provisioning run. Retrying with the same account produces no duplicates.
@@ -235,7 +235,7 @@ export const createStaffUser = createServerFn({ method: "POST" })
 
     return {
       id: newUserId,
-      provisioning: (result ?? null) as Record<string, string> | null,
+      provisioning: requireStaffProvisioningResult(result, newUserId),
       emailConfirmationRequired: !created.data.session,
     };
   });
@@ -256,7 +256,7 @@ type AssignmentInput = {
  *
  * User Management previously edited nothing but the account status, so a role,
  * property, department or station change made in the interface never reached
- * `user_roles`, `user_branches`, `user_departments` or `user_stations` â€” which
+ * `user_roles`, `user_branches`, `user_departments` or `user_stations` — which
  * is exactly why Role Testing and an actual login disagreed with the directory.
  * Everything is written together here, always org-scoped and audited.
  */
@@ -277,7 +277,7 @@ export const updateStaffAssignment = createServerFn({ method: "POST" })
     const organizationId = me?.organization_id;
     if (!organizationId) throw new Error("No organization");
 
-    // Target must live in the caller's organisation â€” never cross-tenant.
+    // Target must live in the caller's organisation — never cross-tenant.
     const { data: target } = await supabase
       .from("profiles")
       .select("id, organization_id, branch_id, department_id, job_title, employment_status")
@@ -291,7 +291,7 @@ export const updateStaffAssignment = createServerFn({ method: "POST" })
      * Everything below is validated *before* anything is written, and the
      * write itself happens inside one database routine. A station change can
      * therefore never leave the account with its role deleted because a later
-     * step failed â€” either the whole assignment lands or none of it does.
+     * step failed — either the whole assignment lands or none of it does.
      */
     let previousManagerId: string | null = null;
     let newManagerId: string | null = null;
@@ -343,7 +343,7 @@ export const updateStaffAssignment = createServerFn({ method: "POST" })
         const required = ((meta ?? []) as { manager_required: boolean }[])[0]?.manager_required;
         if (required) {
           reviewRequired = true;
-          reviewReason = "No reporting manager recorded â€” confirm the reporting line.";
+          reviewReason = "No reporting manager recorded — confirm the reporting line.";
         }
       }
     }
@@ -675,7 +675,7 @@ export const setUserPermissionOverride = createServerFn({ method: "POST" })
 /**
  * Deliberate Owner assignment.
  *
- * Authority is one canonical capability â€” `administration.users.assign_owner` â€”
+ * Authority is one canonical capability — `administration.users.assign_owner` —
  * never a role name, job title or email. The database routine re-checks that
  * capability, refuses another organisation, refuses a platform administrator,
  * allocates a missing staff identifier from the organisation-scoped allocator
@@ -718,7 +718,7 @@ export const removeOwnerRole = createServerFn({ method: "POST" })
  * Every mutation below is server-authorised through the same capability gate and
  * writes an audit record with actor, target, previous/new state and, where the
  * action carries consequence, the reason given by the administrator. No handler
- * ever reads or returns an existing password, hash or token â€” a password can
+ * ever reads or returns an existing password, hash or token — a password can
  * only be replaced, never revealed.
  */
 async function loadTarget(
@@ -833,7 +833,7 @@ export const resetStaffMfa = createServerFn({ method: "POST" })
 
 /**
  * Sign-in and security metadata for the account panel. Only non-secret
- * attributes are returned â€” never a password hash, recovery code or token.
+ * attributes are returned — never a password hash, recovery code or token.
  */
 export const getStaffSecurityMetadata = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

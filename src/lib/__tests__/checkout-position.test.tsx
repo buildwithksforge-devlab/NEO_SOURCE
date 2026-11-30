@@ -24,15 +24,39 @@ function mount(){
 beforeEach(()=>{
  vi.clearAllMocks();state.branch="hotel-a";state.ready=true;
  state.folios=[1,2].map(n=>({id:id(n),branch_id:"hotel-a",reservation_id:"reservation",folio_number:`F-${n}`,folio_type:n===1?"guest":"corporate",currency:"KES",status:"open"}));
- state.rpc.mockImplementation(async(_client,_name,args)=>({data:{found:true,folio_id:args._folio,branch_id:"hotel-a",currency:"KES",gross_obligation:100,collected:args._folio===id(1)?150:50,outstanding:args._folio===id(1)?-50:50},error:null}));
+ state.rpc.mockImplementation(async(_client,name,args)=>(
+    name==="neo_pms_checkout_accommodation_position"
+      ? {data:{blocked:false,missing_amount:0},error:null}
+      : {data:{found:true,folio_id:args._folio,branch_id:"hotel-a",currency:"KES",gross_obligation:100,collected:args._folio===id(1)?150:50,outstanding:args._folio===id(1)?-50:50},error:null}));
 });
 afterEach(()=>{clients.splice(0).forEach(c=>c.clear());});
 describe("checkout review reads canonical positions for all stay folios",()=>{
  it("scopes stay/folio reads to the organization and keeps credits separate from debt",async()=>{
   const hook=mount();await waitFor(()=>expect(hook.result.current.isSuccess).toBe(true));
   expect(hook.result.current.data).toMatchObject({amountDue:50,creditDue:50});
-  expect(state.rpc).toHaveBeenCalledTimes(2);
+  expect(state.rpc.mock.calls.map(([, name]) => name)).toEqual([
+    "neo_folio_projection",
+    "neo_folio_projection",
+    "neo_pms_checkout_accommodation_position",
+  ]);
   expect(state.reads).toHaveBeenCalledWith("folios",[["organization_id","org"],["stay_id","stay"]]);
+  hook.unmount();
+ });
+ it("keeps unposted accommodation separate across folios", async () => {
+  state.rpc.mockImplementation(async (_client, name, args) => {
+   if (name === "neo_pms_checkout_accommodation_position") {
+    return {data:{blocked:true,missing_nights:1,missing_amount:30},error:null};
+   }
+   return {data:{found:true,folio_id:args._folio,branch_id:"hotel-a",
+    currency:"KES",gross_obligation:100,collected:args._folio===id(1)?150:50,
+    outstanding:args._folio===id(1)?-50:50},error:null};
+  });
+  const hook = mount();
+  await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+  expect(hook.result.current.data).toMatchObject({
+   amountDue:50,creditDue:0,
+   accommodation:{blocked:true,missingAmount:30},
+  });
   hook.unmount();
  });
  it("fails the whole review if one canonical projection fails",async()=>{

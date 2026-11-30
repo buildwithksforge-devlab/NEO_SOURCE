@@ -292,7 +292,13 @@ export function ImportWizard({
     [domain, prepared, proposals, semantic],
   );
   const plan = useMemo(() => buildImportPlan(prepared, domain), [domain, prepared]);
-  const readiness = useMemo(() => commitReadiness(profile, plan), [profile, plan]);
+  const referencesBlocked = masters.isLoading || identities.isLoading || Boolean(masters.error || identities.error);
+  const readiness = useMemo(() => {
+    const result = commitReadiness(profile, plan);
+    return referencesBlocked
+      ? { ready: false, reasons: ["Existing records must finish loading before import.", ...result.reasons] }
+      : result;
+  }, [profile, plan, referencesBlocked]);
   const identifierPlan = useMemo(() => identifierPreview(domain, prepared), [domain, prepared]);
 
   /** What NEØ believes this file actually is, and the safe ways forward. */
@@ -544,6 +550,10 @@ export function ImportWizard({
   };
 
   const stageBatch = async () => {
+    if (referencesBlocked) {
+      toast.error("Existing records must finish loading before preparing this import.");
+      return;
+    }
     // Without this guard a failure to save the draft rejected silently, so the
     // button looked dead instead of reporting why nothing happened.
     let id: string | null;
@@ -605,6 +615,15 @@ export function ImportWizard({
   // content length, in every adapter and at every viewport size.
   const footerActions = (
     <div className="flex flex-wrap items-center justify-between gap-3">
+      {masters.error || identities.error ? (
+        <div role="alert" className="w-full text-sm text-destructive">
+          Existing records could not be loaded. Import is locked until the catalogue can be checked.
+          <Button variant="outline" size="sm" onClick={() => {
+            void masters.refetch();
+            void identities.refetch();
+          }}>Retry existing records</Button>
+        </div>
+      ) : referencesBlocked ? <p role="status">Loading existing records before import…</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" onClick={() => onOpenChange(false)}>
           {batchId ? "Save & close" : "Close"}
@@ -657,7 +676,7 @@ export function ImportWizard({
                 Go back and set at least one row to create or update.
               </span>
             ) : null}
-            <Button onClick={stageBatch} disabled={stage.isPending || plan.create + plan.update === 0}>
+            <Button onClick={stageBatch} disabled={referencesBlocked || stage.isPending || plan.create + plan.update === 0}>
               {stage.isPending ? <Loader2 aria-hidden className="mr-2 size-4 animate-spin" /> : null}
               Prepare batch
             </Button>

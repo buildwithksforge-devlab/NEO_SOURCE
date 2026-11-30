@@ -14,6 +14,40 @@
 export type RpcCaller = "anon" | "authenticated" | "service_role";
 
 export const RPC_MANIFEST: Record<string, RpcCaller> = {
+  neo_run_commercial_onboarding: "authenticated",
+  neo_run_stock_master_onboarding: "authenticated",
+  neo_correct_onboarding_row: "authenticated",
+  neo_cashier_personal_collection_history: "authenticated",
+  neo_customer_advance_deposit_position: "authenticated",
+  neo_customer_deposit_attempt_status: "authenticated",
+  neo_customer_deposit_refund_context: "authenticated",
+  neo_customer_deposit_transaction_context: "authenticated",
+  neo_partner_supplier_availability_submit: "authenticated",
+  neo_partner_supplier_invoice_payment_position: "authenticated",
+  neo_partner_supplier_invoice_submissions: "authenticated",
+  neo_partner_supplier_invoice_submit: "authenticated",
+  neo_partner_supplier_lpo_respond: "authenticated",
+  neo_partner_supplier_lpo_responses: "authenticated",
+  neo_pos_bill_reopening_execution_context: "authenticated",
+  neo_pos_complimentary_context: "authenticated",
+  neo_pos_complimentary_request_context: "authenticated",
+  neo_pos_execute_complimentary: "authenticated",
+  neo_procurement_supplier_availability_history: "authenticated",
+  neo_procurement_supplier_lpo_responses: "authenticated",
+  neo_production_measurement_template: "authenticated",
+  neo_production_measurements_record: "authenticated",
+  neo_supplier_invoice_submission_register: "authenticated",
+  neo_supplier_rfq_message_history: "authenticated",
+  neo_supplier_rfq_message_send: "authenticated",
+  neo_supplier_submission_capture: "authenticated",
+  neo_supplier_submission_capture_context: "authenticated",
+  neo_supplier_submission_review: "authenticated",
+  neo_payment_callback_accept: "service_role",
+  neo_payment_callback_claim: "service_role",
+  neo_payment_callback_complete: "service_role",
+  neo_payment_callback_fail: "service_role",
+  neo_payment_callback_renew: "service_role",
+
   neo_pos_handoff_recovery_queue: "authenticated",
   neo_pos_handoff_full_investigation: "authenticated",
   neo_pos_review_failed_handoff: "authenticated",
@@ -112,7 +146,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_property_entrance: "anon",
   neo_property_entrance_enter: "authenticated",
 
-  // NEÃƒËœ front door: the public hotel list and a hotel's own public page are
+  // NEØ front door: the public hotel list and a hotel's own public page are
   // readable before sign-in; which entrances a person may actually use is
   // resolved from their real relationship with that hotel.
   neo_public_directory: "anon",
@@ -126,7 +160,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_relationship_property: "authenticated",
 
   // Returning people: the hotels this account already has a real relationship
-  // with, and the NEÃƒËœ Platform Console (platform operators only).
+  // with, and the NEØ Platform Console (platform operators only).
   neo_my_entrances: "authenticated",
   neo_platform_console: "authenticated",
   neo_platform_set_listing: "authenticated",
@@ -341,12 +375,11 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_purchase_request_from_reorder: "authenticated",
   neo_procurement_order_approve: "authenticated",
 
-  // Platform Ã¢â‚¬â€ tenant-scale indexing classification and standing coverage guard
+  // Platform — tenant-scale indexing classification and standing coverage guard
   neo_index_class: "authenticated",
   neo_index_coverage_scan: "authenticated",
   neo_rbac_model_health: "authenticated",
-
-  // Human Resources Ã¢â‚¬â€ staff-account Ã¢â€ â€™ employee-record reconciliation
+  // Human Resources — staff-account → employee-record reconciliation
   neo_hr_reconcile_staff: "authenticated",
   neo_hr_leave_sync_entitlements: "authenticated",
 
@@ -364,6 +397,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_stores_low_stock_scan: "authenticated",
   neo_procurement_reconciliation: "authenticated",
   pms_check_out: "authenticated",
+  neo_pms_checkout_accommodation_position: "authenticated",
   pms_front_office_metrics: "authenticated",
   pms_post_accommodation_scoped: "authenticated",
   pms_post_room_charge: "authenticated",
@@ -507,7 +541,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_menu_assign_station: "authenticated",
   neo_menu_import_batches: "authenticated",
   neo_menu_departments: "authenticated",
-  // Shared property Ã¢â€ â€™ department Ã¢â€ â€™ station Ã¢â€ â€™ worker selector contract.
+  // Shared property → department → station → worker selector contract.
   neo_scoped_departments: "authenticated",
   neo_scoped_stations: "authenticated",
   neo_scoped_workers: "authenticated",
@@ -550,14 +584,16 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   inventory_post_stock_take: "authenticated",
   inventory_post_transfer: "authenticated",
   // Store transfers and the stock-need lifecycle (issue, part-issue, route to
-  // Procurement) Ã¢â‚¬â€ every one of these is a staff-only stock write.
+  // Procurement) — every one of these is a staff-only stock write.
   neo_stores_transfer_create: "authenticated",
   neo_stores_transfer_receive: "authenticated",
   neo_stores_transfer_cancel: "authenticated",
   neo_stock_need_link_item: "authenticated",
   neo_stock_need_fulfil: "authenticated",
   neo_stock_need_to_procurement: "authenticated",
-  inventory_reorder_suggestions: "authenticated",
+  neo_property_reorder_suggestions: "authenticated",
+  neo_location_reorder_suggestions: "authenticated",
+  neo_correct_inventory_import_row: "authenticated",
   neo_inventory_weekly_report: "authenticated",
   notify_recipients: "authenticated",
   proc_document_trail: "authenticated",
@@ -577,28 +613,28 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   req_record_consumption: "authenticated",
   req_submit: "authenticated",
 
-  // Food & Beverage Ã¢â‚¬â€ department requisitions and wastage
+  // Food & Beverage — department requisitions and wastage
   neo_department_requisition_create: "authenticated",
   neo_kitchen_ingredient_request_create: "authenticated",
   neo_pos_refund_decide: "authenticated",
   neo_waste_record: "authenticated",
   neo_waste_review: "authenticated",
 
-  // Front Office Ã¢â‚¬â€ department stock needs
+  // Front Office — department stock needs
   neo_department_stock_need_create: "authenticated",
   neo_front_office_report_catalogue_need: "authenticated",
   neo_front_office_requisition_need: "authenticated",
   neo_front_office_need_catalogue: "authenticated",
   neo_department_stock_need_review: "authenticated",
 
-  // Human Resources Ã¢â‚¬â€ employee file, movements and confidential cases
+  // Human Resources — employee file, movements and confidential cases
   neo_hr_document_record: "authenticated",
   neo_hr_employee_movement: "authenticated",
   neo_hr_employment_terms: "authenticated",
   neo_hr_case_open: "authenticated",
   neo_hr_case_review: "authenticated",
 
-  // Inventory & Stores Ã¢â‚¬â€ department requests and controlled counting
+  // Inventory & Stores — department requests and controlled counting
   neo_stores_requisition_reject: "authenticated",
   neo_stores_shortage_to_pr: "authenticated",
   neo_stores_count_submit_variance: "authenticated",
@@ -606,7 +642,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_stock_propose_group_mapping: "authenticated",
   neo_stock_confirm_group_mapping: "authenticated",
 
-  // Bar department Ã¢â‚¬â€ queue, assignment and metrics
+  // Bar department — queue, assignment and metrics
   neo_bar_queue: "authenticated",
   neo_bar_accept_ticket: "authenticated",
   neo_bar_advance_ticket: "authenticated",
@@ -721,6 +757,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_delivery_dispatch_claim: "authenticated",
   neo_station_login_admin: "authenticated",
   neo_station_display_pin_admin: "authenticated",
+  neo_station_group_login_admin: "authenticated",
   neo_station_login_destination: "authenticated",
   neo_device_admin_allowed: "authenticated",
   neo_delivery_dispatch_apply: "service_role",
@@ -857,6 +894,9 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_public_property_rooms: "anon",
   neo_staff_assignment_save: "authenticated",
   neo_stock_item_save: "authenticated",
+  neo_run_inventory_onboarding: "authenticated",
+  neo_run_operational_onboarding: "authenticated",
+  neo_retry_production_finance: "authenticated",
   neo_till_reconciliation: "authenticated",
   neo_track_entry: "anon",
   neo_pos_remove_draft: "authenticated",

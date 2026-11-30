@@ -27,11 +27,13 @@ function useCtx() {
 
 export function useInventoryMetrics() {
   const { organizationId } = useCtx();
+  const { branchId } = useActivePropertyFilter();
   return useQuery({
-    queryKey: ["inventory", "metrics", organizationId],
+    queryKey: ["inventory", "metrics", organizationId, branchId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await guardedRpc(supabase, "inventory_metrics", {});
+      if (!branchId) throw new Error("Select a single property to view inventory metrics.");
+      const { data, error } = await guardedRpc(supabase, "inventory_metrics", { _branch: branchId });
       if (error) throw error;
       return (data ?? {}) as Record<string, number>;
     },
@@ -40,11 +42,34 @@ export function useInventoryMetrics() {
 
 export function useReorderSuggestions() {
   const { organizationId } = useCtx();
+  const { branchId } = useActivePropertyFilter();
   return useQuery({
-    queryKey: ["inventory", "reorder", organizationId],
+    queryKey: ["inventory", "reorder", organizationId, branchId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await guardedRpc(supabase, "inventory_reorder_suggestions");
+      if (!branchId) {
+        throw new Error("Select a single property to view reorder suggestions.");
+      }
+
+      const { data, error } = await guardedRpc(supabase, "neo_property_reorder_suggestions", {
+        _branch: branchId as string,
+      });
+      if (error) throw error;
+      return (data ?? []) as unknown as Row[];
+    },
+  });
+}
+
+export function useLocationReorderSuggestions(locationId: string | undefined) {
+  const { organizationId } = useCtx();
+  const { branchId } = useActivePropertyFilter();
+  return useQuery({
+    queryKey: ["inventory", "location-reorder", organizationId, branchId, locationId],
+    enabled: Boolean(organizationId && branchId && locationId),
+    queryFn: async () => {
+      const { data, error } = await guardedRpc(supabase, "neo_location_reorder_suggestions", {
+        _branch: branchId as string, _location: locationId as string,
+      });
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     },
@@ -60,15 +85,18 @@ export function useReorderSuggestions() {
  */
 export function useReplenishmentRecommendations() {
   const { organizationId } = useCtx();
+  const { branchId } = useActivePropertyFilter();
   return useQuery({
-    queryKey: ["inventory", "replenishment-recommendations", organizationId],
-    enabled: Boolean(organizationId),
+    queryKey: ["inventory", "replenishment-recommendations", organizationId, branchId],
+    enabled: Boolean(organizationId && branchId),
     queryFn: async () => {
       const { data, error } = await supabase
         .from("stock_replenishment_recommendations")
         .select(
           "id, stock_item_id, branch_id, on_hand, threshold, recommended_quantity, source, status, created_at, stock_items(name, base_unit)",
         )
+        .eq("organization_id", organizationId as string)
+        .eq("branch_id", branchId as string)
         .eq("status", "recommended")
         .order("created_at", { ascending: false })
         .limit(100);
@@ -83,12 +111,42 @@ export function useReplenishmentRecommendations() {
  * level, never merely to the reorder point. On hand 16 with a reorder point of
  * 20 and a par level of 50 buys 34.
  */
+// PHASE_01J_REORDER_QUANTITY_INTEGRITY_V1
 export function reorderQuantityFor(row: Row): number {
-  const onHand = Number(row["on_hand"] ?? 0) || 0;
-  const par = Number(row["par_level"] ?? 0) || 0;
-  const suggested = Number(row["suggested_quantity"] ?? 0) || 0;
-  const target = par > 0 ? par - onHand : suggested;
-  return Math.max(Math.round((target + Number.EPSILON) * 1000) / 1000, 0);
+  const finite = (value: unknown): number | null => {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== "number" && typeof value !== "string") return null;
+    if (typeof value === "string" && value.trim() === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  };
+
+  const round = (value: number) =>
+    Math.max(Math.round((value + Number.EPSILON) * 1000) / 1000, 0);
+
+  const onHand = finite(row["on_hand"]);
+  const par = finite(row["par_level"]);
+  const maximum = finite(row["max_level"]);
+  const recommendation =
+    row["recommended_quantity"] ?? row["suggested_quantity"];
+
+  // Preserve the canonical server decision, including zero.
+  // Invalid server evidence must not become a new request.
+  if (recommendation !== null && recommendation !== undefined) {
+    const suggested = finite(recommendation);
+    if (suggested === null) return 0;
+    if (maximum !== null && onHand !== null) {
+      return round(Math.min(suggested, Math.max(maximum - onHand, 0)));
+    }
+    return round(suggested);
+  }
+
+  // Compatibility for older records without a server recommendation.
+  if (onHand === null || par === null) return 0;
+
+  const target = maximum === null ? par : Math.min(par, maximum);
+
+  return round(Math.max(target - onHand, 0));
 }
 
 /**
@@ -100,6 +158,7 @@ export function reorderQuantityFor(row: Row): number {
 export function useRaiseReorderRequest() {
   const qc = useQueryClient();
   const ctx = useCtx();
+  const { branchId: selectedProperty } = useActivePropertyFilter();
   return useMutation({
     mutationFn: async (input: { item: Row; quantity: number; justification?: string }) => {
       const quantity = Number(input.quantity) || 0;
@@ -109,11 +168,14 @@ export function useRaiseReorderRequest() {
       // A purchase request always belongs to one property. Viewing "All
       // Properties" with no home property leaves nothing to attribute it to,
       // so say that plainly instead of sending an empty value to the database.
-      const branchId = ctx.branch_id;
+      const branchId = selectedProperty;
       if (!branchId) {
         throw new Error(
           "Select a single property before raising a purchase request — a request must belong to one property.",
         );
+      }
+      if (input.item["branch_id"] && input.item["branch_id"] !== branchId) {
+        throw new Error("The recommendation belongs to another property. Refresh the stock position.");
       }
 
       const { data: seq } = await guardedRpc(supabase, "next_document_number", {
@@ -495,14 +557,18 @@ export function useBranchThresholds() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("stock_branch_thresholds")
-        .select("stock_item_id, reorder_point, par_level")
+        .select("stock_item_id, reorder_point, par_level, min_level, max_level")
         .eq("branch_id", branchId as string);
       if (error) throw error;
-      const byItem = new Map<string, { reorder: number | null; par: number | null }>();
+      const byItem = new Map<string, {
+        reorder: number | null; par: number | null; min: number | null; max: number | null;
+      }>();
       for (const row of (data ?? []) as unknown as Row[]) {
         byItem.set(String(row["stock_item_id"]), {
           reorder: row["reorder_point"] === null ? null : Number(row["reorder_point"]),
           par: row["par_level"] === null ? null : Number(row["par_level"]),
+          min: row["min_level"] == null ? null : Number(row["min_level"]),
+          max: row["max_level"] == null ? null : Number(row["max_level"]),
         });
       }
       return byItem;

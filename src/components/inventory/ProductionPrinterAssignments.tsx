@@ -1,3 +1,4 @@
+import { useScopedStations } from "@/lib/scoped-options";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -49,30 +50,7 @@ function PrinterWorkspace() {
     },
   });
 
-  const stations = useQuery({
-    queryKey: ["production-printer-stations", organizationId, branchId],
-    enabled: Boolean(organizationId && branchId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("operational_stations")
-        .select("*")
-        .eq("organization_id", organizationId!);
-
-      if (error) throw error;
-
-      return (data ?? []).filter((row) => {
-        const station = row as unknown as Record<string, unknown>;
-
-        return (
-          station["active"] === true &&
-          (
-            station["branch_id"] === null ||
-            station["branch_id"] === branchId
-          )
-        );
-      });
-    },
-  });
+  const stations = useScopedStations(undefined, branchId);
 
   const selectedPrinter = printers.data?.find(
     (row) => row.id === printerId,

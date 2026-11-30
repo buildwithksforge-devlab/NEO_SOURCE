@@ -148,8 +148,10 @@ describe("adapter contract — adapters declare domain meaning only", () => {
   it("keeps transactional domains out of direct table import", () => {
     // Reservations, opening stock and opening balances must commit through
     // their own engines; they may share upload, mapping and resolution only.
-    for (const key of ["future_reservations", "opening_stock", "opening_balances"]) {
-      expect(adapterFor(key), `${key} must not have a direct-write adapter`).toBeUndefined();
+    for (const key of ["reservations", "opening_balances"]) {
+      expect(adapterFor(key), `${key} must use its command`).toMatchObject({ operational: true, operationalRpc: "neo_run_commercial_onboarding" });
     }
+    expect(adapterFor("opening_stock")).toMatchObject({ operational: true });
+    expect(adapterFor("stock_thresholds")).toMatchObject({ operational: true });
   });
 });

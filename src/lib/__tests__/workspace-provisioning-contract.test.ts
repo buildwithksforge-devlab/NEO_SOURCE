@@ -9,6 +9,10 @@ const hardening = readFileSync(
   "supabase/migrations/20260916052010_56c0da9d-da54-4f70-ae0d-0bea8f070cc0.sql",
   "utf8",
 );
+const serviceBaseline = readFileSync(
+  "supabase/migrations/20261130160000_complete_workspace_service_baseline.sql",
+  "utf8",
+);
 const provisioning = readFileSync("src/lib/workspace-provisioning.ts", "utf8");
 const auth = readFileSync("src/lib/auth.tsx", "utf8");
 
@@ -55,5 +59,31 @@ describe("creator-bound workspace provisioning", () => {
     expect(hardening).toContain("An existing workspace member cannot create an Owner workspace");
     expect(hardening).toContain("An existing employee cannot convert their membership into workspace ownership");
     expect(hardening).toContain("Existing role assignments belong to another workspace");
+  });
+
+  it("converges new and recovered workspaces on the complete service baseline", () => {
+    expect(serviceBaseline).toContain(
+      "PERFORM public.neo_ensure_workspace_service_baseline(org, branch, _uid)",
+    );
+    expect(serviceBaseline).toContain("p.proname = 'neo_create_workspace'");
+    expect(serviceBaseline).toContain("p.proname = 'neo_provision_workspace_for'");
+    expect(serviceBaseline).toContain("p.proname = 'bootstrap_tenant_for'");
+    expect(serviceBaseline).toContain("FROM public.role_catalogue c");
+    expect(serviceBaseline).toContain("public.neo_adopt_modern_model");
+    expect(serviceBaseline).toContain("public.neo_apply_feature_templates");
+    expect(serviceBaseline).toContain("public.neo_approval_ensure_types");
+    expect(serviceBaseline).toContain("public.neo_install_default_workflows");
+    expect(serviceBaseline).toContain("public.fin_seed_finance_defaults");
+    expect(serviceBaseline).toContain("public.organization_memberships");
+    expect(serviceBaseline).toContain("public.tenant_lifecycle_states");
+    expect(serviceBaseline).toContain("public.operational_stations");
+  });
+
+  it("backfills incomplete workspaces without replacing custom tenant data", () => {
+    expect(serviceBaseline).toContain("FOR _workspace IN");
+    expect(serviceBaseline).toContain("_defaults || public.system_settings.settings");
+    expect(serviceBaseline).toContain("WHERE NOT EXISTS");
+    expect(serviceBaseline).not.toContain("TRUNCATE ");
+    expect(serviceBaseline).not.toMatch(/DELETE FROM public\.(departments|roles|operational_stations)/);
   });
 });

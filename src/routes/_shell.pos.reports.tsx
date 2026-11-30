@@ -1,3 +1,4 @@
+import { guardedRpc } from "@/lib/rpc-guard";
 import { PosHandoffRecoveryCard } from "../components/pos/PosHandoffRecoveryCard";
 
 const neoHandoffRpc = async (
@@ -7,10 +8,7 @@ const neoHandoffRpc = async (
   data: unknown;
   error: { message: string } | null;
 }> => {
-  const result = await supabase.rpc(
-    name as never,
-    args as never
-  );
+  const result = await guardedRpc(supabase, name as never, args as never);
 
   return {
     data: result.data,
@@ -73,13 +71,13 @@ import {
 export const Route = createFileRoute("/_shell/pos/reports")({
   head: () => ({
     meta: [
-      { title: "POS Reports â€” NEÃ˜" },
+      { title: "POS Reports — NEØ" },
       {
         name: "description",
         content:
           "Sales by outlet, order type and payment method, calculated only from finalised transactions.",
       },
-      { property: "og:title", content: "POS Reports â€” NEÃ˜" },
+      { property: "og:title", content: "POS Reports — NEØ" },
       {
         property: "og:description",
         content:
@@ -535,7 +533,7 @@ function ReportsPage() {
       <SectionCard
         className="mt-6"
         title="Source bills"
-        description="The exact records the figures above are built from â€” open any of them to verify."
+        description="The exact records the figures above are built from — open any of them to verify."
       >
         <QueryState
           isLoading={orders.isLoading}

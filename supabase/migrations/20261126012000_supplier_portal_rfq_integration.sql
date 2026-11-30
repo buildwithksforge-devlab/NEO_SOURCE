@@ -15,16 +15,16 @@ BEGIN
     -- 1. SUPPLIER PORTAL RFQ INBOX
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_rfqs(uuid,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
-       AND invited.dispatch_state IN ('marked-sent', 'sent')
+      AND invited.dispatch_state IN ('marked-sent', 'sent')
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
        AND invited.dispatch_state IN (
@@ -53,6 +53,7 @@ $new$;
 
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -62,16 +63,16 @@ $new$;
     -- 2. SUPPLIER PORTAL QUOTATION SUBMISSION
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
         AND dispatch_state IN ('marked-sent', 'sent'))
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
         AND dispatch_state IN (
@@ -90,13 +91,14 @@ $new$;
 
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     anchor := $old$
     WHERE id = _rel.supplier_id AND organization_id = _org AND active IS TRUE;
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
     WHERE id = _rel.supplier_id
@@ -114,6 +116,7 @@ $new$;
 
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -123,16 +126,16 @@ $new$;
     -- 3. RFQ CREATION ATTEMPT SERIALIZATION
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   SELECT result INTO _prior FROM public.procurement_attempts WHERE organization_id = _org
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   PERFORM pg_advisory_xact_lock(
@@ -152,6 +155,7 @@ $new$;
 
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;
@@ -161,16 +165,16 @@ $new$;
     -- 4. SUPPLIER QUOTATION ATTEMPT SERIALIZATION
     -- ============================================
 
-    d := pg_get_functiondef(
+    d := replace(pg_get_functiondef(
       'public.neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)'
       ::regprocedure
-    );
+    ),E'\r\n',E'\n');
 
     anchor := $old$
   SELECT result INTO _prior FROM public.procurement_attempts WHERE organization_id = _org
 $old$;
 
-    anchor := btrim(anchor,E'\n\r');
+    anchor := replace(btrim(anchor,E'\n\r'),E'\r\n',E'\n');
 
     replacement := $new$
   PERFORM pg_advisory_xact_lock(
@@ -190,6 +194,7 @@ $new$;
 
     END IF;
 
+    replacement := replace(replacement,E'\r\n',E'\n');
     d := replace(d,anchor,replacement);
 
     EXECUTE d;

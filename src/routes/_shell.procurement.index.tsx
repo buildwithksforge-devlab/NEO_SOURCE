@@ -15,6 +15,7 @@ import {
   usePurchaseOrders,
   usePurchaseRequests,
   useSuppliers,
+  useReorderSuggestions,
 } from "@/lib/inventory-data";
 
 export const Route = createFileRoute("/_shell/procurement/")({
@@ -49,6 +50,7 @@ function Page() {
   const receipts = useGoodsReceipts();
   const postReceipt = usePostReceipt();
   const procurementHealth = useProcurementReconciliation();
+  const replenishment = useReorderSuggestions();
 
   const m = metrics.data ?? {};
   const supplierRows = (suppliers.data ?? []) as Row[];
@@ -116,6 +118,22 @@ function Page() {
           tone="success"
         />
       </div>
+
+      <SectionCard title="Replenishment recommendations">
+        <QueryState isLoading={replenishment.isLoading} error={replenishment.error}
+          isEmpty={!replenishment.data?.length}
+          empty="No purchase recommendations for the selected property. Select one property to review replenishment.">
+          <ul className="divide-y divide-border">
+            {(replenishment.data ?? []).map((row) => (
+              <li key={String(row["id"])} className="flex items-center justify-between gap-3 py-3 text-sm">
+                <span>{String(row["name"])}</span>
+                <span>{String(row["suggested_quantity"])} {String(row["base_unit"])}</span>
+              </li>
+            ))}
+          </ul>
+        </QueryState>
+        <Button variant="outline" asChild><Link to="/inventory/levels">Review stock requests</Link></Button>
+      </SectionCard>
 
       <SectionCard
         title="Purchase requests"

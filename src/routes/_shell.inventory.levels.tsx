@@ -38,6 +38,8 @@ import {
   useSaveStockThresholds,
   useStockItems,
   useStockLocations,
+  useReorderSuggestions,
+  reorderQuantityFor,
 } from "@/lib/inventory-data";
 import { ReorderRulesImport } from "@/components/inventory/ReorderRulesImport";
 import { useAuth } from "@/lib/auth";
@@ -123,7 +125,9 @@ function StockLevelsPage() {
   const { can } = useAuth();
   const writeBranchId = useWriteBranchId();
   const raiseRequest = useRaiseReorderRequest();
-  const mayRequest = can("procurement", "requests", "create") && Boolean(writeBranchId);
+  const { branchId: activeBranchId } = useActivePropertyFilter();
+  const recommendations = useReorderSuggestions();
+  const mayRequest = can("procurement", "requests", "create") && Boolean(activeBranchId);
   const saveThresholds = useSaveStockThresholds();
   const mayEditLevels = can("inventory", "items", "edit");
 
@@ -132,7 +136,6 @@ function StockLevelsPage() {
   // the override here is what makes this page and the branch Procurement
   // dashboard show the same alerts.
   const branchThresholds = useBranchThresholds();
-  const { branchId: activeBranchId } = useActivePropertyFilter();
   const locations = useStockLocations();
   // The stores query is already scoped to the header selection, so with one
   // property chosen this is exactly that property's stores.
@@ -152,9 +155,9 @@ function StockLevelsPage() {
       const categoryId = (row["category_id"] as string | null) ?? null;
       const category = categoryId ? categoryById.get(categoryId) : undefined;
       const group = category?.groupId ? groupById.get(category.groupId) : undefined;
-      const min = num(row["min_level"]);
       const id = String(row["id"]);
       const override = overrides?.get(id);
+      const min = override?.min ?? num(row["min_level"]);
       return {
         id,
         name: String(row["name"] ?? "Unnamed"),
@@ -163,7 +166,7 @@ function StockLevelsPage() {
         onHand: onHandOf(row, allowedLocations),
         min,
         reorder: override?.reorder ?? (num(row["reorder_point"]) || min),
-        par: override?.par ?? (num(row["par_level"]) || num(row["max_level"])),
+        par: override?.par ?? override?.max ?? (num(row["par_level"]) || num(row["max_level"])),
         active: row["active"] !== false,
         categoryId,
         categoryName: category?.name ?? "Not categorised",
@@ -227,15 +230,16 @@ function StockLevelsPage() {
 
   const alerts = [...out, ...belowReorder].sort((a, b) => a.onHand - b.onHand || a.name.localeCompare(b.name));
 
-  /** Buy back up to par where a par level is set, otherwise to the reorder point. */
+  const recommendedByItem = new Map((recommendations.data ?? []).map((row) => [String(row["id"]), row]));
+
   function orderQuantity(v: ItemView): number {
-    const target = v.par > 0 ? v.par : v.reorder;
-    return Math.max(Math.round((target - v.onHand + Number.EPSILON) * 1000) / 1000, 0);
+    const recommendation = recommendedByItem.get(v.id);
+    return recommendation ? reorderQuantityFor(recommendation) : 0;
   }
 
   function requestPayload(v: ItemView) {
     return {
-      item: { ...v.raw, on_hand: v.onHand, min_level: v.min, par_level: v.par } as Row,
+      item: recommendedByItem.get(v.id) ?? v.raw,
       quantity: orderQuantity(v),
       justification: `On hand ${v.onHand} against a reorder point of ${v.reorder}${v.par > 0 ? ` and a par level of ${v.par}` : ""}.`,
     };

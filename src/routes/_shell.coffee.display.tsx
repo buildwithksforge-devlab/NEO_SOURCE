@@ -9,7 +9,7 @@ export const Route = createFileRoute("/_shell/coffee/display")({
   component: DisplayPage,
 });
 function DisplayPage() {
-  const { station, property } = Route.useSearch();
+  const { station, property, stations } = Route.useSearch();
   const { can } = useAuth();
 
   return (
@@ -29,6 +29,7 @@ function DisplayPage() {
         department="coffee"
         requestedStation={station}
         requestedProperty={property}
+        requestedStations={stations}
       />
     </>
   );

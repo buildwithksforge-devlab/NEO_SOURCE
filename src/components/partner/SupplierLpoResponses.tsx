@@ -1,3 +1,5 @@
+import { guardedRpc } from "@/lib/rpc-guard";
+import { NeoDatePicker } from "@/components/common/DatePicker";
 import { useRef, useState } from "react";
 
 import {
@@ -135,10 +137,7 @@ function OrderResponseForm({
     refetchInterval: expanded ? 15000 : false,
 
     queryFn: async () => {
-      const { data, error } = await db.rpc(
-        "neo_partner_supplier_lpo_responses",
-        args
-      );
+      const { data, error } = await guardedRpc(db, "neo_partner_supplier_lpo_responses", args);
 
       if (error) throw new Error(error.message);
 
@@ -159,16 +158,13 @@ function OrderResponseForm({
       notes: string | null;
       attemptId: string;
     }) => {
-      const { data, error } = await db.rpc(
-        "neo_partner_supplier_lpo_respond",
-        {
+      const { data, error } = await guardedRpc(db, "neo_partner_supplier_lpo_respond", {
           ...args,
           _response: input.response,
           _delivery_date: input.deliveryDate,
           _notes: input.notes,
           _attempt: input.attemptId,
-        }
-      );
+        });
 
       if (error) throw error;
 
@@ -399,12 +395,11 @@ function OrderResponseForm({
 
                 Promised delivery date
 
-                <input
-                  type="date"
+                <NeoDatePicker ariaLabel="Promised delivery date"
                   disabled={locked}
                   value={deliveryDate}
-                  onChange={(e) =>
-                    setDeliveryDate(e.target.value)
+                  onChange={(value) =>
+                    setDeliveryDate(value)
                   }
                   className="mt-1 w-full rounded-lg border border-white/20 bg-slate-900 p-2 text-white"
                 />

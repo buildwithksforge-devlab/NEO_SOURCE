@@ -4,6 +4,7 @@ import { Loader2, Plus } from "lucide-react";
 import { PageHeader, SectionCard, StatusPill } from "@/components/common/DataDisplay";
 import { QueryState } from "@/components/kitchen/KitchenShared";
 import { RecordDialog } from "@/components/kitchen/RecordDialog";
+import { ProductionMeasurementDialog } from "@/components/kitchen/ProductionMeasurementDialog";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { productionYield, productionCanBeMadeAvailable } from "@/lib/production-yield";
@@ -12,6 +13,7 @@ import {
   useKitchenStations,
   usePostProductionBatch,
   useProductionBatches,
+  useRetryProductionFinance,
   useRecipes,
   useSaveBatch,
 } from "@/lib/kitchen-data";
@@ -28,6 +30,7 @@ export function ProductionBatchWorkspace({
   const stations = useKitchenStations();
   const saveBatch = useSaveBatch();
   const postBatch = usePostProductionBatch();
+  const retryFinance = useRetryProductionFinance();
   const canPost = can("kitchen", "production.edit") || can("kitchen", "production.manage");
     const stationRows = (stations.data ?? []) as Row[];
 
@@ -217,6 +220,10 @@ export function ProductionBatchWorkspace({
             {rows.map((r) => {
               const id = String(r["id"]);
               const posted = Boolean(r["posted_at"]);
+              const financeStatus = String(r["production_finance_status"] ?? "");
+              const financeError = String(r["production_finance_error"] ?? "");
+              const canRetryFinance = posted && can("finance", "approve") &&
+                (financeStatus === "failed" || financeStatus === "pending" || Boolean(financeError));
               const produced = Number(r["actual_quantity"] ?? 0);
               const planned = Number(r["planned_quantity"] ?? 0);
               const waste = Number(r["waste_quantity"] ?? 0);
@@ -237,6 +244,9 @@ export function ProductionBatchWorkspace({
                 useBy: r["use_by"] ? String(r["use_by"]) : null,
                 now: Date.now(),
               });
+              const measurementsReady = Boolean(
+                r["recipe_version_snapshot"],
+              );
               return (
                 <li
                   key={id}
@@ -271,19 +281,71 @@ export function ProductionBatchWorkspace({
                     <p className="text-xs text-muted-foreground">
                       {`${r["recipes"]?.menu_items?.name ?? "Item"} · planned ${r["planned_quantity"] ?? 0} · produced ${produced} ${r["unit"] ?? ""}`}
                     </p>
+                    {posted ? (
+                      <div className="my-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                        <div>
+                          <span className="text-muted-foreground">
+                            Input cost
+                          </span>
+                          <p className="font-medium">
+                            {Number(
+                              r["actual_input_cost"] ?? 0,
+                            ).toFixed(2)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">
+                            Finished cost
+                          </span>
+                          <p className="font-medium">
+                            {Number(
+                              r["finished_inventory_cost"] ?? 0,
+                            ).toFixed(2)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">
+                            Actual unit cost
+                          </span>
+                          <p className="font-medium">
+                            {Number(
+                              r["actual_unit_cost"] ?? 0,
+                            ).toFixed(2)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">
+                            Finance
+                          </span>
+                          <p className="font-medium">
+                            {financeError ? "Needs review" : financeStatus ? titleCase(financeStatus) : "History unavailable"}
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
+                    {posted && financeError ? <p className="text-xs text-destructive">{financeError}</p> : null}
                     <p className="text-xs text-muted-foreground">
                       {posted
-                        ? `${r["remaining_quantity"] ?? 0} ${r["unit"] ?? ""} left. Ingredients are deducted when a sale uses the batch.`
-                        : produced > 0
-                          ? "Ready to make available in the departmental store for this station."
-                          : "Record the quantity produced first."}
+                        ? `${r["remaining_quantity"] ?? 0} ${r["unit"] ?? ""} left. Raw inputs were deducted at production; sales deduct this prepared batch only.`
+                        : measurementsReady
+                          ? "Measurements saved. Review them, then make this batch available."
+                          : "Record actual inputs, input waste, gross output and output waste first."}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!posted && canPost ? (
+                      <ProductionMeasurementDialog batch={r} />
+                    ) : null}
+                    {canRetryFinance ? (
+                      <Button size="sm" variant="outline" disabled={retryFinance.isPending}
+                        onClick={() => retryFinance.mutate(id)}>
+                        Retry accounting
+                      </Button>
+                    ) : null}
                     <StatusPill tone={posted ? "success" : String(r["status"]) === "completed" ? "info" : "default"}>
                       {titleCase(String(r["status"] ?? (posted ? "completed" : "planned")))}
                     </StatusPill>
-                    {canPost && canMakeAvailable ? (
+                    {canPost && measurementsReady && canMakeAvailable ? (
                       <Button
                         size="sm"
                         disabled={postBatch.isPending}

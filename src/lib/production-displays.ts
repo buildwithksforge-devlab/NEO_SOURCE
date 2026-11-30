@@ -23,10 +23,13 @@ export const DISPLAY_LABELS: Record<DisplayDepartment, string> = {
   overview: "Production Overview",
 };
 
-export function productionDisplaySearch(search: Record<string, unknown>): { station?: string | undefined; property?: string | undefined } {
+export function productionDisplaySearch(search: Record<string, unknown>): {
+  station?: string | undefined; property?: string | undefined; stations?: string | undefined;
+} {
   return {
     station: typeof search["station"] === "string" ? search["station"] : undefined,
     property: typeof search["property"] === "string" ? search["property"] : undefined,
+    stations: typeof search["stations"] === "string" ? search["stations"] : undefined,
   };
 }
 
@@ -43,8 +46,11 @@ export function stationSignInDestination(redirect: string | undefined) {
   const routes: readonly string[] = [DISPLAY_ROUTES.kitchen, DISPLAY_ROUTES.bar, DISPLAY_ROUTES.coffee, DISPLAY_ROUTES.pastry];
   const station = destination.searchParams.get("station");
   const property = destination.searchParams.get("property");
+  const stations = destination.searchParams.get("stations");
   if (destination.origin !== origin || !routes.includes(destination.pathname) || !station || !property) return undefined;
-  return { property, href: `${destination.pathname}?${new URLSearchParams({ property, station })}` };
+  return { property, href: `${destination.pathname}?${new URLSearchParams({
+    property, station, ...(stations ? { stations } : {}),
+  })}` };
 }
 
 // This classifies presentation only. RLS, the scoped station list and the
