@@ -42,9 +42,12 @@ describe.each(["checked-in", "CRLF"])(
       CREATE TABLE purchase_orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,
         request_id uuid,status text,department_id uuid,supplier_id uuid,quotation_id uuid,order_number text,
         expected_date date,deliver_to_location_id uuid,currency text,created_by uuid,prepared_by uuid,
-        subtotal numeric,tax_amount numeric,total_amount numeric);
+        subtotal numeric,tax_amount numeric,total_amount numeric,created_at timestamptz DEFAULT now());
       CREATE TABLE purchase_order_lines(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,order_id uuid,
-        stock_item_id uuid,description text,quantity numeric,unit text,unit_price numeric,tax_rate numeric,tax_amount numeric,line_total numeric);
+        stock_item_id uuid,description text,quantity numeric,unit text,unit_price numeric,tax_rate numeric,tax_amount numeric,line_total numeric,
+        cancelled_quantity numeric,received_quantity numeric);
+      CREATE TABLE neo_blind_receiving_counts(organization_id uuid,branch_id uuid,purchase_order_id uuid);
+      CREATE TABLE goods_receipts(id uuid PRIMARY KEY,organization_id uuid,branch_id uuid,order_id uuid,status text);
       CREATE TABLE procurement_attempts(organization_id uuid,action text,attempt_key uuid,record_id uuid,result jsonb,
         UNIQUE(organization_id,action,attempt_key));
       CREATE TABLE rfqs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,request_id uuid,
@@ -69,6 +72,7 @@ describe.each(["checked-in", "CRLF"])(
         "20261126014000_procurement_quote_selection_integrity.sql",
         "20261126015000_rfq_and_supplier_operational_closure.sql",
         "20261126017000_supplier_procurement_command_integrity.sql",
+        "20261130151000_require_receiving_awarded_quote.sql",
       ]) {
         const source = sql(file);
         await db.exec(
@@ -82,7 +86,7 @@ describe.each(["checked-in", "CRLF"])(
     beforeEach(async () => {
       await db.exec(`TRUNCATE branches,suppliers,neo_access_relationships,stock_items,purchase_requests,
       purchase_request_lines,purchase_orders,purchase_order_lines,procurement_attempts,rfqs,rfq_suppliers,
-      supplier_quotations,supplier_quotation_lines;
+      supplier_quotations,supplier_quotation_lines,neo_blind_receiving_counts,goods_receipts;
       SELECT set_config('test.denied','',false);
       INSERT INTO branches VALUES('${branch}','${org}',true);
       INSERT INTO suppliers(id,organization_id,name,currency) VALUES('${supplier}','${org}','Test supplier','KES');
@@ -199,6 +203,30 @@ describe.each(["checked-in", "CRLF"])(
           )
         ).rows[0]!.result,
       ).toMatchObject({ selected: true });
+    });
+    it("locks delivery entry and GRN posting until the order has its selected quotation", async () => {
+      const order = id(30), quote = id(31), receipt = id(32);
+      const countSql = `INSERT INTO neo_blind_receiving_counts VALUES ('${org}','${branch}','${order}')`;
+      const grnSql = `INSERT INTO goods_receipts VALUES ('${receipt}','${org}','${branch}','${order}','posted')`;
+      const list = () => db.query("SELECT neo_blind_receiving_orders() AS orders");
+      await db.exec(`
+        INSERT INTO purchase_orders(id,organization_id,branch_id,request_id,supplier_id,currency,status)
+          VALUES ('${order}','${org}','${branch}','${request}','${supplier}','KES','sent');
+        INSERT INTO purchase_order_lines(organization_id,order_id,quantity,description,unit)
+          VALUES ('${org}','${order}',2,'Test item','kg');
+      `);
+      expect((await list()).rows).toMatchObject([{ orders: [{ has_selected_quotation: false }] }]);
+      await expect(db.exec(countSql)).rejects.toThrow(/selected supplier quotation/);
+      await expect(db.exec(grnSql)).rejects.toThrow(/selected supplier quotation/);
+      await db.exec(`
+        INSERT INTO supplier_quotations(id,organization_id,branch_id,request_id,supplier_id,currency,status,selected,valid_until)
+          VALUES ('${quote}','${org}','${branch}','${request}','${supplier}','KES','selected',true,current_date-1);
+        INSERT INTO supplier_quotation_lines(organization_id,quotation_id) VALUES ('${org}','${quote}');
+        UPDATE purchase_orders SET quotation_id='${quote}' WHERE id='${order}';
+      `);
+      expect((await list()).rows).toMatchObject([{ orders: [{ has_selected_quotation: true }] }]);
+      await db.exec(countSql);
+      await db.exec(grnSql);
     });
     it.each(["inactive", "foreign-supplier", "wrong-relationship", "ordered"])(
       "rejects %s access or operational evidence",
