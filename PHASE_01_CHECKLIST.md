@@ -80,3 +80,52 @@ Recorded-movement valuation contract updated. Earlier migration-version and Type
 | print-agent-tests | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-resume-cUQK1Z\print-agent-tests.log |
 | build-smoke | Passed | C:\Users\Kelvin\AppData\Local\Temp\neo-phase01-resume-cUQK1Z\build-smoke.log |
 | git-diff-check | Passed | git diff --check |
+
+
+## Bundle 3 ? Live accommodation financial integrity
+
+Reference: BUNDLE_3_LIVE_ACCOMMODATION_INCIDENTS_20261130
+
+Status: Critical ? installed operational correction required.
+
+### Incident A: RES-2611-622E4
+
+- Property: Savanna Crown Mombasa.
+- Two nights at KES 17,000.
+- Booking obligation: KES 34,000.
+- Confirmed deposits: KES 11,900.
+- Posted accommodation: KES 17,000.
+- Posted balance: KES 5,100.
+- Full booking outstanding: KES 22,100.
+- Pending M-Pesa: KES 11,100.
+- Available for further collection: KES 11,000.
+- Checkout must resolve unposted contractual obligations.
+- Pending M-Pesa must not be treated as received.
+
+### Incident B: RES-2611-F806A
+
+- Five booked nights at KES 19,500.
+- Booking obligation: KES 97,500.
+- Confirmed deposits: KES 58,500.
+- Posted accommodation: KES 19,500.
+- Displayed posted folio credit: KES 39,000.
+- Four additional booked nights require stay and posting reconciliation.
+- Potential missing accommodation: KES 78,000.
+- Expected outstanding if all five nights consumed: KES 39,000.
+- Refund eligibility must remain blocked until reconciliation.
+
+### Consolidated acceptance
+
+- Preserve original payment receipts.
+- Recover genuinely missing accommodation charges once only.
+- Reconcile scheduler enablement and business dates.
+- Preserve legacy deposit policies and progressive policy snapshots.
+- Resolve accommodation obligations before final checkout.
+- Prevent premature refund eligibility.
+- Reconcile confirmed electronic payments with canonical journals.
+- Do not release occupied rooms before authorised settlement.
+- Verify Full Board and Half Board financial allocation.
+- Apply functionality across every authorized property.
+- Preserve existing migration work.
+
+No live payment, refund or journal mutation has been authorized.

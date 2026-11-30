@@ -737,7 +737,7 @@ export function useStageBatch() {
     mutationFn: async (input: StagedBatchInput) => {
       const operational = adapterFor(input.domain.key)?.operational;
       if (operational && !selectedProperty) {
-        throw new Error("Select a property before staging inventory onboarding.");
+        throw new Error("Select a property before staging operational migration.");
       }
       const stage = input.ready ? "ready" : "prepared";
       const common = {
@@ -902,19 +902,36 @@ export function useRunImport() {
       if (adapter.branchRequired && !branchId) {
         throw new Error(`${domain.label} records belong to a specific property. Select a property, then run the import.`);
       }
+      // Operational imports must execute through their canonical
+      // transaction engine, never the generic direct-write importer.
+      if (
+        ["reservations", "opening_balances"].includes(domain.key) &&
+        !adapter.operational
+      ) {
+        throw new Error(
+          "This migration requires its approved operational execution engine."
+        );
+      }
+
       if (adapter.operational) {
         if (!selectedProperty || batch["branch_id"] !== selectedProperty) {
           throw new Error("Select the property that owns this batch before importing it.");
         }
+        const executor =
+          domain.key === "reservations" ||
+          domain.key === "opening_balances"
+            ? "neo_run_operational_onboarding"
+            : "neo_run_inventory_onboarding";
+
         let after = 0;
         for (;;) {
-          const { data, error } = await guardedRpc(db, "neo_run_inventory_onboarding", {
+          const { data, error } = await guardedRpc(db, executor, {
             _batch: input.batchId, _after: after,
           } as never);
           if (error) throw new Error(error.message);
           const result = data as (ExecuteResult & { next_row: number; more: boolean }) | null;
           if (!result || (result.more && result.next_row <= after)) {
-            throw new Error("The inventory import did not confirm progress.");
+            throw new Error("The operational import did not confirm progress.");
           }
           if (!result.more) return result;
           after = result.next_row;

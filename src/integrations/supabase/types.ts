@@ -54193,6 +54193,10 @@ export type Database = {
         Args: { _org: string }
         Returns: string
       }
+      neo_run_operational_onboarding: {
+        Args: { _batch: string; _after?: number }
+        Returns: Json
+      }
       neo_reservation_create: {
         Args: { _idempotency_key: string; _payload: Json }
         Returns: Json
@@ -55559,6 +55563,10 @@ export type Database = {
       }
       pms_check_in: {
         Args: { _keys?: number; _notes?: string; _reservation: string }
+        Returns: Json
+      }
+      neo_pms_checkout_accommodation_position: {
+        Args: { _reservation: string }
         Returns: Json
       }
       pms_check_out: {

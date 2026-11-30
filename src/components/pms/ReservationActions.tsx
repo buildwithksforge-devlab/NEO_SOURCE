@@ -337,6 +337,8 @@ export function CheckOutDialog({
   if (!can("pms", "departures.edit")) return null;
   const outstanding = (position.data?.amountDue ?? 0) > 0;
   const hasCredit = (position.data?.creditDue ?? 0) > 0;
+  const accommodationBlocked =
+    position.data?.accommodation?.blocked === true;
   const canOverride = isAdmin || can("pms", "folio.override");
 
   return (
@@ -348,10 +350,48 @@ export function CheckOutDialog({
       description="Review every guest, corporate and group folio for this stay before releasing the room for cleaning."
       confirmLabel="Complete check-out"
       disabled={!position.isSuccess || position.isFetching || checkOut.isPending || position.data?.mixedCurrency
-        || hasCredit || (outstanding && (!force || !canOverride || !notes.trim()))}
+        || accommodationBlocked || hasCredit || (outstanding && (!force || !canOverride || !notes.trim()))}
       onConfirm={() => checkOut.mutateAsync({ reservation: reservation.id, force, notes })}
     >
       {position.isPending ? <p className="text-sm text-muted-foreground">Reading all folio balances...</p> : null}
+
+        {position.data?.accommodation?.blocked ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/40 bg-destructive/10 p-3"
+          >
+            <p className="text-sm font-semibold">
+              Accommodation reconciliation required
+            </p>
+
+            <p className="mt-1 text-xs text-muted-foreground">
+              {position.data.accommodation.message}
+            </p>
+
+            {position.data.accommodation.missingNights > 0 ? (
+              <p className="mt-2 text-sm font-medium">
+                Missing consumed accommodation:{" "}
+                {position.data.accommodation.missingNights} night(s) ?{" "}
+                {moneyWithCode(
+                  position.data.accommodation.missingAmount,
+                  "KES",
+                )}
+              </p>
+            ) : null}
+
+            {position.data.accommodation.futureNights > 0 ? (
+              <p className="mt-2 text-sm font-medium">
+                Future booked accommodation still unresolved:{" "}
+                {position.data.accommodation.futureNights} night(s)
+              </p>
+            ) : null}
+
+            <p className="mt-2 text-xs">
+              Checkout and refund eligibility remain blocked
+              until the stay is reconciled.
+            </p>
+          </div>
+        ) : null}
       {position.isError ? <p role="alert" className="text-sm text-destructive">{position.error.message}</p> : null}
       {position.data ? <div className="space-y-3">
         <div className="flex justify-between gap-3 text-sm">
