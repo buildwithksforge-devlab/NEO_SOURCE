@@ -82,6 +82,8 @@ describe("database callable surface", () => {
     "neo_rbac_model_health",
     // The durable Minibar wrapper calls this engine in SQL and preserves its legacy grants.
     "neo_minibar_post",
+    // Station display and group login wrappers call this routine from SQL.
+    "neo_station_login_admin",
   ]);
 
   it("does not keep manifest entries with no remaining call site", () => {
