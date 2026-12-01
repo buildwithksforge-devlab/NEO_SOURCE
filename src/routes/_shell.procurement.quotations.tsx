@@ -39,7 +39,7 @@ import {
 
 export const Route = createFileRoute("/_shell/procurement/quotations")({
   validateSearch: (search): { requestId?: string } =>
-    typeof search.requestId === "string" ? { requestId: search.requestId } : {},
+    typeof search["requestId"] === "string" ? { requestId: search["requestId"] } : {},
   head: () => ({
     meta: [
       { title: "Supplier Quotations — NEØ" },

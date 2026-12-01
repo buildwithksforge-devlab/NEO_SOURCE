@@ -551,6 +551,11 @@ function Page() {
             <pre className="whitespace-pre-wrap break-words rounded-md border p-4 font-sans text-sm">
               {pendingConfirmation.summary}
             </pre>
+            {active?.id !== pendingConfirmation.payload.orderId ? (
+              <p role="alert" className="text-sm text-destructive">
+                This purchase order is no longer eligible for receiving.
+              </p>
+            ) : null}
             <div className="flex justify-end gap-3">
               <Button
                 type="button"
@@ -562,7 +567,7 @@ function Page() {
               </Button>
               <Button
                 type="button"
-                disabled={submitCount.isPending}
+                disabled={submitCount.isPending || active?.id !== pendingConfirmation.payload.orderId}
                 onClick={confirmSubmission}
               >
                 {submitCount.isPending ? "Submitting count..." : "Confirm"}

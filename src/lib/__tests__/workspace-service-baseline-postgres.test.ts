@@ -49,7 +49,7 @@ describe("complete workspace service baseline migration", () => {
       "CREATE FUNCTION neo_install_default_workflows(uuid) RETURNS integer LANGUAGE sql AS $$ WITH inserted AS (INSERT INTO baseline_workflows(organization_id,key) VALUES ($1,'purchase-approval'),($1,'discount-approval'),($1,'payment-approval'),($1,'stock-adjustment') ON CONFLICT DO NOTHING RETURNING 1) SELECT count(*)::integer FROM inserted $$",
       "CREATE FUNCTION fin_seed_finance_defaults() RETURNS jsonb LANGUAGE sql AS $$ SELECT '{\"ok\":true}'::jsonb $$",
     ].join(";\n"));
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await db.close();
