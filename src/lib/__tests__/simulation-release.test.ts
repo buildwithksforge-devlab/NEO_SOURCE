@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { simulationConfigurationIssue, simulationRegistryIssue } from "@/lib/simulation/connection-status";
-import { cleanEnvironment, type EnvironmentRow } from "@/lib/simulation/runner.server";
+import { simulationConfigurationIssue, simulationRegistryIssue, simulationRunIsActive } from "@/lib/simulation/connection-status";
+import { cleanEnvironment, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
+import { readFileSync } from "node:fs";
 
 vi.mock("@/lib/simulation/suites.server", () => ({ SUITES: [] }));
 vi.mock("@/lib/simulation/environment.server", () => ({
@@ -61,5 +62,42 @@ describe("Simulation cleanup evidence", () => {
   it("surfaces a failed verification read instead of claiming success", async () => {
     await expect(cleanEnvironment(registry(true, null), [environment]))
       .resolves.toMatchObject({ verified: false });
+  });
+});
+
+describe("Simulation run evidence and isolation", () => {
+  it("releases the Run button for a stale heartbeat and preserves the deadline for a fresh run", () => {
+    const now = Date.parse("2026-12-03T12:00:00Z");
+    const run = { status: "running", started_at: "2026-12-03T11:00:00Z" };
+    expect(simulationRunIsActive(run, now)).toBe(false);
+    expect(simulationRunIsActive({ ...run, heartbeat_at: "2026-12-03T11:55:00Z" }, now)).toBe(true);
+    expect(simulationRunIsActive({ ...run, status: "interrupted" }, now)).toBe(false);
+  });
+  it("does not certify an empty or partially skipped run", () => {
+    const totals = { tests: 2, passed: 2, warnings: 0, failed: 0, critical: 0, skipped: 0 };
+    expect(simulationRunStatus(totals)).toBe("passed");
+    expect(simulationRunStatus({ ...totals, passed: 1, skipped: 1 })).toBe("warning");
+    expect(simulationRunStatus({ ...totals, tests: 0, passed: 0 })).toBe("warning");
+  });
+
+  it("rejects a test pair pointing at the live workspace before any database call", async () => {
+    const admin = { from: vi.fn(), rpc: vi.fn() };
+    const primary: EnvironmentRow = {
+      id: "qa-a", control_org_id: "live", test_org_id: "live", label: "QA A",
+      kind: "primary", owner_user_id: "owner", branch_id: "branch", accounts: [], seed: {}, status: "active",
+    };
+    await expect(runFullSystemTest(admin as unknown as Parameters<typeof runFullSystemTest>[0], {
+      controlOrg: "live", createdBy: "owner", primary,
+      secondary: { ...primary, kind: "secondary", id: "qa-b", test_org_id: "test-b" },
+    })).rejects.toThrow(/distinct, active test workspaces/);
+    expect(admin.rpc).not.toHaveBeenCalled();
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it("seeds the test dish through the approved recipe workflow", () => {
+    const seed = readFileSync("src/lib/simulation/environment.server.ts", "utf8");
+    expect(seed).toContain('ownerClient.rpc("neo_recipe_sheet_save"');
+    expect(seed).toContain('ownerClient.rpc("neo_recipe_activate"');
+    expect(seed).not.toContain('one<{ id: string }>("recipes"');
   });
 });

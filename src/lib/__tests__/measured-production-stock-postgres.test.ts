@@ -1223,6 +1223,24 @@ FROM PUBLIC,anon,authenticated,service_role;
     expect(Number(movement["value"])).toBeCloseTo(-21.875,6);
   });
 
+  it("cuts and accounts for the exact final prepared quantity",async()=>{
+    await db.exec("UPDATE menu_items SET stock_quantity_per_sale=7500,stock_unit='ml'");
+    await rawReceipt(); await record(); await post();
+    const result=await coreSale();
+    expect(result).toMatchObject({ok:true,status:"posted"});
+    expect(result["finance_posting"]).toMatchObject({status:"posted",amount:656.25});
+    expect(Number(result.cost)).toBeCloseTo(656.25,6);
+    expect(await balance(item)).toBe(10);
+    expect(await balance(output)).toBe(0);
+    expect(Number((await row())["remaining_quantity"])).toBe(0);
+    expect(Number((await row())["consumed_quantity"])).toBe(7.5);
+    expect((await row())["status"]).toBe("fully-used");
+    expect(await count("inventory_posting_events")).toBe(1);
+    expect(await coreSale()).toMatchObject({status:"already-posted"});
+    expect(await balance(output)).toBe(0);
+    expect(await count("journal_entries")).toBe(2);
+  });
+
   it("replays a prepared sale without another stock deduction or receipt",async()=>{
     await rawReceipt(); await record(); await post(); await sale();
     const previous=await row();

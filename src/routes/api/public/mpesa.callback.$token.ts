@@ -69,7 +69,10 @@ export const Route = createFileRoute("/api/public/mpesa/callback/$token")({
               ResultDesc: "Accepted",
             });
 
-          } catch {
+          } catch (error) {
+            if (error instanceof Error && ["invalid-callback-envelope", "invalid-callback-identity"].includes(error.message)) {
+              return new Response("Expected an STK checkout callback", { status: 422 });
+            }
 
             return new Response(
               "Durable callback acceptance is unavailable",

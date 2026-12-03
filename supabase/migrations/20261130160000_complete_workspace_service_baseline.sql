@@ -73,6 +73,22 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('neo-service-baseline:' || _org::text, 0));
   PERFORM set_config('neo.internal', 'on', true);
 
+  -- The template compiler and finance seeder authorize against the actor's
+  -- selected workspace. Establish membership and scope before calling them.
+  INSERT INTO public.organization_memberships
+    (user_id, organization_id, membership_type, status, note)
+  SELECT _creator, _org, 'staff', 'active', 'Workspace owner created during provisioning'
+   WHERE _creator IS NOT NULL
+  ON CONFLICT (user_id, organization_id) DO UPDATE
+    SET status = 'active', membership_type = 'staff', updated_at = now();
+
+  UPDATE public.profiles
+     SET active_organization_id = _org, updated_at = now()
+   WHERE id = _creator AND organization_id = _org
+     AND active_organization_id IS DISTINCT FROM _org;
+
+  PERFORM public.neo_access_cache_bump();
+
   -- The global catalogue is the source of truth. This automatically includes
   -- services introduced after the original bootstrap without another hard-coded
   -- tenant list.
@@ -241,6 +257,7 @@ BEGIN
           AND nullif(btrim(c.department), '') IS NOT NULL
      );
 
+  PERFORM public.neo_access_cache_bump();
   _feature_grants := public.neo_apply_feature_templates(_org);
 
   -- Every operational service gets a usable station in the first property.
@@ -294,18 +311,6 @@ BEGIN
     RETURNING 1
   )
   SELECT count(*) INTO _station_count FROM inserted;
-
-  INSERT INTO public.organization_memberships
-    (user_id, organization_id, membership_type, status, note)
-  SELECT _creator, _org, 'staff', 'active', 'Workspace owner created during provisioning'
-   WHERE _creator IS NOT NULL
-  ON CONFLICT (user_id, organization_id) DO UPDATE
-    SET status = 'active', membership_type = 'staff', updated_at = now();
-
-  UPDATE public.profiles
-     SET active_organization_id = _org, updated_at = now()
-   WHERE id = _creator AND organization_id = _org
-     AND active_organization_id IS DISTINCT FROM _org;
 
   INSERT INTO public.tenant_lifecycle_states (organization_id, state, reason)
   VALUES (_org, 'active', 'Provisioned')
@@ -453,7 +458,8 @@ BEGIN
   FOR _workspace IN
     SELECT o.id AS organization_id,
            b.id AS branch_id,
-           owner_profile.id AS creator_id
+           owner_profile.id AS creator_id,
+           owner_profile.active_organization_id AS previous_active_org
       FROM public.organizations o
       JOIN LATERAL (
         SELECT b.id
@@ -463,7 +469,7 @@ BEGIN
          LIMIT 1
       ) b ON true
       JOIN LATERAL (
-        SELECT p.id
+        SELECT p.id, p.active_organization_id
           FROM public.profiles p
           JOIN public.user_roles ur ON ur.user_id = p.id AND ur.organization_id = o.id
           JOIN public.roles r ON r.id = ur.role_id AND r.organization_id = o.id
@@ -480,6 +486,11 @@ BEGIN
       _workspace.branch_id,
       _workspace.creator_id
     );
+    UPDATE public.profiles
+       SET active_organization_id = _workspace.previous_active_org
+     WHERE id = _workspace.creator_id
+       AND active_organization_id IS DISTINCT FROM _workspace.previous_active_org;
+    PERFORM public.neo_access_cache_bump();
   END LOOP;
   PERFORM set_config('neo.internal', '', true);
   PERFORM set_config('request.jwt.claim.sub', _previous_sub, true);

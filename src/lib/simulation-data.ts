@@ -29,6 +29,8 @@ export type TestRun = {
     skipped?: number;
   };
   started_at: string;
+  heartbeat_at?: string | null;
+  updated_at?: string | null;
   finished_at: string | null;
   duration_ms: number | null;
   current_suite: string | null;
@@ -85,7 +87,7 @@ export function useTestRunsHistory() {
       const { data, error } = await supabase
         .from("neo_test_runs" as never)
         .select(
-          "id, run_ref, environment, status, totals, started_at, finished_at, duration_ms, current_suite, failure_detail",
+          "id, run_ref, environment, status, totals, started_at, heartbeat_at, updated_at, finished_at, duration_ms, current_suite, failure_detail",
         )
         .eq("control_org_id", organizationId!)
         .order("started_at", { ascending: false })

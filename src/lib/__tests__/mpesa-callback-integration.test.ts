@@ -151,6 +151,14 @@ describe("M-Pesa STK callback", () => {
     expect(rpcCalls).toHaveLength(0);
   });
 
+  it("does not acknowledge or settle a direct Paybill notification on the STK endpoint", async () => {
+    const directPayment = { TransID: "QWERTY1234", BillRefNumber: "POS-42", TransAmount: "2500.00" };
+    const res = await post("tenant-token-1234567890", directPayment as unknown as ReturnType<typeof payload>);
+    expect(res.status).toBe(422);
+    expect(rpcCalls).toHaveLength(0);
+    expect(inserts.at(-1)?.row).toMatchObject({ accepted: false });
+  });
+
   it("does not resolve another tenant's transaction through a valid callback token", async () => {
     transactionOwnerOrg = "org-2";
     const res = await post("tenant-token-1234567890", payload(0));

@@ -9,6 +9,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SIMULATION_BRIDGE_CONTRACT,
   SIMULATION_BRIDGE_HEADER,
@@ -18,6 +19,14 @@ import {
 } from "./simulation/connection-status";
 
 type Ctx = { supabase: unknown; userId: string };
+
+async function recoverInterruptedRuns(context: Ctx) {
+  // The recovery RPC is scoped to the caller's workspace and requires their
+  // administrator session. The server database credential has no staff scope.
+  const { error } = await (context.supabase as SupabaseClient)
+    .rpc("neo_simulation_recover_interrupted");
+  if (error) throw new Error("Interrupted Simulation runs could not be checked. Retry after verifying the Simulation database.");
+}
 
 async function adminTenant(context: Ctx) {
   const client = context.supabase as {
@@ -76,6 +85,7 @@ export const runSystemTest = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const org = await adminTenant(context as unknown as Ctx);
     const supabaseAdmin = await admin();
+    await recoverInterruptedRuns(context as unknown as Ctx);
     const runner = await import("./simulation/runner.server");
 
     const { data, error } = await supabaseAdmin
@@ -108,6 +118,12 @@ export const cleanTestEnvironment = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const org = await adminTenant(context as unknown as Ctx);
     const supabaseAdmin = await admin();
+    await recoverInterruptedRuns(context as unknown as Ctx);
+    const activeRun = await supabaseAdmin.from("neo_test_runs").select("id")
+      .eq("control_org_id", org).eq("status", "running").limit(1);
+    if (activeRun.error || activeRun.data?.length !== 0) {
+      throw new Error("Test environments cannot be removed while a run is active or its status is unavailable.");
+    }
     const runner = await import("./simulation/runner.server");
     const { data, error } = await supabaseAdmin
       .from("neo_test_environments")

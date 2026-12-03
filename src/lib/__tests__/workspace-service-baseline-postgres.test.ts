@@ -39,10 +39,11 @@ describe("complete workspace service baseline migration", () => {
       "CREATE FUNCTION bootstrap_tenant_for(_uid uuid, _org_name text, _full_name text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS $$ DECLARE _org uuid; _branch uuid; BEGIN\n  RETURN _org;\nEND; $$",
       "CREATE FUNCTION neo_internal_ctx() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$",
       "CREATE FUNCTION neo_norm_key(text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(btrim($1)) $$",
-      "CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$",
+      "CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT p.active_organization_id FROM profiles p JOIN organization_memberships m ON m.user_id=p.id AND m.organization_id=p.active_organization_id WHERE p.id=nullif(current_setting('request.jwt.claim.sub', true),'')::uuid AND m.status='active' $$",
+      "CREATE FUNCTION neo_access_cache_bump() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$",
       "CREATE FUNCTION is_org_admin_for(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$",
       "CREATE FUNCTION neo_adopt_modern_model(uuid,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$",
-      "CREATE FUNCTION neo_apply_feature_templates(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$",
+      "CREATE FUNCTION neo_apply_feature_templates(uuid) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN IF current_org_id() IS DISTINCT FROM $1 THEN RAISE EXCEPTION 'Only a workspace administrator can apply role templates' USING ERRCODE='42501'; END IF; RETURN '{}'::jsonb; END; $$",
       "CREATE TABLE baseline_approval_types(key text PRIMARY KEY)",
       "CREATE TABLE baseline_workflows(organization_id uuid, key text, PRIMARY KEY(organization_id,key))",
       "CREATE FUNCTION neo_approval_ensure_types() RETURNS integer LANGUAGE sql AS $$ WITH inserted AS (INSERT INTO baseline_approval_types(key) VALUES ('discount'),('purchase'),('payment') ON CONFLICT DO NOTHING RETURNING 1) SELECT count(*)::integer FROM inserted $$",
@@ -88,6 +89,7 @@ describe("complete workspace service baseline migration", () => {
       "INSERT INTO system_settings VALUES ('" + org + "','{\"sessionTimeoutMinutes\":90}'::jsonb,now())",
     ].join(";"));
 
+    await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [creator]);
     const result = await db.query<{ baseline: Record<string, unknown> }>(
       "SELECT neo_ensure_workspace_service_baseline($1,$2,$3) AS baseline",
       [org, branch, creator],

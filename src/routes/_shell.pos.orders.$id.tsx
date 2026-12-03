@@ -1075,7 +1075,7 @@ function OrderTerminal() {
                 <DialogDescription>
                   {confirmPayment ? `${titleCase(confirmPayment.method)} · ${money(confirmPayment.amount)}. ` : ""}
                   {confirmPayment?.method === "mpesa"
-                    ? "Enter the actual receipt and evidence for the cashier or authorized supervisor to check. Submission does not confirm money or send another prompt."
+                    ? "Enter the Safaricom receipt and where the customer paid. An authorized reviewer matches it to the actual Paybill or Till transaction in Finance → Cashier Queue. The bill stays unpaid until the payment is verified."
                     : "Confirm only after verifying that the money was received. Your verification is recorded."}
                 </DialogDescription>
               </DialogHeader>

@@ -33,6 +33,7 @@ import { methodsFor, PaymentMethodPicker } from "@/components/payments/PaymentMe
 import { ReceivingAccountSelect } from "@/components/payments/ReceivingAccountSelect";
 import { QrPaymentPanel } from "@/components/payments/QrPaymentPanel";
 import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
+import { DirectMpesaReceiptDialog } from "@/components/pos/DirectMpesaReceiptDialog";
 
 export function PaymentDialog({
   open,
@@ -57,6 +58,7 @@ export function PaymentDialog({
   const till = useTillContext(branchId);
   const { can } = useAuth();
   const [method, setMethod] = useState("cash");
+  const [directReceipt, setDirectReceipt] = useState(false);
   const [amount, setAmount] = useState(String(balance.toFixed(2)));
   useEffect(() => {
     if (!open) setAmount(String(balance.toFixed(2)));
@@ -118,8 +120,15 @@ export function PaymentDialog({
     record.isPending ||
     routeCash.isPending;
 
-  // Every POS M-Pesa entry point uses the actual STK collection flow. Never
-  // create an ordinary recorded payment as a substitute for sending a prompt.
+  if (directReceipt && open) {
+    return <DirectMpesaReceiptDialog orderId={orderId} branchId={branchId} balance={balance}
+      onClose={() => setDirectReceipt(false)} onSubmitted={() => {
+        setDirectReceipt(false);
+        onOpenChange(false);
+      }} />;
+  }
+
+  // The M-Pesa prompt option always uses the STK collection flow.
   if (method === "mpesa") {
     return (
       <MpesaPromptDialog
@@ -171,6 +180,11 @@ export function PaymentDialog({
               }
             }}
           />
+          {branchId && !providerAttemptStarted ? (
+            <Button type="button" variant="outline" onClick={() => setDirectReceipt(true)}>
+              Already paid by Paybill or Till
+            </Button>
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor="pay-amount">Amount</Label>
             <Input

@@ -214,19 +214,9 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
         branch_id: ctx.a.branchId,
         order_number: `TEST-${ctx.runRef}-POS`,
         order_type: "dine-in",
-        order_source: "waiter",
-        station_id: ctx.a.seed["restaurantStationId"] ?? null,
-        folio_id: ctx.state["folioId"] ?? null,
-        room_id: ctx.a.seed["roomId"],
-        customer_id: ctx.state["customerId"] ?? null,
+        order_source: "waiter-pos",
         waiter_id: waiterAccount.userId,
         guest_count: 2,
-        status: "confirmed",
-        payment_status: "unpaid",
-        subtotal: 1200,
-        tax_total: 192,
-        grand_total: 1392,
-        currency: "KES",
         created_by: waiterAccount.userId,
       } as never)
       .select("id")
@@ -247,7 +237,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       tax_rate: 16,
       tax_amount: 192,
       line_total: 1392,
-      status: "sent",
+      status: "draft",
       created_by: waiterAccount.userId,
     } as never);
     if (lineError) throw new Error(`Order line failed: ${lineError.message}`);
@@ -310,12 +300,11 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
 
     const before = await stockOnHand(ctx);
     for (const item of list) {
-      const { error: acceptError } = await rpc(chef, "neo_kitchen_item_transition", {
+      await expectOk(chef, "neo_kitchen_item_transition", {
         _item: item.id,
         _to: "accepted",
         _reason: "System test",
       });
-      t.note("accept_error", acceptError?.message ?? null);
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "preparing", _reason: "System test" });
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "ready", _reason: "System test" });
     }
@@ -331,12 +320,11 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     // Stock leaves the store when the food is served, not when it is plated.
     const waiterClient = ctx.clientsA.get("waiter")!;
     for (const item of list) {
-      const { error: serveError } = await rpc(waiterClient, "neo_kitchen_item_transition", {
+      await expectOk(waiterClient, "neo_kitchen_item_transition", {
         _item: item.id,
         _to: "served",
         _reason: "System test",
       });
-      t.note("serve_error", serveError?.message ?? null);
     }
 
     const now = await stockOnHand(ctx);

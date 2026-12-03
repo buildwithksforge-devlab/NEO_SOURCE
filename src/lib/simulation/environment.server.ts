@@ -245,12 +245,13 @@ export async function provisionEnvironment(
 
   // Compile the role feature templates, exactly as an administrator does when a
   // workspace is set up; without it the seeded roles hold no working grants.
-  await (admin as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> }).rpc(
+  const { error: templateError } = await ownerClient.rpc(
     "neo_apply_feature_templates",
     { _org: org },
   );
+  if (templateError) throw new Error(`Test workspace role templates could not be applied: ${templateError.message}`);
 
-  const seed = await seedMasterData(admin, org, branchId, owner.userId);
+  const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId);
 
   // Kitchen and service staff work a station, exactly as they are set up in the
   // product; without it the chef's queue is empty and tickets cannot be worked.
@@ -279,6 +280,7 @@ export async function provisionEnvironment(
 /** TEST-* master data: a room, a rate, a dish with a recipe, a store with stock and a supplier. */
 async function seedMasterData(
   admin: Admin,
+  ownerClient: SupabaseClient,
   org: string,
   branch: string,
   createdBy: string,
@@ -293,14 +295,20 @@ async function seedMasterData(
   const dept = (name: string) =>
     ((deptRows ?? []).find((d) => (d as { name: string }).name === name) as { id: string } | undefined)?.id ?? null;
 
-  const { data: stationRows } = await admin
+  const { data: stationRows, error: stationError } = await admin
     .from("operational_stations")
     .select("id, code")
-    .eq("organization_id", org);
+    .eq("organization_id", org)
+    .eq("branch_id", branch)
+    .eq("active", true);
+  if (stationError) throw new Error(`Test workspace stations could not be read: ${stationError.message}`);
   const station = (code: string) =>
-    ((stationRows ?? []).find((s) => (s as { code: string }).code === code) as { id: string } | undefined)?.id ?? null;
+    (stationRows ?? []).find((s) => s.code?.trim().toLowerCase() === code)?.id ?? null;
   const hotKitchen = station("hot-kitchen");
   const restaurantFloor = station("restaurant-floor");
+  if (!hotKitchen || !restaurantFloor) {
+    throw new Error("The test property is missing its Hot Kitchen or Restaurant Floor station.");
+  }
 
   const roomType = await one<{ id: string }>("room_types", {
     organization_id: org,
@@ -464,30 +472,34 @@ async function seedMasterData(
     opening_balance: 40,
   } as never);
 
-  const recipe = await one<{ id: string }>("recipes", {
-    organization_id: org,
-    branch_id: branch,
-    menu_item_id: menuItem.id,
-    name: "TEST Grilled Chicken recipe",
-    version: 1,
-    yield_quantity: 1,
-    yield_unit: "portion",
-    station_id: hotKitchen,
-    status: "active",
-    recipe_type: "menu_item",
-    created_by: createdBy,
+  const { data: draft, error: recipeError } = await ownerClient.rpc("neo_recipe_sheet_save", {
+    _recipe: {
+      branch_id: branch,
+      menu_item_id: menuItem.id,
+      name: "TEST Grilled Chicken recipe",
+      yield_quantity: 1,
+      yield_unit: "portion",
+      station_id: hotKitchen,
+      recipe_type: "menu_item",
+    },
+    _components: [{
+      stock_item_id: stockItem.id,
+      ingredient_name: "TEST Chicken Fillet",
+      quantity: 0.25,
+      unit: "kg",
+      component_type: "stock_item",
+    }],
+    _attempt: crypto.randomUUID(),
   });
-
-  await admin.from("recipe_ingredients").insert({
-    organization_id: org,
-    recipe_id: recipe.id,
-    stock_item_id: stockItem.id,
-    ingredient_name: "TEST Chicken Fillet",
-    quantity: 0.25,
-    unit: "kg",
-    unit_cost: 550,
-    component_type: "stock_item",
-  } as never);
+  const recipeId = (draft as { recipe_id?: string } | null)?.recipe_id;
+  if (recipeError || !recipeId) throw new Error(`Test recipe could not be saved: ${recipeError?.message ?? "no saved recipe ID"}`);
+  const { data: activated, error: activationError } = await ownerClient.rpc("neo_recipe_activate", {
+    _recipe: recipeId,
+    _menu_item: menuItem.id,
+  });
+  if (activationError || (activated as { status?: string } | null)?.status !== "active") {
+    throw new Error(`Test recipe could not be approved: ${activationError?.message ?? "no active recipe confirmed"}`);
+  }
 
   const supplier = await one<{ id: string }>("suppliers", {
     organization_id: org,
@@ -536,7 +548,7 @@ async function seedMasterData(
     stockItemId: stockItem.id,
     stockCategoryId: stockCategory.id,
     storeLocationId: storeLocation.id,
-    recipeId: recipe.id,
+    recipeId,
     supplierId: supplier.id,
     customerId: customer.id,
     ...(hotKitchen ? { hotKitchenStationId: hotKitchen } : {}),

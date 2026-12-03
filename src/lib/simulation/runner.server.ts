@@ -166,11 +166,17 @@ export async function runFullSystemTest(
   admin: Admin,
   input: { controlOrg: string; createdBy: string; primary: EnvironmentRow; secondary: EnvironmentRow },
 ) {
+  const { primary, secondary, controlOrg } = input;
+  if (
+    primary.kind !== "primary" || secondary.kind !== "secondary" ||
+    [primary, secondary].some((row) => row.control_org_id !== controlOrg ||
+      row.status !== "active" || !row.test_org_id || row.test_org_id === controlOrg || !row.branch_id) ||
+    primary.test_org_id === secondary.test_org_id
+  ) {
+    throw new Error("Select two distinct, active test workspaces registered to this workspace.");
+  }
   const runRef = shortRef();
   const started = Date.now();
-
-  // A terminated request must not block every later certification attempt.
-  await admin.rpc("neo_test_run_recover_stale", { _older_than: "15 minutes" } as never);
 
   const { data: runRow, error: runError } = await admin
     .from("neo_test_runs")
@@ -237,8 +243,11 @@ export async function runFullSystemTest(
     }
 
     const totals = rec.totals();
-    const status = totals.critical > 0 ? "critical" : totals.failed > 0 ? "failed" : totals.warnings > 0 ? "warning" : "passed";
-    await admin.from("neo_test_runs").update({ status, totals, current_suite: null, finished_at: new Date().toISOString(), duration_ms: Date.now() - started } as never).eq("id", runId);
+    const status = simulationRunStatus(totals);
+    const { data: finished, error: finishError } = await admin.from("neo_test_runs")
+      .update({ status, totals, current_suite: null, finished_at: new Date().toISOString(), duration_ms: Date.now() - started } as never)
+      .eq("id", runId).eq("control_org_id", controlOrg).select("id").maybeSingle();
+    if (finishError || !finished) throw new Error("The final Simulation result could not be saved.");
     return { runId, runRef, status, totals, cases: rec.cases };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -252,6 +261,13 @@ export async function runFullSystemTest(
     } as never).eq("id", runId);
     throw error;
   }
+}
+
+export function simulationRunStatus(totals: ReturnType<Recorder["totals"]>) {
+  if (totals.critical > 0) return "critical";
+  if (totals.failed > 0) return "failed";
+  if (totals.warnings > 0 || totals.skipped > 0 || totals.tests === 0) return "warning";
+  return "passed";
 }
 
 /**

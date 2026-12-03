@@ -12,6 +12,7 @@
  * returns the same journal instead of writing a second one.
  */
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/common/DataDisplay";
@@ -41,6 +42,8 @@ import { money, shortDate, titleCase } from "@/lib/finance";
 import { useAuth } from "@/lib/auth";
 import { useFinanceFactScope } from "@/lib/finance-data";
 import { usePostEligible, usePostSource, usePostingQueue } from "@/lib/finance-posting";
+import { supabase } from "@/integrations/supabase/client";
+import { guardedRpc } from "@/lib/rpc-guard";
 
 type QueueSearch = { stage?: "collect" | "post" | undefined };
 
@@ -277,9 +280,22 @@ function PaymentQueuePage() {
 function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
   const queue = useMpesaReceiptReviewQueue(branchId);
   const decide = useDecideMpesaReceiptReview();
+  const { organizationId, user } = useAuth();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const rows = (queue.data ?? []).filter((r) =>
     ["pending_approval", "execution_failed"].includes(r.status));
+  const notices = useQuery({
+    queryKey: ["mpesa-direct-matches", organizationId, user?.id, branchId],
+    enabled: Boolean(organizationId && user && rows.some((row) => row.can_approve)),
+    queryFn: async () => {
+      const { data, error } = await guardedRpc<{ request_id: string; has_bill_reference: boolean }[]>(
+        supabase, "neo_mpesa_direct_notice_matches", { _branch: branchId },
+      );
+      if (error) throw error;
+      return data ?? [];
+    },
+    refetchInterval: 15_000,
+  });
 
   return (
     <section className="mb-6 space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
@@ -287,11 +303,14 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
         <div>
           <h2 className="text-base font-semibold">M-Pesa receipt reviews</h2>
           <p className="text-sm text-muted-foreground">
-            Check that the receipt, amount and receiving account agree before approving.
+            Match the code and amount against the actual Paybill or Till transaction for the receiving account. A typed receipt code is a claim. Reject it if you cannot match it to money received.
           </p>
         </div>
-        <Button size="sm" variant="outline" disabled={queue.isFetching}
-          onClick={() => void queue.refetch()}>Refresh reviews</Button>
+        <Button size="sm" variant="outline" disabled={queue.isFetching || notices.isFetching}
+          onClick={() => {
+            void queue.refetch();
+            if (rows.some((row) => row.can_approve)) void notices.refetch();
+          }}>Refresh reviews</Button>
       </div>
       {queue.isPending ? <p className="text-sm text-muted-foreground">Loading receipt reviews…</p> : null}
       {queue.isError ? (
@@ -299,6 +318,9 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
           Receipt reviews could not be loaded. Refresh before acting.
         </p>
       ) : null}
+      {notices.isError ? <p role="status" className="text-sm text-muted-foreground">
+        Automatic Paybill/Till matching is unavailable. Check the receiving account before deciding.
+      </p> : null}
       {!queue.isPending && !queue.isError && rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No receipts awaiting review in your scope.</p>
       ) : null}
@@ -314,6 +336,12 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
             </span>
           </div>
           <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{row.evidence}</p>
+          {notices.data?.some((notice) => notice.request_id === row.request_id) ? (
+            <p className="text-sm">
+              Incoming Paybill/Till notice matches the receipt, amount and receiving account.
+              Confirm the money received before approving.
+            </p>
+          ) : null}
           {row.execution_error ? (
             <p className="text-sm text-destructive">{row.execution_error}</p>
           ) : null}

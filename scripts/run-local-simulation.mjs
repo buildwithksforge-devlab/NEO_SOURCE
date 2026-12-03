@@ -15,6 +15,12 @@ const fixtures = [
   "inventory-batch-cost-postgres", "blind-receiving-review-workflow", "receiving-document-postgres", "supplier-payable-integration-postgres",
   "housekeeping-execution-chain", "events-property-contract", "payroll-posting-release-guard",
   "automatic-platform-checks-postgres", "platform-public-app-health", "simulation-release",
+  "pos-kds-contract", "department-requisition-family-contract", "service-chain-role-repair",
+  "workspace-service-baseline-postgres", "mpesa-callback-integration",
+  "mpesa-receipt-approval-boundary-postgres", "supplier-settlement-current-postgres",
+  "pos-direct-mpesa-receipt-postgres",
+  "mpesa-direct-notice-matching-postgres",
+  "mpesa-direct-confirmation", "rpc-manifest",
 ];
 
 function run(...args) {
@@ -25,7 +31,7 @@ function run(...args) {
 
 mkdirSync(new URL("../.output/", import.meta.url), { recursive: true });
 console.log("Running isolated PostgreSQL fixtures and workflow contracts.");
-run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers", "2",
+run("node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--maxWorkers", "2",
   "--reporter=default", "--reporter=json", `--outputFile=${report}`,
   ...fixtures.map((name) => `src/lib/__tests__/${name}.test.ts`));
 run("scripts/test-readiness-queue-boundaries.mjs");

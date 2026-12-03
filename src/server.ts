@@ -276,6 +276,11 @@ export default {
       return Response.redirect(url, 308);
     }
     try {
+      const directMpesa = /^\/api\/public\/mpesa\/c2b-confirmation\/([^/]+)$/.exec(url.pathname);
+      if (directMpesa?.[1]) {
+        const { receiveDirectMpesaConfirmation } = await import("./lib/mpesa-direct-confirmation.server");
+        return protectDynamicResponse(await receiveDirectMpesaConfirmation(request, directMpesa[1]));
+      }
       const managedService = await forwardManagedServiceRequest(request, env && typeof env === "object" ? (env as Record<string, unknown>) : {});
       if (managedService) return managedService;
       const print = await forwardManagedPrintRequest(

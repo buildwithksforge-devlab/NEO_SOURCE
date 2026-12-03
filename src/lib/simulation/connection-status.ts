@@ -1,5 +1,15 @@
 export const SIMULATION_BRIDGE_CONTRACT = "routed-cash-journal-v1";
 export const SIMULATION_BRIDGE_HEADER = "x-neo-simulation-contract";
+export const SIMULATION_STALE_AFTER_MS = 15 * 60 * 1000;
+
+export function simulationRunIsActive(
+  run: { status: string; heartbeat_at?: string | null; updated_at?: string | null; started_at: string },
+  now = Date.now(),
+): boolean {
+  if (run.status !== "running") return false;
+  const last = Date.parse(run.heartbeat_at ?? run.updated_at ?? run.started_at);
+  return !Number.isFinite(last) || now - last <= SIMULATION_STALE_AFTER_MS;
+}
 
 export const simulationConnectionActions = {
   missing_configuration: "The Simulation backend connection is missing. Check that the managed Horizon route is enabled for this deployment.",
