@@ -1,5 +1,21 @@
 # Active execution queue
 
+## Staff access and property readiness — 7 December 2026
+
+| Item | Status | Evidence and next check |
+| --- | --- | --- |
+| Waiter, Storekeeper, and Cashier capabilities | Installed and verified in six workspaces | The live role records grant Waiter order creation, Storekeeper stores-requisition approval, and Cashier collection in Savannah Crown, Luma Haven, Zuri Crest, Serene Escape, Mawimbi Jiko, and Zawadi Springs. Verify those actions in the signed-in staff screens. |
+| Luma Haven workspace baseline | Installed and verified in the database | One recorded backfill, 43 active roles and 18 active stations. The property inventory showed one active staff account with both a property and a role before the pilot. Verify the shift roster and each lead's sign-in, property selection, assigned station and actions. |
+| New workspace setup | Installed, live creation verification open | The creator finaliser calls the same service baseline. Create a labelled test workspace and verify the seeded roles, departments, stations and effective staff access before marking signup acceptance complete. |
+| Savannah existing-workspace baseline | Installed and verified in the database | The guarded backfill passed a rollback rehearsal and committed. Owner access and existing custom grants were checked in the transaction. The live database showed 23 active stations in Nairobi, 10 in Mombasa and 8 in Taveta, with zero active staff assigned to departments at a different property. Shift-lead acceptance remains open. |
+| Zuri Crest, Mawimbi Jiko, Serene Escape and Zawadi Springs baselines | Installed and verified in Lovable | Both two-workspace rollback rehearsals passed before applying the guarded batches. Each workspace has one recorded backfill. The primary properties have 25, 18, 18 and 18 active stations respectively. The live audit found zero active staff with cross-property department assignments across all nine checked properties. |
+| Zawadi Springs Naivasha staff coverage | Open | The post-backfill inventory still showed zero active stations. The staff inventory showed zero active staff with both an explicit Naivasha property and a role. Confirm which stations are needed and use the approved shift roster to verify property assignments and test sign-in. |
+| Other existing properties and shift-lead acceptance | Open | Keep the six database-verified workspaces above recorded separately from properties outside this batch. For each property opening, record signed-in evidence for the actual shift lead, property picker, station selection and permitted actions. |
+
+The role-access and service-chain suite passed 115 checks before the live role rollout. The PostgreSQL regression checks passed for preserving same-property department links and existing finance calendars. Record database installation, authenticated shift-lead walkthroughs and new-workspace acceptance separately. The 3 December Cloudflare build remains the deployed application build until a newer deployment is verified.
+
+The remaining launch checks also include publishing the Simulation health function on managed Lovable and running a fresh isolated test, verifying a real STK settlement with an authorized handset, and registering an approved Safaricom Paybill/Till channel before accepting automatic matches. The presence of a database routine or callback route does not close those checks.
+
 ## Next requested fixes — disappearing GRN and automatic platform checks
 
 Kelvin reports the GRN disappears after receiving, preventing reconciliation and three-way matching. Place this immediately after the in-progress release/account reconciliation. Trace blind count → independent acceptance → durable goods receipt/header/lines → purchase history and reprint → LPO/GRN/supplier invoice match → payable. Test leaving the screen, refreshing, status transitions, partial/rejected/short quantities, repeated requests and property-scoped history. A transient saved-GRN card is insufficient evidence of durable discoverability. Initial source targets: `src/components/inventory/ApprovedReceivingPosting.tsx`, `src/lib/stores-lifecycle.ts`, purchasing receipt/history screens and supplier matching routines.
