@@ -70,7 +70,8 @@ describe("creator-bound workspace provisioning", () => {
     expect(serviceBaseline).toContain("p.proname = 'bootstrap_tenant_for'");
     expect(serviceBaseline).toContain("FROM public.role_catalogue c");
     expect(serviceBaseline).toContain("public.neo_adopt_modern_model");
-    expect(serviceBaseline).toContain("public.neo_apply_feature_templates");
+    expect(serviceBaseline).toContain("JOIN public.role_feature_templates");
+    expect(serviceBaseline).toContain("INSERT INTO public.role_permissions");
     expect(serviceBaseline).toContain("public.neo_approval_ensure_types");
     expect(serviceBaseline).toContain("public.neo_install_default_workflows");
     expect(serviceBaseline).toContain("public.fin_seed_finance_defaults");

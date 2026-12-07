@@ -16,7 +16,6 @@ WITH wanted(role_key,module,feature,action) AS (
     ('waiter','restaurant','requisitions','edit'),
     ('cashier','restaurant','orders','view'),
     ('cashier','events','billing','view'),
-    ('cashier','events','payments','view'),
     ('cashier','finance','collections','view'),
     ('cashier','finance','collections','collect_payment'),
     ('cashier','finance','collections','issue_receipt'),
@@ -57,6 +56,7 @@ FROM public.roles r
 JOIN matched m
   ON m.role_key = public.neo_resolve_role_template_key(r.normalized_role_key,r.name)
 WHERE coalesce(r.active,true)
+  AND coalesce(r.role_status,'active') = 'active'
 ON CONFLICT DO NOTHING;
 
 COMMIT;

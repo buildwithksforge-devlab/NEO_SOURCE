@@ -12,7 +12,7 @@ const features = {
   procurement: ["receiving"],
   stores: ["issues"],
   finance: ["collections", "till"],
-  events: ["billing", "payments"],
+  events: ["billing"],
 };
 
 describe("workspace service-chain role repair", () => {
@@ -29,7 +29,6 @@ describe("workspace service-chain role repair", () => {
     const keys = grants.map((g) => `${g.module}.${g.feature}.${g.action}`);
     expect(keys).toContain("restaurant.orders.view");
     expect(keys).toContain("events.billing.view");
-    expect(keys).toContain("events.payments.view");
     expect(keys).toContain("finance.collections.collect_payment");
     expect(keys).toContain("finance.collections.verify_bill");
     expect(keys).not.toContain("finance.collections.approve");
@@ -46,7 +45,7 @@ describe("workspace service-chain role repair", () => {
     try {
       await db.exec(`
         CREATE TABLE permissions(id integer PRIMARY KEY, module text, feature text, action text);
-        CREATE TABLE roles(id integer PRIMARY KEY, organization_id integer, normalized_role_key text, name text, active boolean);
+        CREATE TABLE roles(id integer PRIMARY KEY, organization_id integer, normalized_role_key text, name text, active boolean, role_status text DEFAULT 'active');
         CREATE TABLE role_feature_templates(role_key text, module text, feature text, action text,
           PRIMARY KEY(role_key,module,feature,action));
         CREATE TABLE role_permissions(organization_id integer,role_id integer,permission_id integer,source text,
@@ -56,8 +55,9 @@ describe("workspace service-chain role repair", () => {
         INSERT INTO permissions VALUES
           (1,'restaurant','orders','create'), (2,'stores','issues','create'), (3,'events','billing','view'),
           (4,'finance','collections','verify_bill'), (5,'custom','feature','view');
-        INSERT INTO roles VALUES (1,1,'waiter','Waiter',true),(2,2,null,'Waiter',true),
+        INSERT INTO roles(id,organization_id,normalized_role_key,name,active) VALUES (1,1,'waiter','Waiter',true),(2,2,null,'Waiter',true),
           (3,2,'storekeeper','Storekeeper',true),(4,2,'cashier','Cashier',true),(5,1,'waiter','Old Waiter',false);
+        INSERT INTO roles VALUES (6,1,'waiter','Archived Waiter',true,'archived');
         INSERT INTO role_permissions VALUES(1,1,5,'custom');
       `);
       await db.exec(sql);

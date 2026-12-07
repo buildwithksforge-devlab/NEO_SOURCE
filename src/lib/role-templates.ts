@@ -328,7 +328,6 @@ export const ROLE_FEATURE_TEMPLATES: Record<string, string[]> = {
     "restaurant.orders",
     "restaurant.shifts",
     "events.billing",
-    "events.payments",
     "finance.collections",
     "finance.till",
     "finance.sessions",
@@ -675,7 +674,7 @@ export const ROLE_EXACT_GRANTS: Record<string, CompiledGrant[]> = {
     ["ai", "insights", "view"], ["finance", "collections", "view"], ["finance", "collections", "collect_payment"], ["finance", "collections", "issue_receipt"], ["finance", "collections", "query_bill"], ["finance", "collections", "reprint_receipt"], ["finance", "collections", "settle_bill"], ["finance", "collections", "verify_bill"],
     ["finance", "till", "view"], ["finance", "till", "create"], ["finance", "till", "edit"], ["finance", "till", "close"], ["finance", "till", "confirm_cash"], ["finance", "till", "declare_cash"],
     ["finance", "sessions", "view"], ["finance", "sessions", "create"], ["finance", "sessions", "edit"], ["front-office", "overview", "view"], ["front-office", "folios", "view"], ["front-office", "departures", "view"], ["restaurant", "shifts", "view"],
-    ["restaurant", "orders", "view"], ["events", "billing", "view"], ["events", "payments", "view"],
+    ["restaurant", "orders", "view"], ["events", "billing", "view"],
   ].map(([module, feature, action]) => ({ module: module!, feature: feature!, action: action! })),
   "coffee-station-supervisor": [
     ["ai", "insights", "view"], ["restaurant", "overview", "view"], ["restaurant", "orders", "view"], ["restaurant", "orders", "create"], ["restaurant", "orders", "edit"], ["restaurant", "kds", "view"], ["restaurant", "kds", "create"], ["restaurant", "kds", "edit"], ["restaurant", "shifts", "view"], ["restaurant", "reports", "view"], ["restaurant", "reports", "export"], ["restaurant", "requisitions", "view"], ["restaurant", "requisitions", "create"], ["restaurant", "requisitions", "edit"], ["restaurant", "wastage", "view"], ["restaurant", "wastage", "create"], ["restaurant", "wastage", "edit"], ["stores", "overview", "view"],
