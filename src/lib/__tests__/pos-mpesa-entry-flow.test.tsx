@@ -6,6 +6,12 @@ import type { ComponentProps, ReactNode } from "react";
 
 const mock = vi.hoisted(() => ({
   record: vi.fn(),
+  till: vi.fn((branchId: string | null) => ({
+    data: { self_service: true, my_shift_id: branchId === "property-1" ? "property-1-shift" : null },
+    isSuccess: true,
+    isLoading: false,
+    isError: false,
+  })),
   cash: vi.fn(),
   charge: vi.fn(),
   reconcile: vi.fn(),
@@ -35,7 +41,7 @@ const mock = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock("@/lib/cash-routing", () => ({
   useRequestPosCashPayment: () => ({ mutate: mock.cash, isPending: false }),
-  useTillContext: () => ({ data: { self_service: true }, isLoading: false, isError: false }),
+  useTillContext: mock.till,
 }));
 vi.mock("@/lib/pos-data", () => ({
   useRecordPayment: () => ({ mutate: mock.record, isPending: false }),
@@ -139,7 +145,6 @@ function mount(
       orderId="order-1"
       branchId="property-1"
       balance={100}
-      shiftId="shift"
     />
   ),
 ) {
@@ -169,6 +174,11 @@ describe("POS payment entry dispatch and readiness", () => {
       submit.click();
     });
     expect(mock.record).toHaveBeenCalledOnce();
+    expect(mock.till).toHaveBeenCalledWith("property-1");
+    expect(mock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ shiftId: "property-1-shift" }),
+      expect.any(Object),
+    );
     act(() => mock.record.mock.calls[0]![1].onSuccess({ payment_id: "payment-1" }));
     expect(mock.openIntent).toHaveBeenCalledWith(
       expect.objectContaining({ branchId: "property-1", linkId: "payment-1" }),
@@ -301,7 +311,6 @@ describe("POS payment entry dispatch and readiness", () => {
           orderId="order-1"
           branchId="property-1"
           balance={100}
-          shiftId="shift"
         />
       </QueryClientProvider>,
     );

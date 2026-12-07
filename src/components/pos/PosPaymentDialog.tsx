@@ -41,14 +41,12 @@ export function PaymentDialog({
   orderId,
   branchId,
   balance,
-  shiftId,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   orderId: string;
   branchId: string | null;
   balance: number;
-  shiftId: string | null;
 }) {
   const record = useRecordPayment();
   // Cash never settles straight from the billing screen: it follows the same
@@ -428,7 +426,7 @@ export function PaymentDialog({
                         },
                       }
                     : {}),
-                  shiftId,
+                  shiftId: branchId && till.isSuccess ? till.data?.my_shift_id ?? null : null,
                   idempotencyKey: `pos-pay:${orderId}:${attemptKey}`,
                   manualConfirm: manualConfirm && external,
                   ...(manualConfirm && note.trim() ? { note: note.trim() } : {}),

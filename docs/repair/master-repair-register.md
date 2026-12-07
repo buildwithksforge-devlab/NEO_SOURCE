@@ -2,6 +2,8 @@
 
 The [7 December staff-access and property readiness checkpoint](ACTIVE-EXECUTION-QUEUE.md#staff-access-and-property-readiness--7-december-2026) records the later database rollouts and the remaining shift-lead, signup and provider acceptance checks.
 
+The [three operational handoffs](ACTIVE-EXECUTION-QUEUE.md#three-operational-handoffs--7-december-2026) track POS through stock and Finance, requisitions through supplier payment, and cashier collections through shift close.
+
 ## Fixed working lane
 
 Work in the existing local source checkout through PowerShell. Keep the current Supabase database, authentication and storage, existing GitHub repository and existing Wrangler/Cloudflare deployment method. There is no infrastructure migration or second operational database in this scope. Checkpoint 44389e1 has been pushed and deployed through the existing neo-preview Wrangler script; the later display-entry batch is still local. No operational SQL has been applied by these repair runs. Recovered prior chat history reports the original staff/device migration succeeded before this batch; do not replay it.

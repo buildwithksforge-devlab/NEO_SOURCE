@@ -250,6 +250,7 @@ export function SettleDialog({
   const balance = Number(row?.balance ?? 0);
   const openShift = (shift.data as { id?: string } | null) ?? null;
   const isCash = method === "cash";
+  const unsupportedEventTender = row?.source === "events" && method !== "cash" && method !== "card";
   const verdict = evaluateCollection({
     balance,
     amount,
@@ -363,8 +364,16 @@ export function SettleDialog({
               </p>
             ) : null}
 
+            {unsupportedEventTender ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {method === "mpesa"
+                  ? "Event M-Pesa collections require verification from the payment provider."
+                  : "The cashier queue accepts cash and card for event bills."}
+              </p>
+            ) : null}
+
             <Button
-              disabled={blocked}
+              disabled={blocked || unsupportedEventTender}
               onClick={() => {
                 const key = collectionKey(row.source, row.source_id, value);
                 if (submitted.current === key) return;

@@ -130,6 +130,12 @@ export function useSettleCollection() {
         });
       }
       if (input.source === "events") {
+        if (input.method.trim().toLowerCase() === "mpesa") {
+          throw new Error("Event M-Pesa collections require verification from the payment provider.");
+        }
+        if (!["cash", "card"].includes(input.method)) {
+          throw new Error("The cashier queue accepts cash and card for event bills.");
+        }
         return callCollectionRpc("neo_event_billing_record_payment", {
           _booking: input.source_id,
           _amount: input.amount,

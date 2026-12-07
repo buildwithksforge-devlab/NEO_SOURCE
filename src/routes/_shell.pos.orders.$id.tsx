@@ -53,7 +53,6 @@ import {
   useCheckedInStays,
   useMenuCategories,
   useMenuCatalogue,
-  useMyOpenShift,
   useOpenFolioForStay,
   explainPosStatusError,
   usePosOrder,
@@ -308,7 +307,6 @@ function OrderTerminal() {
   const items = useMenuCatalogue(false, order.data?.branch_id ?? null);
 
   const categories = useMenuCategories();
-  const shift = useMyOpenShift();
 
   const addItem = useAddOrderItem();
   // Items are configured in a dialog first: quantity, catalogue choices,
@@ -1049,7 +1047,6 @@ function OrderTerminal() {
             orderId={data.id}
             branchId={data.branch_id}
             balance={balance}
-            shiftId={shift.data?.id ?? null}
           />
           <RoomChargeDialog
             open={roomOpen && canTransferRoom}
