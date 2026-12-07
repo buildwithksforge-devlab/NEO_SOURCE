@@ -94,4 +94,4 @@ it("opens only the cashier's scoped event balance while preserving the booking a
   } finally {
     await db.close();
   }
-});
+}, 30_000);

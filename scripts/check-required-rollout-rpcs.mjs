@@ -29,6 +29,8 @@ for(const [name,body] of [
  ["neo_station_login_admin",{_branch:uuid,_station:uuid}],
  ["neo_station_login_destination",{_branch:uuid}],
  ["neo_simulation_recover_interrupted",{}],
+ ["neo_procurement_record_supplier_quote",{_request:null,_supplier:null,_lines:[],_notes:null,_valid_until:null}],
+ ["neo_procurement_recommend_supplier_quote",{_request:null,_quotation:null,_reason:"",_single_source:false}],
  ["neo_pos_submit_direct_mpesa_receipt",{_order:uuid,_account:uuid,_amount:0,_receipt:"",_evidence:""}],
  ["neo_mpesa_direct_notice_matches",{_branch:uuid}],
  ["neo_mpesa_record_direct_notice",{_token_digest:"",_shortcode:"",_receipt:"",_amount:0,_bill_reference:null}],

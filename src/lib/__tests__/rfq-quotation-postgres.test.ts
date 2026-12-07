@@ -14,7 +14,7 @@ const org = id(1),
   relationship = id(7);
 let db: PGlite;
 
-describe.each(["checked-in", "CRLF"])(
+describe.each(["checked-in", "CRLF", "restored"])(
   "%s RFQ and quotation prerequisite upgrade and execution",
   (mode) => {
     beforeAll(async () => {
@@ -62,7 +62,7 @@ describe.each(["checked-in", "CRLF"])(
         request_line_id uuid,stock_item_id uuid,description text,quantity numeric,unit text,unit_price numeric,tax_rate numeric,
         lead_time_days integer,notes text);
     `);
-      // These seven complete migrations run with their original anchor guards.
+      // These migrations run with their original anchor guards.
       // This is a bounded RFQ prerequisite replay, not a full hotel fresh install.
       for (const file of [
         "20261123120000_partner_supplier_rfq_quotes.sql",
@@ -78,6 +78,30 @@ describe.each(["checked-in", "CRLF"])(
         await db.exec(
           mode === "CRLF" ? source.replace(/\r?\n/g, "\r\n") : source,
         );
+      }
+      if (mode === "restored") {
+        const signatures = [
+          "public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date)",
+          "public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)",
+          "public.neo_procurement_order_from_request(uuid,uuid,date,uuid,uuid)",
+          "public.neo_blind_receiving_orders()",
+        ];
+        const definitions = () => db.query<{ definition: string }>(
+          "SELECT pg_get_functiondef(routine::regprocedure) AS definition FROM unnest($1::text[]) AS f(routine)",
+          [signatures],
+        );
+        const before = await definitions();
+        await db.exec(`
+          DROP FUNCTION public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date);
+          DROP FUNCTION public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean);
+        `);
+        const restore = sql("20261207160000_restore_procurement_quotation_routines.sql");
+        const normalize = (rows: { definition: string }[]) =>
+          rows.map(({ definition }) => definition.replace(/[ \t]+$/gm, "").trimEnd());
+        await db.exec(restore);
+        expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
+        await db.exec(restore);
+        expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
       }
     }, 60000);
     afterAll(async () => {
@@ -203,6 +227,20 @@ describe.each(["checked-in", "CRLF"])(
           )
         ).rows[0]!.result,
       ).toMatchObject({ selected: true });
+    });
+    it("requires authenticated execution for both Simulation quotation commands", async () => {
+      const { rows } = await db.query<{ anonymous: boolean; signed_in: boolean }>(`
+        SELECT has_function_privilege('anon', routine, 'EXECUTE') AS anonymous,
+               has_function_privilege('authenticated', routine, 'EXECUTE') AS signed_in
+        FROM (VALUES
+          ('public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date)'),
+          ('public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)')
+        ) AS expected(routine)
+      `);
+      expect(rows).toEqual([
+        { anonymous: false, signed_in: true },
+        { anonymous: false, signed_in: true },
+      ]);
     });
     it("locks delivery entry and GRN posting until the order has its selected quotation", async () => {
       const order = id(30), quote = id(31), receipt = id(32);
