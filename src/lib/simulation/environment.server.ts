@@ -138,8 +138,8 @@ export async function provisionEnvironment(
   admin: Admin,
   input: { label: string; kind: string; tag: string },
 ): Promise<Omit<TestEnvironment, "id">> {
-  const ownerSpec = TEST_ROLES[0]!;
-  const ownerCredential = await createAccount(admin, input.tag, ownerSpec);
+  const [ownerSpec, ...staffSpecs] = TEST_ROLES;
+  const ownerCredential = await createAccount(admin, input.tag, ownerSpec!);
   const owner = ownerCredential.account;
 
   const { data: orgId, error: bootError } = await admin.rpc("bootstrap_tenant_for" as never, {
@@ -172,12 +172,13 @@ export async function provisionEnvironment(
   await admin.rpc("neo_apply_feature_templates" as never, { _org: org } as never);
 
   const { data: roleRows, error: roleError } = await admin.from("roles")
-    .select("id, name, normalized_role_key, department_id").eq("organization_id", org)
+    .select("id, name, normalized_role_key, template_key, department_id").eq("organization_id", org)
     .eq("active", true).eq("role_status", "active");
   if (roleError) throw new Error(`The test workspace roles could not be read: ${roleError.message}`);
-  const roles = new Map(TEST_ROLES.map((spec) => {
+  const roles = new Map(staffSpecs.map((spec) => {
     const key = spec.catalogueKey ?? spec.key;
     const role = roleRows?.find((entry) => entry.normalized_role_key === key)
+      ?? roleRows?.find((entry) => entry.template_key === key)
       ?? roleRows?.find((entry) => entry.name === spec.roleName && !entry.normalized_role_key);
     if (!role) throw new Error(`The test workspace has no active catalogue role "${key}".`);
     return [spec.key, role] as const;
@@ -185,7 +186,7 @@ export async function provisionEnvironment(
 
   const ownerClient = await signInAs(owner, ownerCredential.password);
   const accounts: TestAccount[] = [owner];
-  for (const spec of TEST_ROLES.slice(1)) {
+  for (const spec of staffSpecs) {
     const account = (await createAccount(admin, input.tag, spec)).account;
     const role = roles.get(spec.key)!;
     account.roleName = role.name;
@@ -242,14 +243,14 @@ export async function provisionEnvironment(
   const { error: chartError } = await ownerClient.rpc("fin_seed_finance_defaults" as never);
   if (chartError) throw new Error(`The test workspace books could not be set up: ${chartError.message}`);
 
-  for (const spec of TEST_ROLES.slice(1)) {
+  for (const spec of staffSpecs) {
     const roleId = roles.get(spec.key)!.id;
     await ownerClient.rpc("apply_recommended_permissions" as never, { _role_id: roleId, _reset: true } as never);
   }
 
-  // Link each role to its department, the way an administrator does in Settings;
+  // Link each staff role to its department, the way an administrator does in Settings;
   // department-scoped assignment rules require it.
-  for (const spec of TEST_ROLES) {
+  for (const spec of staffSpecs) {
     const role = roles.get(spec.key)!;
     const deptId = spec.department ? (departments.get(spec.department) ?? null) : null;
     if (!role.department_id && deptId) await admin.from("roles").update({ department_id: deptId } as never).eq("id", role.id);

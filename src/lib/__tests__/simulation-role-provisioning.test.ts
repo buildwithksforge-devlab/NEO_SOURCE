@@ -15,10 +15,13 @@ describe("Simulation staff provisioning", () => {
   it("assigns the active catalogue role and its department when the display name changed", async () => {
     vi.stubEnv("SUPABASE_URL", "https://simulation.example.com");
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "test-only");
-    const roles = TEST_ROLES.map((spec) => ({
+    // The workspace bootstrap has already assigned its owner. The catalogue
+    // query only needs the roles for the additional staff fixtures.
+    const roles = TEST_ROLES.slice(1).map((spec) => ({
       id: spec.key,
       name: spec.key === "chef" ? "Hot-Kitchen Chef" : spec.roleName,
-      normalized_role_key: spec.catalogueKey ?? spec.key,
+      normalized_role_key: spec.key === "receiving_clerk" ? null : spec.catalogueKey ?? spec.key,
+      template_key: spec.catalogueKey ?? spec.key,
       department_id: spec.key === "chef" ? "main-kitchen" : null,
     }));
     const roleQuery = {
@@ -61,6 +64,9 @@ describe("Simulation staff provisioning", () => {
     expect(roleQuery.eq).toHaveBeenCalledWith("role_status", "active");
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["chef"], _user: expect.stringContaining("-chef@"), _department: "main-kitchen",
+    }));
+    expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
+      _role_ids: ["receiving_clerk"], _user: expect.stringContaining("-receiving_clerk@"),
     }));
     expect(insertProfile).toHaveBeenCalledWith(expect.objectContaining({
       job_title: "Hot-Kitchen Chef", department_id: "main-kitchen", branch_id: "qa-property",
