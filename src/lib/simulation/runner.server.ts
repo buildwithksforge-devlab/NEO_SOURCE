@@ -64,15 +64,22 @@ export async function createEnvironment(
   controlOrg: string,
   createdBy: string,
 ): Promise<{ primary: EnvironmentRow; secondary: EnvironmentRow }> {
+  const { data: existing, error: readError } = await admin
+    .from("neo_test_environments")
+    .select("*")
+    .eq("control_org_id", controlOrg)
+    .eq("status", "active")
+    .order("created_at", { ascending: false });
+  if (readError) throw new Error(`The test registry could not be read: ${readError.message}`);
+  const rows = (existing ?? []) as EnvironmentRow[];
   const tag = crypto.randomUUID().slice(0, 6);
-  const rows: EnvironmentRow[] = [];
   const [primaryName, secondaryName] = pickTestHouseNames();
 
-  for (const spec of [
-    { kind: "primary", label: `NEØ QA — ${primaryName} (TEST ${tag})` },
-    { kind: "secondary", label: `NEØ QA — ${secondaryName} (TEST ${tag})` },
-  ]) {
-    const built = await provisionEnvironment(admin, { label: spec.label, kind: spec.kind, tag: `${tag}-${spec.kind}` });
+  async function createSlot(kind: "primary" | "secondary", name: string): Promise<EnvironmentRow> {
+    const ready = rows.find((row) => row.kind === kind && row.test_org_id && row.test_org_id !== controlOrg);
+    if (ready) return ready;
+    const label = `NEØ QA — ${name} (TEST ${tag})`;
+    const built = await provisionEnvironment(admin, { label, kind, tag: `${tag}-${kind}` });
     const { data, error } = await admin
       .from("neo_test_environments")
       .insert({
@@ -90,10 +97,18 @@ export async function createEnvironment(
       .select("*")
       .single();
     if (error) throw new Error(`The test environment could not be registered: ${error.message}`);
-    rows.push(data as unknown as EnvironmentRow);
+    return data as unknown as EnvironmentRow;
   }
 
-  return { primary: rows[0]!, secondary: rows[1]! };
+  // A published request has a fixed runtime. Each slot registers as soon as
+  // it finishes, so a retry can pick up a partially completed pair.
+  const [primary, secondary] = await Promise.allSettled([
+    createSlot("primary", primaryName),
+    createSlot("secondary", secondaryName),
+  ]);
+  if (primary.status === "rejected") throw primary.reason;
+  if (secondary.status === "rejected") throw secondary.reason;
+  return { primary: primary.value, secondary: secondary.value };
 }
 
 function toEnvironment(row: EnvironmentRow): TestEnvironment {

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { simulationConfigurationIssue, simulationRegistryIssue, simulationRunIsActive } from "@/lib/simulation/connection-status";
-import { cleanEnvironment, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
+import { cleanEnvironment, createEnvironment, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
 import { readFileSync } from "node:fs";
 
 vi.mock("@/lib/simulation/suites.server", () => ({ SUITES: [] }));
+const { provisionEnvironment } = vi.hoisted(() => ({ provisionEnvironment: vi.fn() }));
 vi.mock("@/lib/simulation/environment.server", () => ({
+  provisionEnvironment,
   purgeEnvironment: async () => ({ organisationRemoved: true, accountsRemoved: 0, leftovers: [], problems: [] }),
 }));
 
@@ -66,6 +68,24 @@ describe("Simulation cleanup evidence", () => {
 });
 
 describe("Simulation run evidence and isolation", () => {
+  it("resumes a partial QA pair without creating another primary workspace", async () => {
+    const primary: EnvironmentRow = {
+      id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
+      kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [], seed: {}, status: "active",
+    };
+    const secondary = { ...primary, id: "qa-b", test_org_id: "test-b", kind: "secondary" };
+    const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: secondary, error: null }) }) }));
+    const active = { eq: vi.fn().mockReturnThis(), order: async () => ({ data: [primary], error: null }) };
+    const admin = { from: () => ({ select: () => active, insert }) };
+    provisionEnvironment.mockResolvedValue({ orgId: "test-b", kind: "secondary", accounts: [], seed: {} });
+    await expect(createEnvironment(admin as unknown as Parameters<typeof createEnvironment>[0], "operator", "admin"))
+      .resolves.toEqual({ primary, secondary });
+    expect(active.eq).toHaveBeenCalledWith("control_org_id", "operator");
+    expect(provisionEnvironment).toHaveBeenCalledTimes(1);
+    expect(provisionEnvironment).toHaveBeenCalledWith(admin, expect.objectContaining({ kind: "secondary" }));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ test_org_id: "test-b", control_org_id: "operator" }));
+  });
+
   it("releases the Run button for a stale heartbeat and preserves the deadline for a fresh run", () => {
     const now = Date.parse("2026-12-03T12:00:00Z");
     const run = { status: "running", started_at: "2026-12-03T11:00:00Z" };

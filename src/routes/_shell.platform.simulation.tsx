@@ -224,7 +224,7 @@ function SimulationCentre() {
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              disabled={busy || !registryReady || !environments.isSuccess || cleanable.length > 0}
+              disabled={busy || !registryReady || !environments.isSuccess || hasPair}
               onClick={() =>
                 create.mutate(undefined, {
                   onSuccess: () => toast.success("Test environment created"),
