@@ -1,5 +1,12 @@
 # Active execution queue
 
+## Automatic go-live checks — 8 December 2026
+
+- The managed database migration `20261208120000_automatic_go_live_evidence.sql` passed a rollback rehearsal against a retained QA property and was installed through Lovable. The existing 30-minute background job is active. The most recent successful scheduled run at the time of inspection was 15:30 EAT, before this install.
+- Savannah Crown Nairobi saved a post-install integrity run with 7 passed, zero failed and zero blocked at 15:47 EAT. Checks cover receiving, menu and store links, and active same-property staff with key Waiter, Storekeeper and Cashier grants. A pass verifies recorded assignments and grants. Staff still need to sign in and execute the workflow.
+- The Savannah Crown workspace had 72 open defects, including 23 release blockers, when checked after the install. Failed automated checks create or reopen a matching defect. A passing property retest or the matching case passing in a completed Simulation run closes the automated defect and retains its history. Skips, configuration warnings and interrupted runs do not close defects. Manual defects and organisation approvals still require human decisions.
+- For the three-day launch window, acceptance remains open for signed-in shift leads, a full waiter-to-kitchen-to-cashier/Finance transaction with stock reconciliation, invoice matching and payment after GRN, cashier till and shift close, and the critical security review. Safaricom is still sandbox-only. The Cloudflare Worker still requires the existing payment release gate for publication.
+
 ## Staff access and property readiness — 7 December 2026
 
 | Item | Status | Evidence and next check |
