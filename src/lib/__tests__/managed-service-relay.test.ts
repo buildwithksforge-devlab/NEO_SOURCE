@@ -149,6 +149,7 @@ describe("conditional existing managed communications and account routes", () =>
 describe("managed Simulation", () => {
   const health = "e147f1a7d3e4fa6db8c865a12a139885a10acd9f524b22965821cd6eec8c7b55";
   const run = "375cd295efdbb60b57f3139b04766ba70d3091f31a8bca9490bc5dd3b9821724";
+  const create = "30b6abba53a588fa11989106dbe2c6b30e947b8e44a5a7d920b47fd9946692cf";
   const statusOnly = {
     NEO_MANAGED_SIMULATION_ENABLED: "true",
     NEO_MANAGED_SIMULATION_ACTIONS_ENABLED: "false",
@@ -206,5 +207,29 @@ describe("managed Simulation", () => {
     expect(execute?.[0]).toBe(horizon + run);
     expect(execute?.[1]?.method).toBe("POST");
     expect(new TextDecoder().decode(execute?.[1]?.body as Uint8Array)).toBe(body);
+  });
+
+  it("allows workspace provisioning to finish after the default relay deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchHorizon = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({}, {
+          headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" },
+        }))
+        .mockImplementationOnce((_request, options) => new Promise((resolve, reject) => {
+          const signal = options?.signal;
+          const pending = setTimeout(() => resolve(Response.json({ created: true })), 60_000);
+          signal?.addEventListener("abort", () => {
+            clearTimeout(pending);
+            reject(new Error("request aborted"));
+          }, { once: true });
+        }));
+      const result = forwardManagedServiceRequest(req(create), actions, fetchHorizon);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await result)?.status).toBe(200);
+      expect(fetchHorizon).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
