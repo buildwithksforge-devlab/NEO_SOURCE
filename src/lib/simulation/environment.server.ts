@@ -454,10 +454,15 @@ async function seedMasterData(
     name: "TEST Kitchen Store",
     code: "TESTKS",
     location_type: "store",
-    is_main: true,
+    is_main: false,
     active: true,
     station_id: hotKitchen,
   });
+  const { error: storeMappingError } = await ownerClient.rpc("neo_station_store_set", {
+    _station: hotKitchen,
+    _location: storeLocation.id,
+  });
+  if (storeMappingError) throw new Error(`The test kitchen store could not be assigned: ${storeMappingError.message}`);
 
   const stockItem = await one<{ id: string }>("stock_items", {
     organization_id: org,
@@ -478,13 +483,14 @@ async function seedMasterData(
     created_by: createdBy,
   });
 
-  await admin.from("stock_levels").insert({
+  const { error: openingStockError } = await admin.from("stock_levels").insert({
     organization_id: org,
     stock_item_id: stockItem.id,
     location_id: storeLocation.id,
     quantity_on_hand: 40,
     opening_balance: 40,
   } as never);
+  if (openingStockError) throw new Error(`The test kitchen opening stock could not be recorded: ${openingStockError.message}`);
 
   const { data: draft, error: recipeError } = await ownerClient.rpc("neo_recipe_sheet_save", {
     _recipe: {
