@@ -41,7 +41,7 @@ type Admin = SupabaseClient;
 export const TEST_EMAIL_DOMAIN = "neo-simulation.example.com";
 
 /** The staff accounts every environment gets, mapped to real catalogue roles. */
-export const TEST_ROLES: { key: string; catalogueKey?: string; roleName: string; department: string | null; name: string }[] = [
+export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: string; roleName: string; department: string | null; name: string }[] = [
   { key: "owner", roleName: "Owner", department: "Administration", name: "TEST Owner" },
   { key: "operations_manager", catalogueKey: "operations-manager", roleName: "Operations Manager", department: "Administration", name: "TEST Operations Manager" },
   { key: "accountant", roleName: "Accountant", department: "Finance", name: "TEST Accountant" },
@@ -54,7 +54,7 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; roleName: string;
   { key: "procurement", catalogueKey: "procurement-officer", roleName: "Procurement Officer", department: "Procurement", name: "TEST Procurement Officer" },
   { key: "receiving_clerk", catalogueKey: "receiving-clerk", roleName: "Receiving Clerk", department: "Inventory & Stores", name: "TEST Receiving Clerk" },
   { key: "storekeeper", roleName: "Storekeeper", department: "Inventory & Stores", name: "TEST Storekeeper" },
-  { key: "events", catalogueKey: "sales-and-events-manager", roleName: "Events Manager", department: "Events", name: "TEST Events Manager" },
+  { key: "events", catalogueKey: "sales-and-events-manager", catalogueName: "Sales & Events Manager", roleName: "Events Manager", department: "Events", name: "TEST Events Manager" },
   { key: "maintenance", catalogueKey: "maintenance-officer", roleName: "Maintenance Officer", department: "Maintenance", name: "TEST Maintenance Officer" },
   { key: "marketing", catalogueKey: "marketing-manager", roleName: "Marketing Manager", department: "Marketing", name: "TEST Marketing Manager" },
   { key: "hr", catalogueKey: "hr-officer", roleName: "Human Resources", department: "Human Resources", name: "TEST HR Officer" },
@@ -173,22 +173,25 @@ export async function provisionEnvironment(
 
   const { data: roleRows, error: roleError } = await admin.from("roles")
     .select("id, name, normalized_role_key, template_key, department_id").eq("organization_id", org)
-    .eq("active", true).eq("role_status", "active");
+    .eq("active", true).in("role_status", ["active", "custom"]);
   if (roleError) throw new Error(`The test workspace roles could not be read: ${roleError.message}`);
-  const roles = new Map(staffSpecs.map((spec) => {
+  const staff = staffSpecs.flatMap((spec) => {
     const key = spec.catalogueKey ?? spec.key;
     const role = roleRows?.find((entry) => entry.normalized_role_key === key)
       ?? roleRows?.find((entry) => entry.template_key === key)
-      ?? roleRows?.find((entry) => entry.name === spec.roleName && !entry.normalized_role_key);
-    if (!role) throw new Error(`The test workspace has no active catalogue role "${key}".`);
-    return [spec.key, role] as const;
-  }));
+      ?? roleRows?.find((entry) => entry.name === spec.catalogueName)
+      ?? roleRows?.find((entry) => entry.name === spec.roleName);
+    return role ? [{ spec, role }] : [];
+  });
+  const missing = staffSpecs.filter((spec) => !staff.some((assignment) => assignment.spec === spec));
+  if (missing.length) {
+    throw new Error(`The test workspace is missing active staff roles: ${missing.map((spec) => spec.catalogueKey ?? spec.key).join(", ")}.`);
+  }
 
   const ownerClient = await signInAs(owner, ownerCredential.password);
   const accounts: TestAccount[] = [owner];
-  for (const spec of staffSpecs) {
+  for (const { spec, role } of staff) {
     const account = (await createAccount(admin, input.tag, spec)).account;
-    const role = roles.get(spec.key)!;
     account.roleName = role.name;
     const deptId = role.department_id ?? (spec.department ? departments.get(spec.department) ?? null : null);
 
@@ -243,15 +246,13 @@ export async function provisionEnvironment(
   const { error: chartError } = await ownerClient.rpc("fin_seed_finance_defaults" as never);
   if (chartError) throw new Error(`The test workspace books could not be set up: ${chartError.message}`);
 
-  for (const spec of staffSpecs) {
-    const roleId = roles.get(spec.key)!.id;
-    await ownerClient.rpc("apply_recommended_permissions" as never, { _role_id: roleId, _reset: true } as never);
+  for (const { role } of staff) {
+    await ownerClient.rpc("apply_recommended_permissions" as never, { _role_id: role.id, _reset: true } as never);
   }
 
   // Link each staff role to its department, the way an administrator does in Settings;
   // department-scoped assignment rules require it.
-  for (const spec of staffSpecs) {
-    const role = roles.get(spec.key)!;
+  for (const { spec, role } of staff) {
     const deptId = spec.department ? (departments.get(spec.department) ?? null) : null;
     if (!role.department_id && deptId) await admin.from("roles").update({ department_id: deptId } as never).eq("id", role.id);
   }
@@ -387,7 +388,7 @@ async function seedMasterData(
     branch_id: branch,
     name: "TEST Restaurant Menu",
     service_type: "all-day",
-    status: "published",
+    status: "active",
     created_by: createdBy,
   });
 

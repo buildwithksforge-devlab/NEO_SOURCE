@@ -96,6 +96,7 @@ describe("Simulation run evidence and isolation", () => {
 
   it("seeds the test dish through the approved recipe workflow", () => {
     const seed = readFileSync("src/lib/simulation/environment.server.ts", "utf8");
+    expect(seed).toMatch(/name: "TEST Restaurant Menu",\s*service_type: "all-day",\s*status: "active"/);
     expect(seed).toContain('ownerClient.rpc("neo_recipe_sheet_save"');
     expect(seed).toContain('ownerClient.rpc("neo_recipe_activate"');
     expect(seed).not.toContain('one<{ id: string }>("recipes"');

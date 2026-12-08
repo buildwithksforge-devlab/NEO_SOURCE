@@ -19,13 +19,15 @@ describe("Simulation staff provisioning", () => {
     // query only needs the roles for the additional staff fixtures.
     const roles = TEST_ROLES.slice(1).map((spec) => ({
       id: spec.key,
-      name: spec.key === "chef" ? "Hot-Kitchen Chef" : spec.roleName,
-      normalized_role_key: spec.key === "receiving_clerk" ? null : spec.catalogueKey ?? spec.key,
-      template_key: spec.catalogueKey ?? spec.key,
+      name: spec.key === "chef" ? "Hot-Kitchen Chef" : spec.catalogueName ?? spec.roleName,
+      normalized_role_key: spec.key === "events" ? "sales-events-manager"
+        : spec.key === "receiving_clerk" ? null : spec.catalogueKey ?? spec.key,
+      template_key: spec.key === "events" ? null : spec.catalogueKey ?? spec.key,
       department_id: spec.key === "chef" ? "main-kitchen" : null,
     }));
     const roleQuery = {
       eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
       then: (resolve: (value: unknown) => unknown) => resolve({ data: roles, error: null }),
     };
     const stopAfterStaffSetup = new Error("Staff assignments captured");
@@ -61,12 +63,15 @@ describe("Simulation staff provisioning", () => {
     })).rejects.toThrow(stopAfterStaffSetup);
     expect(roleQuery.eq).toHaveBeenCalledWith("organization_id", "qa-org");
     expect(roleQuery.eq).toHaveBeenCalledWith("active", true);
-    expect(roleQuery.eq).toHaveBeenCalledWith("role_status", "active");
+    expect(roleQuery.in).toHaveBeenCalledWith("role_status", ["active", "custom"]);
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["chef"], _user: expect.stringContaining("-chef@"), _department: "main-kitchen",
     }));
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["receiving_clerk"], _user: expect.stringContaining("-receiving_clerk@"),
+    }));
+    expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
+      _role_ids: ["events"], _job_title: "Sales & Events Manager",
     }));
     expect(insertProfile).toHaveBeenCalledWith(expect.objectContaining({
       job_title: "Hot-Kitchen Chef", department_id: "main-kitchen", branch_id: "qa-property",
