@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RPC_MANIFEST } from "@/lib/rpc-manifest";
+import { scopeCatalogueToOutlet } from "@/lib/menu-scoping";
 
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -22,6 +23,15 @@ const catalogue = fn("neo_menu_catalogue");
 const assign = fn("neo_menu_assign_station");
 
 describe("canonical menu catalogue", () => {
+  it("offers selected shared drinks at both outlets while preserving bar routing", () => {
+    const bar = { id: "bar-only", menu_outlet: "bar", station_id: "bar-station" };
+    const shared = { id: "shared-soda", menu_outlet: "all", station_id: "bar-station" };
+    const restaurant = { id: "restaurant-only", menu_outlet: "restaurant", station_id: "kitchen" };
+    const rows = [bar, shared, restaurant];
+    expect(scopeCatalogueToOutlet(rows, "restaurant").rows).toEqual([shared, restaurant]);
+    expect(scopeCatalogueToOutlet(rows, "bar").rows).toEqual([bar, shared]);
+  });
+
   it("returns import provenance for every row", () => {
     for (const col of [
       "imported boolean",

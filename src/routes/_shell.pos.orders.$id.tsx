@@ -400,6 +400,14 @@ function OrderTerminal() {
       (!q || m.name.toLowerCase().includes(q)),
   );
   const outletLabel = outlet ? MENU_OUTLET_LABELS[outlet] : null;
+  const matchingOtherMenus = q && outlet && menuRows.length === 0
+    ? [...new Set((items.data ?? []).filter((m) =>
+        m.menu_outlet && m.menu_outlet !== outlet && m.menu_outlet !== "all" &&
+        m.publish_status === "published" &&
+        ["available", "out-of-stock"].includes(m.availability) &&
+        m.name.toLowerCase().includes(q)
+      ).map((m) => m.menu_name).filter(Boolean))]
+    : [];
 
   const data = order.data;
   const lines = useMemo(
@@ -569,13 +577,18 @@ function OrderTerminal() {
                   empty={
                     <EmptyState
                       title={
-                        outletLabel && !scoped.outletConfigured
+                        matchingOtherMenus.length > 0
+                          ? "Item belongs to another outlet"
+                          : outletLabel && !scoped.outletConfigured
                           ? `No ${outletLabel.toLowerCase()} menu configured`
-                          : "No menu items"
+                          : q ? "No matching menu items" : "No menu items"
                       }
                       description={
-                        outletLabel && !scoped.outletConfigured
-                          ? `This terminal is trading as ${outletLabel}. Create a menu under Menu and set its outlet to ${outletLabel} — items from other outlets are deliberately not offered here.`
+                        matchingOtherMenus.length > 0
+                          ? `This bill uses the ${outletLabel} catalogue. Search matches are in ${matchingOtherMenus.join(", ")}. To offer selected items on this bill, assign them to a shared menu for this property in Menu Management.`
+                          : outletLabel && !scoped.outletConfigured
+                          ? `This bill uses the ${outletLabel} catalogue. In Menu, publish a menu for ${outletLabel}.`
+                          : q || category !== "all" ? "Change your search or select all categories."
                           : "Build your menu under Menu before taking orders."
                       }
                     />

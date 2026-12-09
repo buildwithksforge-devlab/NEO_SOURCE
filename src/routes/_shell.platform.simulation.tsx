@@ -281,19 +281,22 @@ function SimulationCentre() {
           </div>
         }
       >
+        {create.isError ? (
+          <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
+            <p className="font-medium">Test environment creation failed</p>
+            <p className="mt-1 text-muted-foreground">{create.error.message}</p>
+          </div>
+        ) : null}
         {service.isPending ? <p role="status" className="mb-3 text-sm text-muted-foreground">Checking the test registry…</p> : null}
         {service.data || service.isError ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
             <p role={cannotReachRegistry || service.isError ? "alert" : "status"}>
               {service.data?.issue ? simulationConnectionActions[service.data.issue]
-                : service.isError ? "The Simulation server connection could not be verified."
+                : service.isError ? (service.error.message || "The Simulation server connection could not be verified.")
                 : "The server can read the isolated test registry."}
             </p>
             <Button size="sm" variant="outline" onClick={() => void service.refetch()} disabled={service.isFetching}>Recheck connection</Button>
           </div>
-        ) : null}
-        {cannotReachRegistry || service.isError ? (
-          <p className="mb-3 text-sm text-muted-foreground">On a development computer, run <code>npm run test:simulation:local</code> to check workflows with isolated fixtures.</p>
         ) : null}
         {environments.isPending ? <p className="text-sm text-muted-foreground" role="status">Loading test environments…</p>
         : environments.isError ? <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">

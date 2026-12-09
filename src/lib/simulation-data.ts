@@ -122,7 +122,8 @@ export function useCreateTestEnvironment() {
   const fn = useServerFn(createTestEnvironment);
   return useMutation({
     mutationFn: async () => fn({}),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["simulation-environments"] }),
+    // Provisioning can save one workspace before the second fails.
+    onSettled: () => client.invalidateQueries({ queryKey: ["simulation-environments"] }),
   });
 }
 

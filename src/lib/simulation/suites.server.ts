@@ -13,6 +13,7 @@ import type { TestEnvironment } from "./environment.server";
 import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
+import { scopeCatalogueToOutlet } from "@/lib/menu-scoping";
 import type { PaymentTrace } from "@/lib/cash-routing";
 
 type Client = SupabaseClient;
@@ -204,6 +205,25 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   const { rec } = ctx;
   const waiter = client(ctx, "waiter");
   const chef = client(ctx, "chef");
+
+  await rec.run("Restaurant → Kitchen → Stock", 2, "order.menu_visible", "Waiter sees the published item and its stock status", async (t) => {
+    const [catalogue, departmentStock, reservedStock] = await Promise.all([
+      expectOk(waiter, "neo_menu_catalogue", { _branch: ctx.a.branchId, _include_drafts: false }),
+      expectOk(waiter, "neo_pos_department_menu_availability", { _branch: ctx.a.branchId, _channel: "dine-in" }),
+      expectOk(waiter, "neo_pos_menu_availability", { _branch: ctx.a.branchId }),
+    ]);
+    const rows = catalogue as { id: string; station_id: string | null; menu_outlet: string | null; availability: string }[];
+    const item = scopeCatalogueToOutlet(rows, "restaurant").rows.find((entry) => entry.id === ctx.a.seed["menuItemId"]);
+    t.must("published item is visible at the restaurant outlet", Boolean(item));
+    t.must("item routes to the hot kitchen", item?.station_id === ctx.a.seed["hotKitchenStationId"]);
+    t.must("menu status permits sales", item?.availability === "available", "available", item?.availability);
+
+    const shortages = [...(departmentStock as unknown[]), ...(reservedStock as unknown[])] as {
+      menu_item_id: string; available: boolean; reason: string | null;
+    }[];
+    const issue = shortages.find((entry) => entry.menu_item_id === item?.id && entry.available === false);
+    t.must("station stock permits one sale", !issue, null, issue?.reason ?? null);
+  });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.created", "Waitress raises a restaurant order", async (t) => {
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
