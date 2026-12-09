@@ -11,6 +11,7 @@
  * workspace row, which cascades to everything that belongs to it.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { simulationBackendFetch } from "./backend-fetch.server";
 
 export type TestAccount = {
   key: string;
@@ -80,6 +81,7 @@ export async function signInAs(account: TestAccount, pass: string): Promise<Supa
   if (!url || !key) throw new Error("The backend connection details are not available on the server.");
   const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
+    global: { fetch: simulationBackendFetch },
   });
   const { error } = await client.auth.signInWithPassword({ email: account.email, password: pass });
   if (error) throw new Error(`Could not sign in the ${account.key} test account: ${error.message}`);

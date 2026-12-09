@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CriticalFailure, NotConfigured, Skipped, denial } from "./harness.server";
 import type { SuiteContext } from "./suites.server";
 import { SIMULATION_OPENING_FLOAT } from "./environment.server";
+import { simulationBackendFetch } from "./backend-fetch.server";
 
 type Client = SupabaseClient;
 
@@ -616,11 +617,13 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
         const row: Record<string, string> = {};
         const wrongAllows: string[] = [];
         const wrongDenies: string[] = [];
+        const unverified: string[] = [];
 
         for (const role of ALL_ROLES) {
           const c = ctx.clientsA.get(role);
           if (!c) {
             row[role] = "no account";
+            unverified.push(`${role}: no account`);
             continue;
           }
           let outcome: { error: { message?: string; code?: string } | null; mutated?: boolean };
@@ -632,10 +635,16 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
           const d = denial(outcome.error ?? null);
           const succeeded = !outcome.error && outcome.mutated === true;
           const shouldAllow = check.allowed.includes(role);
+          if (outcome.error && !d.denied) {
+            row[role] = "unverified";
+            unverified.push(`${role}: ${d.message}`);
+            continue;
+          }
 
           if (shouldAllow) {
             row[role] = succeeded ? "allowed" : d.denied ? "REFUSED" : "no effect";
             if (d.denied) wrongDenies.push(`${role}: ${d.message}`);
+            else if (!succeeded) unverified.push(`${role}: no verified effect`);
           } else {
             row[role] = succeeded ? "ALLOWED" : "refused";
             if (succeeded) wrongAllows.push(role);
@@ -645,6 +654,7 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
         matrix[`${check.module} — ${check.action}`] = row;
         t.note("roles", row);
         t.note("refused_unexpectedly", wrongDenies);
+        t.note("unverified_roles", unverified);
         if (wrongAllows.length > 0)
           throw new CriticalFailure(
             `${check.action}: allowed for roles that should be refused — ${wrongAllows.join(", ")}`,
@@ -656,6 +666,7 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
           "none blocked",
           wrongDenies.join(" | ") || "none",
         );
+        t.check("every role returned a usable permission result", unverified.length === 0, [], unverified);
       });
   }
 
@@ -670,7 +681,10 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) throw new NotConfigured("The backend connection details are not available.");
     const { createClient } = await import("@supabase/supabase-js");
-    const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, storage: undefined } });
+    const anon = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
+      global: { fetch: simulationBackendFetch },
+    });
     for (const table of ["employees", "journal_entries", "customers", "folios"]) {
       const { data } = await anon.from(table).select("id").limit(1);
       t.mustIsolate(`a signed-out visitor sees no ${table}`, ((data ?? []) as unknown[]).length === 0, 0, (data ?? []).length);

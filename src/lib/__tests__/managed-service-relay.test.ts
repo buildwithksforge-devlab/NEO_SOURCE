@@ -209,7 +209,10 @@ describe("managed Simulation", () => {
     expect(new TextDecoder().decode(execute?.[1]?.body as Uint8Array)).toBe(body);
   });
 
-  it("allows workspace provisioning to finish after the default relay deadline", async () => {
+  it.each([
+    ["workspace provisioning", create, 60_000],
+    ["full Simulation", run, 240_000],
+  ])("allows %s to finish within its relay deadline", async (_name, operation, elapsed) => {
     vi.useFakeTimers();
     try {
       const fetchHorizon = vi.fn<typeof fetch>()
@@ -218,14 +221,14 @@ describe("managed Simulation", () => {
         }))
         .mockImplementationOnce((_request, options) => new Promise((resolve, reject) => {
           const signal = options?.signal;
-          const pending = setTimeout(() => resolve(Response.json({ created: true })), 60_000);
+          const pending = setTimeout(() => resolve(Response.json({ completed: true })), elapsed);
           signal?.addEventListener("abort", () => {
             clearTimeout(pending);
             reject(new Error("request aborted"));
           }, { once: true });
         }));
-      const result = forwardManagedServiceRequest(req(create), actions, fetchHorizon);
-      await vi.advanceTimersByTimeAsync(60_000);
+      const result = forwardManagedServiceRequest(req(operation), actions, fetchHorizon);
+      await vi.advanceTimersByTimeAsync(elapsed);
       expect((await result)?.status).toBe(200);
       expect(fetchHorizon).toHaveBeenCalledTimes(2);
     } finally {

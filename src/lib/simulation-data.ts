@@ -144,7 +144,7 @@ export function useRunSystemTest() {
   const fn = useServerFn(runSystemTest);
   return useMutation({
     mutationFn: async () => fn({}),
-    onSuccess: () => {
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: ["simulation-runs"] });
       void client.invalidateQueries({ queryKey: ["simulation-results"] });
     },

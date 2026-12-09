@@ -12,6 +12,8 @@ import { issueSessions, provisionEnvironment, purgeEnvironment, type TestAccount
 
 type Admin = SupabaseClient;
 
+class SimulationCheckpointError extends Error {}
+
 export type EnvironmentRow = {
   id: string;
   control_org_id: string;
@@ -207,7 +209,23 @@ export async function runFullSystemTest(
   if (runError) throw new Error(`The run could not be started: ${runError.message}`);
   const runId = (runRow as { id: string }).id;
 
-  const rec = new Recorder();
+  const rec = new Recorder(async (result) => {
+    const { error } = await admin.from("neo_test_results").insert({
+      run_id: runId,
+      control_org_id: controlOrg,
+      suite: result.suite,
+      suite_order: result.suiteOrder,
+      case_key: result.caseKey,
+      name: result.name,
+      status: result.status,
+      severity: result.severity,
+      duration_ms: result.durationMs,
+      assertions: result.assertions,
+      evidence: result.evidence,
+      detail: result.detail,
+    } as never).abortSignal(AbortSignal.timeout(12_000));
+    if (error) throw new SimulationCheckpointError(`Could not save ${result.caseKey}: ${error.message}`);
+  });
   try {
     const a = toEnvironment(input.primary);
     const b = toEnvironment(input.secondary);
@@ -225,43 +243,30 @@ export async function runFullSystemTest(
     };
 
     for (const suite of SUITES) {
-      await admin.from("neo_test_runs").update({ heartbeat_at: new Date().toISOString(), current_suite: suite.name } as never).eq("id", runId);
-      const before = rec.cases.length;
+      const { error: progressError } = await admin.from("neo_test_runs")
+        .update({ heartbeat_at: new Date().toISOString(), current_suite: suite.name } as never)
+        .eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
+      if (progressError) throw new Error(`Could not record progress for ${suite.name}: ${progressError.message}`);
       try {
         await suite.run(ctx);
       } catch (error) {
+        if (error instanceof SimulationCheckpointError) throw error;
         await rec.run(suite.name, 99, `${suite.key}.suite`, `${suite.name} suite`, async () => {
           throw error instanceof Error ? error : new Error(String(error));
         });
       }
-      const fresh = rec.cases.slice(before);
-      if (fresh.length > 0) {
-        const { error } = await admin.from("neo_test_results").insert(
-          fresh.map((c) => ({
-            run_id: runId,
-            control_org_id: input.controlOrg,
-            suite: c.suite,
-            suite_order: c.suiteOrder,
-            case_key: c.caseKey,
-            name: c.name,
-            status: c.status,
-            severity: c.severity,
-            duration_ms: c.durationMs,
-            assertions: c.assertions,
-            evidence: c.evidence,
-            detail: c.detail,
-          })) as never,
-        );
-        if (error) throw new Error(`Results could not be stored: ${error.message}`);
-      }
-      await admin.from("neo_test_runs").update({ heartbeat_at: new Date().toISOString(), totals: rec.totals() } as never).eq("id", runId);
+      const { error: totalsError } = await admin.from("neo_test_runs")
+        .update({ heartbeat_at: new Date().toISOString(), totals: rec.totals() } as never)
+        .eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
+      if (totalsError) throw new Error(`Could not save progress totals for ${suite.name}: ${totalsError.message}`);
     }
 
     const totals = rec.totals();
     const status = simulationRunStatus(totals);
     const { data: finished, error: finishError } = await admin.from("neo_test_runs")
       .update({ status, totals, current_suite: null, finished_at: new Date().toISOString(), duration_ms: Date.now() - started } as never)
-      .eq("id", runId).eq("control_org_id", controlOrg).select("id").maybeSingle();
+      .eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running")
+      .select("id").abortSignal(AbortSignal.timeout(12_000)).maybeSingle();
     if (finishError || !finished) throw new Error("The final Simulation result could not be saved.");
     return { runId, runRef, status, totals, cases: rec.cases };
   } catch (error) {
@@ -273,7 +278,7 @@ export async function runFullSystemTest(
       failure_detail: detail,
       finished_at: new Date().toISOString(),
       duration_ms: Date.now() - started,
-    } as never).eq("id", runId);
+    } as never).eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
     throw error;
   }
 }

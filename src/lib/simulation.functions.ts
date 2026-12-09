@@ -87,6 +87,12 @@ export const runSystemTest = createServerFn({ method: "POST" })
     const supabaseAdmin = await admin();
     await recoverInterruptedRuns(context as unknown as Ctx);
     const runner = await import("./simulation/runner.server");
+    const { data: activeRuns, error: activeRunError } = await supabaseAdmin
+      .from("neo_test_runs").select("run_ref")
+      .eq("control_org_id", org).eq("status", "running").limit(1);
+    if (activeRunError || !activeRuns) throw new Error("The active Simulation runs could not be checked.");
+    if (activeRuns.length > 0)
+      throw new Error("A Simulation run is still active for this workspace. Check Run history for its saved results.");
 
     const { data, error } = await supabaseAdmin
       .from("neo_test_environments")

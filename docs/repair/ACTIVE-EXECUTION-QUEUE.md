@@ -4,6 +4,8 @@
 
 Savanna Crown Taveta completed 100 checks on 9 December. 82 passed, 10 failed, one was critical, four needed configuration and three did not run. The preceding run was interrupted. The completed run reused Savannah’s retained QA pair and provides no acceptance evidence for Mawimbi or a new workspace.
 
+Run `2612091113-1DDC` was still in Permission Matrix in the later report. The running server previously saved evidence only after each complete suite, and the Cloudflare relay stopped waiting at 180 seconds. The source now checkpoints each completed case, bounds test-account requests, records failed checkpoint writes explicitly, and gives a full run up to 300 seconds at the relay. This does not establish Horizon’s own execution limit. Verify the published managed runner through a fresh, finished run and retain its case evidence.
+
 | Root issue | What the report proves | Fix status and evidence required to close |
 | --- | --- | --- |
 | Sensitive routine review | The source scanner flagged six routines. The inventory finding does not demonstrate a workspace boundary crossing. | Keep the release blocker open. Review installed definitions and grants against intended authority and verify the defenses in a controlled test. |

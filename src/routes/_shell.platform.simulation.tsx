@@ -169,7 +169,6 @@ function SimulationCentre() {
   const cleanable = allEnvironments.filter((e) => e.status === "active" || e.status === "cleanup_failed");
   const shownEnvironments = showAllEnvironments ? allEnvironments : active;
   const current = (runs.data ?? []).find((r) => r.id === activeRun) ?? null;
-  const totals = current?.totals ?? {};
   const running = (runs.data ?? []).some((entry) => simulationRunIsActive(entry));
   const busy = create.isPending || run.isPending || clean.isPending || running;
   const hasPair = active.some((entry) => entry.kind === "primary" && entry.test_org_id) &&
@@ -178,6 +177,16 @@ function SimulationCentre() {
   const registryReady = service.isSuccess && service.data.available;
 
   const rows = results.data ?? [];
+  const totals = (current?.status === "running" || current?.status === "interrupted") && rows.length > 0
+    ? {
+        tests: rows.length,
+        passed: rows.filter((row) => row.status === "pass").length,
+        warnings: rows.filter((row) => row.status === "warn").length,
+        failed: rows.filter((row) => row.status === "fail").length,
+        critical: rows.filter((row) => row.status === "critical").length,
+        skipped: rows.filter((row) => row.status === "skip").length,
+      }
+    : current?.totals ?? {};
   const attention = useMemo(
     () =>
       rows
@@ -287,6 +296,12 @@ function SimulationCentre() {
             <p className="mt-1 text-muted-foreground">{create.error.message}</p>
           </div>
         ) : null}
+        {run.isError ? (
+          <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
+            <p className="font-medium">Simulation could not return a final result</p>
+            <p className="mt-1 text-muted-foreground">{run.error.message}</p>
+          </div>
+        ) : null}
         {service.isPending ? <p role="status" className="mb-3 text-sm text-muted-foreground">Checking the test registry…</p> : null}
         {service.data || service.isError ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
@@ -366,7 +381,7 @@ function SimulationCentre() {
               <Loader2 className="h-4 w-4 animate-spin" />
               Run {current.run_ref} is in progress
               {current.current_suite ? ` — now testing ${current.current_suite}` : ""}. Results appear
-              as each area finishes.
+              as each check finishes.
             </div>
           ) : current.status === "running" ? (
             <p role="status" className="rounded-lg border border-warning/40 p-4 text-sm">

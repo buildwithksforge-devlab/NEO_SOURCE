@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { simulationConfigurationIssue, simulationRegistryIssue, simulationRunIsActive } from "@/lib/simulation/connection-status";
 import { cleanEnvironment, createEnvironment, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
 import { readFileSync } from "node:fs";
+import { Recorder } from "@/lib/simulation/harness.server";
 
 vi.mock("@/lib/simulation/suites.server", () => ({ SUITES: [] }));
 const { provisionEnvironment } = vi.hoisted(() => ({ provisionEnvironment: vi.fn() }));
@@ -68,6 +69,18 @@ describe("Simulation cleanup evidence", () => {
 });
 
 describe("Simulation run evidence and isolation", () => {
+  it("saves completed checks immediately and leaves unsaved checks out of the totals", async () => {
+    const save = vi.fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("checkpoint unavailable"));
+    const recorder = new Recorder(save);
+    await recorder.run("Permission matrix", 14, "first", "First role check", async () => {});
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ caseKey: "first", status: "pass" }));
+    await expect(recorder.run("Permission matrix", 14, "second", "Second role check", async () => {}))
+      .rejects.toThrow("checkpoint unavailable");
+    expect(recorder.cases.map((entry) => entry.caseKey)).toEqual(["first"]);
+    expect(recorder.totals().tests).toBe(1);
+  });
   it("resumes a partial QA pair without creating another primary workspace", async () => {
     const primary: EnvironmentRow = {
       id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
