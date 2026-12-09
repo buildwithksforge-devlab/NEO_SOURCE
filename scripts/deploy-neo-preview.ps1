@@ -1,6 +1,7 @@
-param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [string]$VerifiedTypecheckRevision)
+param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [switch]$EnableManagedSimulation, [string]$VerifiedTypecheckRevision)
 $ErrorActionPreference = "Stop"
 if ($PrepareOnly -and $DeployPrepared) { throw 'Choose prepare or deploy, not both.' }
+if ($DeployPrepared -and $EnableManagedSimulation) { throw 'Enable managed Simulation when preparing the release.' }
 
 function Invoke-NeoNode {
     param([string]$Entry, [string[]]$Arguments)
@@ -118,12 +119,17 @@ $config.compatibility_date = "2026-11-13"
 # Runtime settings belong to the existing Worker. A generated build has no
 # vars; deploying it must not erase saved backend routing or provider settings.
 $config | Add-Member -NotePropertyName "keep_vars" -NotePropertyValue $true -Force
-if ($ManagedReadRouting) {
+if ($ManagedReadRouting -or $EnableManagedSimulation) {
     if (!($config.PSObject.Properties.Name -contains 'vars')) {
         $config | Add-Member -NotePropertyName 'vars' -NotePropertyValue ([pscustomobject]@{})
     }
+}
+if ($ManagedReadRouting) {
     $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_COMMS_ENABLED' -NotePropertyValue 'true' -Force
     $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_PRINT_ENABLED' -NotePropertyValue 'true' -Force
+}
+if ($EnableManagedSimulation) {
+    $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_SIMULATION_ENABLED' -NotePropertyValue 'true' -Force
 }
 
 # Set the account explicitly.
