@@ -1,11 +1,27 @@
 # Active execution queue
 
+## Release verification — 9 December 2026
+
+Cloudflare build `0b78e7903a5e6e4e` is live from source commit `a2c3b75`. The homepage and corrected RPC manifest both returned HTTP 200. TypeScript, the built-server smoke check and the managed API preflight passed.
+
+`node scripts/run-local-simulation.mjs` ran 63 test files with **697 passed, zero failed and zero skipped**, followed by **27 passing readiness checks**. The separate device, display and printing batch passed 37 tests, including 22 tests already in the main suite. The full Vitest result is saved at `.output/local-workflow-tests.json` with SHA-256 `8191DB0D652B5A303DDA0342290CEA33E58132E3287877D7D216028EAAAE8479`. The first run detected an RPC manifest entry left behind when the POS stock client switched to the channel-aware database routine. The source and public manifest were both corrected.
+
+| Queue item | Recorded proof | Remaining evidence |
+| --- | --- | --- |
+| Selling and stock | `menu-catalogue-audit`, `pos-send-routing`, `pos-send-idempotency` and `pos-department-menu-availability` cover the property catalogue, station override, mapped store and exactly-once stock deduction. The stock SQL was exercised in the managed database with Mawimbi waiter scope. | Run a signed-in mixed bill through station service, stock and settlement in Mawimbi and a new workspace. |
+| Requisition, supplier, receiving and Finance | `rfq-quotation-postgres`, `partner-lpo-download-postgres`, `blind-receiving-review-workflow` and `supplier-evidence-current-postgres` cover the selected quotation, scoped supplier LPO, independent review, stock receipt, payable and settlement journal. | Capture the same requisition, LPO, GRN, invoice and payment references from one signed-in QA workflow. |
+| Customer receipts and reconciliation | `guest-receipt-property-postgres`, `ar-receipt-settlement-postgres`, `cashier-event-collection-postgres` and `business-day-close-postgres` cover receipt ownership, journal evidence, tender authority and closing rules. | Record one signed-in cashier shift and reconciliation. Safaricom is sandbox-only and external delivery still needs a configured provider. |
+| Housekeeping, Maintenance, Events and Delivery | `housekeeping-execution-chain`, `maintenance-release-postgres`, `events-property-contract`, `delivery-intake-postgres` and `courier-handoff-postgres` passed for the covered handoffs. | Capture the completed managed Simulation cases under the relevant staff roles. |
+| Simulation recovery and defect lifecycle | The managed recovery RPC marked Savannah run `2612091113-1DDC` interrupted while retaining all 74 cases and original totals. `simulation-stale-recovery-postgres`, `simulation-bootstrap-postgres`, `simulation-role-provisioning` and `automatic-platform-checks-postgres` passed. | A fresh finished run is required to close matching automated defects. The recovered run preserves the earlier failures. |
+| Privileged routine review | The current managed inventory flags device activation claim, print discovery and retry, production display activation issue and claim, and public entry tracking. The isolated device, print and display tests passed. | The installed review remains open. Verify each flagged routine against its intended activation, authorization or public entry contract before clearing the security blocker. |
+| Staff, property and permission checks | `workspace-service-baseline-postgres`, `role-template-reconciliation-postgres`, `navigation-access` and `cashier-workspace-links` passed. The live Mawimbi grant review and Savannah reconciliation are recorded below. | Signed-in property, station and role acceptance remains the final workflow check. |
+
 ## Simulation repair queue — run 2612091057-8C4C
 
 ### Live release status — 9 December 2026
 
-- Cloudflare serves build `a898dd53502948da` with the staff POS menus and order-aware stock availability. The public homepage and revised stock client both returned HTTP 200. Lovable marked the Horizon runner revision `0bcdd17` published and up to date. The user selected code and database checks for this round. Signed-in Simulation and operational acceptance remain open.
-- The signed-in Taveta screen can read the isolated test registry. Its newest visible run, `2612091113-1DDC`, still shows running in Permission Matrix with 60 passed, three configuration warnings and 10 failures. The most recent completed run visible is `2612091057-8C4C`, detailed below.
+- Cloudflare serves build `0b78e7903a5e6e4e` with the staff POS menus and order-aware stock availability. Lovable marked the Horizon runner revision `0bcdd17` published and up to date. The user selected code and database checks for this round. Signed-in Simulation and operational acceptance remain open.
+- The Taveta registry run `2612091113-1DDC` had stalled in Permission Matrix. Scoped recovery marked it interrupted and preserved 74 saved cases. The most recent completed run visible is `2612091057-8C4C`, detailed below.
 - Launch acceptance remains open. Record a completed run on a fresh QA pair and verify the relevant handoffs with actual staff roles in Savannah, Mawimbi and a newly provisioned workspace. Confirm each live provider separately.
 
 ### Workflow verification and role reconciliation — 9 December 2026
@@ -22,7 +38,7 @@ Migration `20261209143000_reconcile_effective_role_template_grants.sql` was rehe
 
 Savanna Crown Taveta completed 100 checks on 9 December. 82 passed, 10 failed, one was critical, four needed configuration and three did not run. The preceding run was interrupted. The completed run reused Savannah’s retained QA pair and provides no acceptance evidence for Mawimbi or a new workspace.
 
-Run `2612091113-1DDC` was still in Permission Matrix in the later report. The running server previously saved evidence only after each complete suite, and the Cloudflare relay stopped waiting at 180 seconds. The source now checkpoints each completed case, bounds test-account requests, records failed checkpoint writes explicitly, and gives a full run up to 300 seconds at the relay. This does not establish Horizon’s own execution limit. Verify the published managed runner through a fresh, finished run and retain its case evidence.
+Run `2612091113-1DDC` stalled in Permission Matrix and was recovered as interrupted. The server previously saved evidence only after each complete suite, and the Cloudflare relay stopped waiting at 180 seconds. The newer code checkpoints each completed case, bounds test-account requests, records failed checkpoint writes explicitly and gives a full run up to 300 seconds at the relay. A fresh finished run on the published managed runner is still required.
 
 | Root issue | What the report proves | Fix status and evidence required to close |
 | --- | --- | --- |
