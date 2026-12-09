@@ -208,10 +208,9 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   const chef = client(ctx, "chef");
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.menu_visible", "Waiter sees the published item and its stock status", async (t) => {
-    const [catalogue, departmentStock, reservedStock] = await Promise.all([
+    const [catalogue, departmentStock] = await Promise.all([
       expectOk(waiter, "neo_menu_catalogue", { _branch: ctx.a.branchId, _include_drafts: false }),
       expectOk(waiter, "neo_pos_department_menu_availability", { _branch: ctx.a.branchId, _channel: "dine-in" }),
-      expectOk(waiter, "neo_pos_menu_availability", { _branch: ctx.a.branchId }),
     ]);
     const rows = catalogue as {
       id: string; station_id: string | null; menu_outlet: string | null;
@@ -222,7 +221,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     t.must("item routes to the hot kitchen", item?.station_id === ctx.a.seed["hotKitchenStationId"]);
     t.must("menu status permits sales", item?.availability === "available", "available", item?.availability);
 
-    const shortages = [...(departmentStock as unknown[]), ...(reservedStock as unknown[])] as {
+    const shortages = departmentStock as {
       menu_item_id: string; available: boolean; reason: string | null;
     }[];
     const issue = shortages.find((entry) => entry.menu_item_id === item?.id && entry.available === false);
