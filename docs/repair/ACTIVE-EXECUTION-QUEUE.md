@@ -2,6 +2,24 @@
 
 ## Simulation repair queue — run 2612091057-8C4C
 
+### Live release status — 9 December 2026
+
+- Cloudflare homepage, Menu, Simulation Centre and Quality serve build `15a99603ef45166f`. The later repair commits `b56f7da` and `555a170` are on the integrated branch. A published Horizon runner with those fixes and a matching Cloudflare release still need verification.
+- The signed-in Taveta screen can read the isolated test registry. Its newest visible run, `2612091113-1DDC`, still shows running in Permission Matrix with 60 passed, three configuration warnings and 10 failures. The most recent completed run visible is `2612091057-8C4C`, detailed below.
+- Launch acceptance remains open. Record a completed run on a fresh QA pair and verify the relevant handoffs with actual staff roles in Savannah, Mawimbi and a newly provisioned workspace. Confirm each live provider separately.
+
+### Workflow verification and role reconciliation — 9 December 2026
+
+| Order | Backend checks | Remaining acceptance evidence |
+| --- | --- | --- |
+| POS, stock and Finance | 79 checks passed across POS routing, departmental stock, room transfer and sales tax. | Place and settle a mixed-station order and trace its deduction, receipt and journal. |
+| Stores, Procurement and Finance | 89 checks passed across quotation, blind receiving, payable and supplier settlement. | Run an actual scoped requisition through quotation, GRN and invoice match in the signed-in QA workflow. |
+| Housekeeping, Maintenance, Events and Delivery | 63 checks passed across housekeeping, events, delivery dispatch and intake. The separate 61-check batch also covered maintenance release, notifications and dispatch authority. | Prove assignment and inspection, maintenance release, BEO preparation, rider shift and assisted delivery from the published runner. |
+| Front Office, Payments, Notifications and Security | 128 checks passed across room pricing, checkout and night audit, receipt authority, M-Pesa callbacks, relay and isolation. | Confirm live provider delivery and settlement independently. Review the six installed routines flagged by the source scan. |
+| Staff, property and permissions | Shared reconciliation was corrected and verified in the live database. Savannah returned 45 reconciled of 48, three without a template, zero missing and zero grants added. The read-only comparison also found zero unexpected missing grants in Mawimbi. | Perform the signed-in staff acceptance last, after the workflow and provider checks. Verify roles against the actions and property scope each person uses. |
+
+Migration `20261209143000_reconcile_effective_role_template_grants.sql` was rehearsed with rollback and installed in Lovable. Both single-role and bulk actions now verify effective grants, preserve saved denials, and keep their prior execution restrictions. The live comparison found 3,713 inherited grants in Savannah and 3,686 in Mawimbi that the old stored-row comparison missed.
+
 Savanna Crown Taveta completed 100 checks on 9 December. 82 passed, 10 failed, one was critical, four needed configuration and three did not run. The preceding run was interrupted. The completed run reused Savannah’s retained QA pair and provides no acceptance evidence for Mawimbi or a new workspace.
 
 Run `2612091113-1DDC` was still in Permission Matrix in the later report. The running server previously saved evidence only after each complete suite, and the Cloudflare relay stopped waiting at 180 seconds. The source now checkpoints each completed case, bounds test-account requests, records failed checkpoint writes explicitly, and gives a full run up to 300 seconds at the relay. This does not establish Horizon’s own execution limit. Verify the published managed runner through a fresh, finished run and retain its case evidence.
