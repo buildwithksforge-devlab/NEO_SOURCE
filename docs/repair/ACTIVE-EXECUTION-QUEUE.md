@@ -1,5 +1,25 @@
 # Active execution queue
 
+## Mawimbi Jiko and multi-property acceptance — 9 December 2026
+
+| Check | Verified evidence | Acceptance still needed |
+| --- | --- | --- |
+| Mawimbi Guinness | A Mawimbi waiter can read the published item. Its Bar Menu is scoped to Bar, Main Bar routes to Bar store, and the stock guard permits one bottle and reports a shortage at three with two available. The two recent empty restaurant drafts use the Restaurant outlet. | Sell a selected shared drink from a restaurant table. Keep separate outlet menus and assign only selected items to a same-property menu marked **All outlets**. Verify the resulting ticket reaches the drink's station. |
+| Mawimbi sodas | The Coffee Station drinks link to Soda 300 ml, Soda 350 ml and Tonic Soda 300 ml. Their linked items have no balance in Beverage Store. The catalogue resolves the Bar Menu's duplicate **Sodas** to Coffee Station. The installed station fallback now checks its actual mapped store and reports the shortage. Tonic Soda is configured as one Bottle per sale while its stock base unit is ml. | Confirm the duplicate's intended station and the exact stocked variants. Post the physical receipt or transfer through inventory. Reconcile Tonic Soda's purchase and sale units before stocking it. |
+| Savannah comparison | House Soda is in the shared All-Day Menu for Mombasa and Nairobi. Mombasa's linked item had one unit in its Bar store. Nairobi has two same-name menu entries and only one showed a linked stock balance in its mapped Bar store. | Review the duplicate Nairobi entry by SKU and test from the signed-in waiter screen. |
+| Mawimbi Simulation | The managed database accepts a Mawimbi management account as a Simulation administrator. The workspace has zero registered QA environments and zero saved runs. Savannah's results cover its isolated QA environments. | From Mawimbi, reach a healthy registry, create both QA workspaces, run the full suite and record the run reference and case evidence. Repeat from a newly created controlling workspace. |
+
+The managed stock correction `20261209130000_pos_department_stock_station_fallback.sql` passed a rollback rehearsal, was installed through the existing SQL editor and passed a fresh read of the affected menu item. The correction preserves access restrictions and existing explicit routes. All 11 local PostgreSQL stock tests and all 43 catalogue, Simulation and relay tests passed. The application build passed TypeScript and the built-server smoke check.
+
+### Evidence to record at each handoff
+
+| Chain | Pass condition |
+| --- | --- |
+| Staff access → property → station | The actual shift lead signs in, opens the correct property and sees only their station and authorised actions. The waiter can open a draft and see the expected menu. |
+| Menu → waiter → kitchen, bar or coffee → cashier → stock and Finance | A published item reaches the correct station and can be served. The cashier closes the bill. The receipt matches Finance, and the mapped store shows exactly one movement for each consumed item even when a request is retried. |
+| Department → Stores → Procurement → Finance | The Storekeeper sees approval and issue. An approved supplier quotation unlocks the LPO and receiving. Accepted GRN quantity updates stock and supports invoice matching with the order and receipt. |
+| Collections → receipts → shift close | The cashier can collect permitted POS, folio and event bills, then reconcile totals by payment method. A typed M-Pesa code stays pending until independent verification. |
+
 ## Automatic go-live checks — 8 December 2026
 
 - The managed database migration `20261208120000_automatic_go_live_evidence.sql` passed a rollback rehearsal against a retained QA property and was installed through Lovable. The existing 30-minute background job is active. The most recent successful scheduled run at the time of inspection was 15:30 EAT, before this install.

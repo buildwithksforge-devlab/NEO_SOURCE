@@ -91,7 +91,9 @@ describe("departmental POS menu stock", () => {
         ADD COLUMN available_room_service boolean DEFAULT true, ADD COLUMN available_takeaway boolean DEFAULT true,
         ADD COLUMN available_delivery boolean DEFAULT true, ADD COLUMN display_order integer;
       ALTER TABLE pos_orders ADD COLUMN order_source text;
-      CREATE TABLE menu_categories(id uuid,organization_id uuid,name text);
+      CREATE TABLE menu_categories(id uuid,organization_id uuid,name text,station_id uuid);
+      CREATE TABLE station_routing_rules(organization_id uuid,active boolean,menu_item_id uuid,
+        category_id uuid,branch_id uuid,order_type text,station_id uuid,priority integer,created_at timestamptz);
       CREATE TABLE neo_public_experience(branch_id uuid,organization_id uuid,public_slug text);
       CREATE TABLE public_workspaces(branch_id uuid,organization_id uuid,app_key text,published boolean);
       CREATE FUNCTION neo_platform_tenant_active(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
@@ -101,6 +103,9 @@ describe("departmental POS menu stock", () => {
       INSERT INTO neo_public_experience VALUES ('${branch}','${org}','test-hotel');
     `);
     await db.exec(readFileSync("supabase/migrations/20261121123000_public_menu_department_stock.sql", "utf8"));
+    const resolver = readFileSync("supabase/migrations/20260822160912_183c11f0-e3d1-4690-a588-d42b7bc12977.sql", "utf8");
+    await db.exec(resolver.split("CREATE OR REPLACE FUNCTION public.neo_kitchen_route_order_item")[0]!);
+    await db.exec(readFileSync("supabase/migrations/20261209130000_pos_department_stock_station_fallback.sql", "utf8"));
   }, 15000);
 
   afterAll(async () => db?.close());
@@ -116,6 +121,21 @@ describe("departmental POS menu stock", () => {
       { menu_item_id: direct, available: false, reason: expect.stringContaining("Bottle in Department Store") },
       { menu_item_id: dish, available: false, reason: expect.stringContaining("Flour in Department Store") },
     ]);
+  });
+
+  it("checks the category's routed store when the item has no explicit station", async () => {
+    const category = id(18);
+    await db.exec(`BEGIN;
+      INSERT INTO menu_categories VALUES ('${category}', '${org}', 'Drinks', '${bar}');
+      UPDATE menu_items SET station_id=NULL,category_id='${category}' WHERE id='${direct}';`);
+    try {
+      expect((await unavailable()).find((item) => item.menu_item_id === direct)?.reason)
+        .toContain("Bottle in Department Store");
+      await db.exec(`INSERT INTO stock_levels VALUES ('${org}', '${bottle}', '${department}', 2)`);
+      expect((await unavailable()).find((item) => item.menu_item_id === direct)).toBeUndefined();
+    } finally {
+      await db.exec("ROLLBACK");
+    }
   });
 
   it("exposes only public stock status and leaves unpublished and unrelated properties hidden", async () => {
