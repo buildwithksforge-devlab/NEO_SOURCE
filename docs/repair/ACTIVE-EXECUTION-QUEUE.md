@@ -2,7 +2,15 @@
 
 ## Release verification — 9 December 2026
 
-Cloudflare build `0b78e7903a5e6e4e` is live from source commit `a2c3b75`. The homepage and corrected RPC manifest both returned HTTP 200. TypeScript, the built-server smoke check and the managed API preflight passed.
+### Shared role catalogue repair
+
+Cloudflare build `bc9d9d19cd34b771` is live from source commit `91e132a`. The protected build, smoke test, managed API preflight and public build ID check all passed.
+
+Migration `20261209173000_restore_missing_receiving_and_cashier_roles.sql` was rehearsed and installed in the managed database after approval. It restored four Receiving Clerk roles and three Cashier roles. The installation verified their inherited receiving and collection permissions and compared all staff assignments before and after. The follow-up read found both roles available in 28 of 28 workspaces with active properties outside the QA registry, including Mawimbi. Receiving Clerk is now part of default workspace provisioning and the workspaces keep their existing approver separation.
+
+Five focused PostgreSQL and provisioning tests passed. They cover a fresh workspace, replay, saved custom equivalents, archived roles, QA exclusions and preservation of staff assignments. Eight workspaces had saved inactive or legacy Procurement Officer records. Those records still require their workspace administrators to confirm the intended officer or successor before any role changes.
+
+The previous Cloudflare build `0b78e7903a5e6e4e` shipped the corrected RPC manifest from source commit `a2c3b75`. The homepage and corrected RPC manifest both returned HTTP 200. TypeScript, the built-server smoke check and the managed API preflight passed.
 
 `node scripts/run-local-simulation.mjs` ran 63 test files with **697 passed, zero failed and zero skipped**, followed by **27 passing readiness checks**. The separate device, display and printing batch passed 37 tests, including 22 tests already in the main suite. The full Vitest result is saved at `.output/local-workflow-tests.json` with SHA-256 `8191DB0D652B5A303DDA0342290CEA33E58132E3287877D7D216028EAAAE8479`. The first run detected an RPC manifest entry left behind when the POS stock client switched to the channel-aware database routine. The source and public manifest were both corrected.
 
@@ -20,7 +28,7 @@ Cloudflare build `0b78e7903a5e6e4e` is live from source commit `a2c3b75`. The ho
 
 ### Live release status — 9 December 2026
 
-- Cloudflare serves build `0b78e7903a5e6e4e` with the staff POS menus and order-aware stock availability. Lovable marked the Horizon runner revision `0bcdd17` published and up to date. The user selected code and database checks for this round. Signed-in Simulation and operational acceptance remain open.
+- Cloudflare serves build `bc9d9d19cd34b771` with the staff POS menus and order-aware stock availability. Lovable marked the Horizon runner revision `0bcdd17` published and up to date. The user selected code and database checks for this round. Signed-in Simulation and operational acceptance remain open.
 - The Taveta registry run `2612091113-1DDC` had stalled in Permission Matrix. Scoped recovery marked it interrupted and preserved 74 saved cases. The most recent completed run visible is `2612091057-8C4C`, detailed below.
 - Launch acceptance remains open. Record a completed run on a fresh QA pair and verify the relevant handoffs with actual staff roles in Savannah, Mawimbi and a newly provisioned workspace. Confirm each live provider separately.
 
