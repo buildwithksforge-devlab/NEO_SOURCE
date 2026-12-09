@@ -162,7 +162,7 @@ function BarSellPage() {
       </SectionCard>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
-        <SectionCard title="Open bar tabs" description="Select a tab to add drinks or settle it.">
+        <SectionCard title="Open bar tabs" description="Open a tab to order from the property menus or settle the bill.">
           <QueryState
             isLoading={openOrders.isLoading}
             error={openOrders.error}
@@ -229,7 +229,7 @@ function BarSellPage() {
 
         <SectionCard
           title="Bar drinks list"
-          description="Only items whose production station is a bar station of the selected property."
+          description="Items prepared at the bar. Open a tab to order from the property menus."
           actions={
             <Input
               className="w-44 sm:w-56"

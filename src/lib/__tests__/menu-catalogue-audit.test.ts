@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RPC_MANIFEST } from "@/lib/rpc-manifest";
-import { scopeCatalogueToOutlet } from "@/lib/menu-scoping";
+import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
 
 const root = process.cwd();
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -23,14 +23,30 @@ const catalogue = fn("neo_menu_catalogue");
 const assign = fn("neo_menu_assign_station");
 
 describe("canonical menu catalogue", () => {
-  it("offers selected shared drinks at both outlets while preserving bar routing", () => {
-    const bar = { id: "bar-only", menu_outlet: "bar", station_id: "bar-station" };
-    const shared = { id: "shared-soda", menu_outlet: "all", station_id: "bar-station" };
-    const restaurant = { id: "restaurant-only", menu_outlet: "restaurant", station_id: "kitchen" };
-    const rows = [bar, shared, restaurant];
-    expect(scopeCatalogueToOutlet(rows, "restaurant").rows).toEqual([shared, restaurant]);
-    expect(scopeCatalogueToOutlet(rows, "bar").rows).toEqual([bar, shared]);
-  });
+  const published = { availability: "available", publish_status: "published" };
+  const bar = { ...published, id: "guinness", menu_outlet: "bar", station_id: "bar-station" };
+  const coffee = { ...published, id: "coffee", menu_outlet: "coffee", station_id: "coffee-station" };
+  const food = { ...published, id: "food", menu_outlet: "restaurant", station_id: "kitchen" };
+  const shared = { ...bar, id: "soda", menu_outlet: "all", availability: "out-of-stock" };
+
+  it.each(["dine-in", "bar", "coffee", "takeaway"])(
+    "offers the property menus on a %s bill with each item's station and stock status",
+    (orderType) => {
+      const draft = { ...bar, id: "draft", publish_status: "draft" };
+      const inactive = { ...food, id: "inactive", availability: "inactive" };
+      const rows = [bar, coffee, food, shared, draft, inactive];
+      expect(selectStaffPosCatalogue(rows, orderType)).toEqual([bar, coffee, food, shared]);
+    },
+  );
+
+  it.each(["room-service", "delivery", "banqueting"])(
+    "retains the channel and shared menus for a %s order",
+    (orderType) => {
+      const channelItem = { ...food, id: orderType, menu_outlet: orderType };
+      expect(selectStaffPosCatalogue([bar, coffee, food, shared, channelItem], orderType))
+        .toEqual([shared, channelItem]);
+    },
+  );
 
   it("returns import provenance for every row", () => {
     for (const col of [
@@ -130,6 +146,7 @@ describe("menu surfaces", () => {
     // not the property selected in the shell, so one screen can never show
     // another property's duplicate products or prices.
     expect(terminal).toContain("useMenuCatalogue(false, order.data?.branch_id ?? null)");
+    expect(terminal).toContain("selectStaffPosCatalogue(items.data ?? [], order.data?.order_type)");
     expect(terminal).not.toContain("useMenuItems");
     expect(posData).toContain(
       "export function useMenuCatalogue(includeDrafts = false, branchOverride?: string | null)",

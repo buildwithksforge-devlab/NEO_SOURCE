@@ -13,7 +13,7 @@ import { SIMULATION_OPENING_FLOAT, TEST_CHICKEN_KG_PER_PORTION, type TestEnviron
 import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
-import { scopeCatalogueToOutlet } from "@/lib/menu-scoping";
+import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
 import type { PaymentTrace } from "@/lib/cash-routing";
 
 type Client = SupabaseClient;
@@ -213,9 +213,12 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       expectOk(waiter, "neo_pos_department_menu_availability", { _branch: ctx.a.branchId, _channel: "dine-in" }),
       expectOk(waiter, "neo_pos_menu_availability", { _branch: ctx.a.branchId }),
     ]);
-    const rows = catalogue as { id: string; station_id: string | null; menu_outlet: string | null; availability: string }[];
-    const item = scopeCatalogueToOutlet(rows, "restaurant").rows.find((entry) => entry.id === ctx.a.seed["menuItemId"]);
-    t.must("published item is visible at the restaurant outlet", Boolean(item));
+    const rows = catalogue as {
+      id: string; station_id: string | null; menu_outlet: string | null;
+      availability: string; publish_status: string;
+    }[];
+    const item = selectStaffPosCatalogue(rows, "dine-in").find((entry) => entry.id === ctx.a.seed["menuItemId"]);
+    t.must("published item is visible on the restaurant bill", Boolean(item));
     t.must("item routes to the hot kitchen", item?.station_id === ctx.a.seed["hotKitchenStationId"]);
     t.must("menu status permits sales", item?.availability === "available", "available", item?.availability);
 

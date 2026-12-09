@@ -201,46 +201,25 @@ export function outletForOrderType(orderType: string | null | undefined): MenuOu
   return null;
 }
 
-/** The outlet a floor area belongs to, when it names one. */
-export function outletForArea(areaOutlet: string | null | undefined): MenuOutlet | null {
-  const raw = (areaOutlet ?? "").toLowerCase().replace(/_/g, "-");
-  return (MENU_OUTLETS as readonly string[]).includes(raw) && raw !== "all"
-    ? (raw as MenuOutlet)
-    : null;
-}
-
 /**
- * The outlet an order is trading through.
- *
- * The order type is the explicit statement; the table's floor area is the
- * fallback, so a tab opened on a bar table sells bar menus rather than the
- * whole hotel catalogue.
+ * Waiters, bar staff and baristas share the property catalogue. Dedicated
+ * room-service, delivery and banquet orders retain their channel menus.
+ * The caller supplies the catalogue for the order's property.
  */
-export function outletForOrder(
-  orderType: string | null | undefined,
-  areaOutlet: string | null | undefined,
-): MenuOutlet | null {
-  return outletForOrderType(orderType) ?? outletForArea(areaOutlet);
-}
-
-/**
- * The catalogue a terminal may sell from.
- *
- * When the outlet has its own menus, only those are offered. When it has none
- * configured yet, the caller is told so explicitly rather than being silently
- * handed the whole hotel catalogue.
- */
-export function scopeCatalogueToOutlet<T extends { menu_outlet?: string | null }>(
+export function selectStaffPosCatalogue<T extends {
+  menu_outlet: string | null;
+  availability: string;
+  publish_status: string;
+}>(
   rows: readonly T[],
-  outlet: MenuOutlet | null,
-): { rows: T[]; outletConfigured: boolean } {
-  if (!outlet) return { rows: [...rows], outletConfigured: true };
-  // A menu tagged "all" is shared hotel-wide and stays sellable at every
-  // terminal; only menus owned by a *different* outlet are withheld.
-  const owned = rows.filter((r) => {
-    const own = r.menu_outlet ?? "all";
-    return own === outlet || own === "all";
-  });
-  if (owned.length > 0) return { rows: owned, outletConfigured: true };
-  return { rows: [], outletConfigured: false };
+  orderType: string | null | undefined,
+): T[] {
+  const outlet = outletForOrderType(orderType);
+  const channelRestricted =
+    outlet === "room-service" || outlet === "delivery" || outlet === "banqueting";
+  return rows.filter((row) =>
+    row.publish_status === "published" &&
+    (row.availability === "available" || row.availability === "out-of-stock") &&
+    (!channelRestricted || row.menu_outlet === outlet || (row.menu_outlet ?? "all") === "all"),
+  );
 }
