@@ -9,7 +9,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CriticalFailure, NotConfigured, Recorder, Skipped, denial } from "./harness.server";
-import type { TestEnvironment } from "./environment.server";
+import { SIMULATION_OPENING_FLOAT, TEST_CHICKEN_KG_PER_PORTION, type TestEnvironment } from "./environment.server";
 import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
@@ -28,6 +28,7 @@ export type SuiteContext = {
   rec: Recorder;
   state: Record<string, string>;
 };
+
 
 const today = () => new Date().toISOString().slice(0, 10);
 const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -243,7 +244,6 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       .single();
     if (error) throw new Error(`The waitress could not raise an order: ${error.message}`);
     const orderId = (data as { id: string }).id;
-    ctx.state["posOrderId"] = orderId;
     ctx.rec.artifact("pos_orders", orderId);
 
     const { error: lineError } = await waiter.from("pos_order_items").insert({
@@ -261,11 +261,13 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       created_by: waiterAccount.userId,
     } as never);
     if (lineError) throw new Error(`Order line failed: ${lineError.message}`);
+    ctx.state["posOrderId"] = orderId;
     t.must("order stored", Boolean(orderId));
     t.note("pos_order_id", orderId);
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.routed", "The order reaches the correct kitchen station", async (t) => {
+    if (!ctx.state["posOrderId"]) throw new Skipped("Blocked by order.created. No order line was saved.");
     await expectOk(waiter, "neo_pos_send_to_kitchen", { _order: ctx.state["posOrderId"], _attempt: crypto.randomUUID() });
     const { data } = await ctx.admin
       .from("station_tickets")
@@ -284,6 +286,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.chef_sees", "The chef sees the ticket in their queue", async (t) => {
+    if (!ctx.state["ticketId"]) throw new Skipped("Blocked by kds.routed. No kitchen ticket was routed.");
     const { data, error } = await rpc(chef, "neo_kitchen_queue", {
       _branch: ctx.a.branchId,
       _station: ctx.a.seed["hotKitchenStationId"],
@@ -311,6 +314,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.prepared", "Preparation runs through to ready", async (t) => {
+    if (!ctx.state["ticketId"]) throw new Skipped("Blocked by kds.routed. No kitchen ticket was routed.");
     const { data: items } = await ctx.admin
       .from("station_ticket_items")
       .select("id, status")
@@ -328,13 +332,15 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "preparing", _reason: "System test" });
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "ready", _reason: "System test" });
     }
-    const { data: after } = await ctx.admin
+    const { data: after, error: readyError } = await ctx.admin
       .from("station_ticket_items")
       .select("status")
       .eq("ticket_id", ctx.state["ticketId"]!);
+    if (readyError) throw new Error(`Ready tickets could not be read: ${readyError.message}`);
+    const ready = (after ?? []) as { status: string }[];
     t.must(
       "every item is ready",
-      ((after ?? []) as { status: string }[]).every((x) => /ready|collected|served/i.test(x.status)),
+      ready.length === list.length && ready.every((x) => /ready|collected|served/i.test(x.status)),
     );
 
     // Stock leaves the store when the food is served, not when it is plated.
@@ -349,12 +355,15 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
 
     const now = await stockOnHand(ctx);
     ctx.state["stockAfterSale"] = String(now);
-    t.check("recipe consumption reduced the store stock", now < before, `< ${before}`, now);
+    const expected = before - TEST_CHICKEN_KG_PER_PORTION;
+    t.must("serving deducted exactly one portion from the mapped store", Math.abs(now - expected) < 0.000001, expected, now);
+    ctx.state["kitchenServiceCompleted"] = "true";
     t.note("stock_before", before);
     t.note("stock_after", now);
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waitress is told the food is ready", async (t) => {
+    if (!ctx.state["kitchenServiceCompleted"]) throw new Skipped("Blocked by kds.prepared. No completed preparation was verified.");
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
     const { data } = await ctx.admin
       .from("notifications")
@@ -372,13 +381,17 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
 }
 
 async function stockOnHand(ctx: SuiteContext): Promise<number> {
-  const { data } = await ctx.admin
+  const { data, error } = await ctx.admin
     .from("stock_levels")
     .select("quantity_on_hand")
+    .eq("organization_id", ctx.a.orgId)
     .eq("stock_item_id", ctx.a.seed["stockItemId"]!)
     .eq("location_id", ctx.a.seed["storeLocationId"]!)
     .maybeSingle();
-  return Number((data as { quantity_on_hand: number } | null)?.quantity_on_hand ?? 0);
+  if (error) throw new Error(`Test store stock could not be read: ${error.message}`);
+  const balance = (data as { quantity_on_hand: number | string | null } | null)?.quantity_on_hand;
+  if (balance == null || !Number.isFinite(Number(balance))) throw new Error("The test item has no valid stock balance in its recorded store.");
+  return Number(balance);
 }
 
 /* ------------------------------------------------------------------ TEST 3 */
@@ -667,7 +680,7 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
     if (tillError) throw new Error(`Could not read the test cashier's till: ${tillError.message}`);
     if (!openTill) await expectOk(cashier, "cash_open_shift", {
-      _branch: ctx.a.branchId, _station: null, _float: 0,
+      _branch: ctx.a.branchId, _station: null, _float: SIMULATION_OPENING_FLOAT,
     });
 
     const request = (await expectOk(reception, "neo_cash_request_payment", {
@@ -727,6 +740,7 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("organization_id", ctx.a.orgId).eq("source_document_id", paymentId);
     if (countError) throw new Error(`Could not verify journal uniqueness: ${countError.message}`);
     t.must("exactly one journal belongs to the routed receipt", count === 1, 1, count);
+    ctx.state["routedPaymentId"] = paymentId;
   });
 
   await rec.run("Finance", 4, "payment.recorded", "A simulated payment settles the folio", async (t) => {
@@ -899,6 +913,7 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
   });
 
   await rec.run("Housekeeping", 5, "task.assigned", "A cleaning task is raised and assigned", async (t) => {
+    const supervisor = client(ctx, "housekeeping_manager");
     // Checkout usually raises the departure clean itself; reuse it when it exists.
     const { data: existing } = await ctx.admin
       .from("housekeeping_jobs")
@@ -931,37 +946,32 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
     const madeJob = created as { id?: string; job_id?: string } | string;
     const jobId = typeof madeJob === "string" ? madeJob : (madeJob.id ?? madeJob.job_id);
     t.must("a cleaning job exists", Boolean(jobId));
-    ctx.state["housekeepingJobId"] = jobId!;
     ctx.rec.artifact("housekeeping_jobs", jobId!);
 
     const account = ctx.a.accounts.find((x) => x.key === "housekeeper")!;
-    const { error: assignError } = await rpc(housekeeper, "hk_assign_job", {
+    await expectOk(supervisor, "hk_assign_job", {
       _job: jobId,
       _assignee: account.userId,
       _reason: "System test",
     });
-    if (assignError) {
-      t.note("housekeeper_self_assign_refused", assignError.message);
-      const assigner = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
-      await expectOk(assigner, "hk_assign_job", { _job: jobId, _assignee: account.userId, _reason: "System test" });
-    }
     const { data } = await ctx.admin
       .from("housekeeping_jobs")
       .select("assignee_id, status")
       .eq("id", jobId!)
       .maybeSingle();
     t.must("the job names a housekeeper", (data as { assignee_id: string } | null)?.assignee_id === account.userId);
+    ctx.state["housekeepingJobId"] = jobId!;
   });
 
   await rec.run("Housekeeping", 5, "task.cleaned", "The room is cleaned, inspected and released", async (t) => {
     const jobId = ctx.state["housekeepingJobId"];
-    if (!jobId) throw new Skipped("No cleaning job to work.");
+    if (!jobId) throw new Skipped("Blocked by task.assigned. No assigned cleaning job was verified.");
     await expectOk(housekeeper, "hk_start_job", { _job: jobId });
     await expectOk(housekeeper, "hk_complete_job", { _job: jobId, _notes: "System test clean" });
     const { data: mid } = await ctx.admin.from("housekeeping_jobs").select("status").eq("id", jobId).maybeSingle();
     t.check("job completed", /complete|inspect/i.test((mid as { status: string } | null)?.status ?? ""), "completed", (mid as { status: string } | null)?.status);
 
-    const supervisor = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
+    const supervisor = client(ctx, "housekeeping_manager");
     const { error } = await rpc(supervisor, "hk_record_inspection", {
       _job: jobId,
       _result: "passed",
@@ -988,7 +998,7 @@ export async function suiteMaintenance(ctx: SuiteContext) {
   const manager = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
 
   await rec.run("Maintenance", 6, "issue.raised", "A maintenance issue is raised", async (t) => {
-    const created = (await expectOk(manager, "neo_maintenance_work_order_create", {
+    const created = (await expectOk(client(ctx, "housekeeping_manager"), "neo_maintenance_work_order_create", {
       _payload: {
         branch_id: ctx.a.branchId,
         room_id: ctx.a.seed["roomId2"],
@@ -1215,11 +1225,15 @@ export async function suiteEvents(ctx: SuiteContext) {
     t.must("departments received their requirements", ((requirements ?? []) as unknown[]).length > 0, "> 0", (requirements ?? []).length);
     t.note("departments", (requirements ?? []).map((r) => (r as { department_key: string }).department_key));
 
-    const { data: jobs } = await ctx.admin
+    const { data: jobs, error: jobsError } = await ctx.admin
       .from("housekeeping_jobs")
       .select("id")
       .eq("organization_id", ctx.a.orgId)
-      .eq("idempotency_key", `beo:${beoId}`);
+      .eq("branch_id", ctx.a.branchId)
+      .eq("source", "events")
+      .eq("source_record_id", id)
+      .eq("job_type", "event-preparation");
+    if (jobsError) throw new Error(`The event housekeeping job could not be read: ${jobsError.message}`);
     t.check("housekeeping received a preparation job", ((jobs ?? []) as unknown[]).length > 0);
 
     const { data: billing } = await ctx.admin
@@ -1683,11 +1697,11 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
   await rec.run("Delivery", 12, "rider.shift_makes_eligible", "Scheduling a shift makes the rider eligible", async (t) => {
     const riderId = ctx.state["riderId"];
     if (!riderId) throw new Skipped("No test rider was prepared.");
-    const ops = client(ctx, "operations_manager");
+    const dispatcher = client(ctx, "delivery_manager");
 
     const starts = new Date(Date.now() - 30 * 60_000).toISOString();
     const ends = new Date(Date.now() + 6 * 3_600_000).toISOString();
-    const result = (await expectOk(ops, "neo_delivery_shift_schedule", {
+    const result = (await expectOk(dispatcher, "neo_delivery_shift_schedule", {
       _rider: riderId,
       _starts_at: starts,
       _ends_at: ends,
@@ -1696,6 +1710,7 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
     })) as { ok?: boolean; shift_id?: string; reason?: string };
     t.note("schedule", result);
     t.must("the shift was accepted", result?.ok === true, true, result?.reason ?? result?.ok);
+    ctx.state["scheduledRiderShift"] = "true";
     rec.artifact("rider_shifts", result?.shift_id ?? null);
 
     const { data: shifts } = await admin
@@ -1706,7 +1721,7 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
     t.note("shifts", shifts);
     t.must("the shift is stored with both times", ((shifts ?? []) as { starts_at: string; ends_at: string }[]).some((s) => Boolean(s.starts_at && s.ends_at)));
 
-    const board = (await expectOk(ops, "neo_delivery_dispatch_board", { _branch: ctx.a.branchId })) as {
+    const board = (await expectOk(dispatcher, "neo_delivery_dispatch_board", { _branch: ctx.a.branchId })) as {
       riders?: { rider_id: string; on_shift: boolean; active_load: number; max_active: number }[];
     };
     const rider = (board.riders ?? []).find((r) => r.rider_id === riderId);
@@ -1717,10 +1732,10 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
 
   await rec.run("Delivery", 12, "rider.overlap_refused", "A second overlapping shift is refused", async (t) => {
     const riderId = ctx.state["riderId"];
-    if (!riderId) throw new Skipped("No test rider was prepared.");
-    const ops = client(ctx, "operations_manager");
+    if (!riderId || !ctx.state["scheduledRiderShift"]) throw new Skipped("No initial rider shift was scheduled.");
+    const dispatcher = client(ctx, "delivery_manager");
 
-    const { data, error } = await rpc(ops, "neo_delivery_shift_schedule", {
+    const { data, error } = await rpc(dispatcher, "neo_delivery_shift_schedule", {
       _rider: riderId,
       _starts_at: new Date(Date.now() + 60 * 60_000).toISOString(),
       _ends_at: new Date(Date.now() + 3 * 3_600_000).toISOString(),

@@ -70,9 +70,9 @@ const STATUS_LABEL: Record<string, string> = {
 /** What a reader should do about each outcome. */
 const STATUS_MEANING: Record<string, string> = {
   pass: "The workflow behaved exactly as designed.",
-  warn: "The product is fine — something outside it is not set up yet, so this could not be proven.",
+  warn: "Required setup or evidence is missing. This check remains unverified.",
   fail: "A workflow did not do what it promises. This is a product defect to fix.",
-  critical: "Data or authority crossed a boundary it must never cross. Fix before anything else.",
+  critical: "Review the evidence before release. It may show a boundary failure or an unresolved security finding.",
   skip: "A prerequisite was missing, so this area is unverified.",
 };
 
@@ -375,7 +375,7 @@ function SimulationCentre() {
           ) : (totals.critical ?? 0) > 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-4 text-sm text-destructive">
               <AlertTriangle className="h-4 w-4" />
-              Critical failures were found — data or authority crossed a boundary it must never cross.
+              Critical findings require review before release.
             </div>
           ) : (totals.failed ?? 0) > 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">

@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CriticalFailure, NotConfigured, Skipped, denial } from "./harness.server";
 import type { SuiteContext } from "./suites.server";
+import { SIMULATION_OPENING_FLOAT } from "./environment.server";
 
 type Client = SupabaseClient;
 
@@ -32,7 +33,7 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   const { rec } = ctx;
   // Taking and reconciling cash is the cashier's duty; approving a refund is the
   // owner's. The suite drives each control through the role that really holds it.
-  const cashier = ctx.clientsA.get("cashier") ?? client(ctx, "accountant");
+  const cashier = client(ctx, "cashier");
   const refunder = ctx.clientsA.get("receptionist") ?? cashier;
   const waiter = client(ctx, "waiter");
   const owner = client(ctx, "owner");
@@ -41,25 +42,35 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   let shiftId: string | null = null;
 
   await rec.run("Finance controls", 12, "till.open", "A till opens for the shift", async (t) => {
+    const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")?.userId;
+    if (!cashierId) throw new Skipped("The test cashier has no saved account.");
+    const { data: prior, error: priorError } = await ctx.admin.from("pos_shifts")
+      .select("id, opening_float")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
+    if (priorError) throw new Error(`The existing test till could not be read: ${priorError.message}`);
     const { data, error } = await rpc(cashier, "cash_open_shift", {
       _branch: ctx.a.branchId,
       _station: null,
-      _float: 5000,
+      _float: SIMULATION_OPENING_FLOAT,
     });
-    if (error) throw new NotConfigured(`A till could not be opened in this workspace: ${error.message}`);
+    if (error) throw new Error(`The cashier could not open the till: ${error.message}`);
 
-    shiftId = typeof data === "string" ? data : ((data as { id?: string })?.id ?? null);
-    ctx.state["shiftId"] = shiftId ?? "";
-    t.must("the till has an identity", Boolean(shiftId));
-    const { data: row } = await ctx.admin
+    const openedId = typeof data === "string" ? data : ((data as { id?: string })?.id ?? null);
+    t.must("the till has an identity", Boolean(openedId));
+    const { data: row, error: readError } = await ctx.admin
       .from("pos_shifts")
-      .select("id, organization_id, opened_by, status, opening_float")
-      .eq("id", shiftId!)
+      .select("id, organization_id, branch_id, opened_by, status, opening_float")
+      .eq("id", openedId!)
       .maybeSingle();
-    const shift = row as { organization_id: string; opened_by: string | null; status: string; opening_float: number } | null;
-    t.must("the till belongs to the test workspace", shift?.organization_id === ctx.a.orgId);
-    t.check("the opening float is recorded", Number(shift?.opening_float ?? 0) === 5000, 5000, shift?.opening_float);
-    t.check("the till names who opened it", Boolean(shift?.opened_by));
+    if (readError) throw new Error(`The opened test till could not be read: ${readError.message}`);
+    t.must("the till belongs to the test property", row?.organization_id === ctx.a.orgId && row.branch_id === ctx.a.branchId);
+    t.must("the till is open and names the cashier", row?.status === "open" && row.opened_by === cashierId);
+    if (prior) t.must("the existing till is reused", openedId === prior.id, prior.id, openedId);
+    const expectedFloat = prior ? Number(prior.opening_float) : SIMULATION_OPENING_FLOAT;
+    t.must("the opening float is recorded", row?.opening_float != null && Number(row.opening_float) === expectedFloat, expectedFloat, row?.opening_float);
+    shiftId = openedId!;
+    ctx.state["shiftId"] = shiftId;
   });
 
   await rec.run("Finance controls", 12, "till.movement", "A till movement is recorded", async (t) => {
@@ -160,32 +171,28 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   });
 
   await rec.run("Finance controls", 12, "refund.decision", "A refund only pays out after an authorised decision", async (t) => {
-    const { data: paymentRow } = await ctx.admin
-      .from("payments")
-      .select("id")
-      .eq("organization_id", ctx.a.orgId)
-      .limit(1)
-      .maybeSingle();
-    const paymentId = (paymentRow as { id: string } | null)?.id;
-    if (!paymentId) throw new Skipped("No payment exists to refund.");
+    const paymentId = ctx.state["routedPaymentId"];
+    if (!paymentId) throw new Skipped("Blocked by cash.routed.receipt.journal. No verified receipt from this run.");
 
     const { data, error } = await rpc(refunder, "neo_cash_refund_request", {
       _payment: paymentId,
-      _amount: 100,
+      _amount: 25,
       _reason: "System test refund request",
     });
-    if (error) throw new NotConfigured(`Refunds could not be exercised here: ${error.message}`);
-    const raw = JSON.stringify(data ?? {});
-    t.note("request", raw.slice(0, 300));
+    if (error) throw new Error(`The refund request for this run’s receipt failed: ${error.message}`);
+    const refundId = (data as { refund_id?: string } | null)?.refund_id;
+    t.must("the refund request has an identity", Boolean(refundId));
+    t.note("refund_id", refundId);
 
-    const { data: reqRow } = await ctx.admin
+    const { data: reqRow, error: requestError } = await ctx.admin
       .from("cash_refund_requests")
-      .select("id, status, organization_id")
+      .select("id, status, organization_id, payment_id")
+      .eq("id", refundId!)
       .eq("organization_id", ctx.a.orgId)
-      .order("created_at", { ascending: false })
-      .limit(1)
       .maybeSingle();
-    const request = reqRow as { id: string; status: string } | null;
+    if (requestError) throw new Error(`The refund could not be verified: ${requestError.message}`);
+    const request = reqRow as { id: string; status: string; payment_id: string | null } | null;
+    t.must("the refund links to this run’s receipt", request?.payment_id === paymentId);
     t.must("the refund is a request, not a payout", Boolean(request) && request!.status !== "paid", "pending", request?.status);
 
     // An unauthorised role must not be able to approve it.
@@ -685,7 +692,7 @@ export async function suiteSecurityRoutines(ctx: SuiteContext) {
     const unguarded = summary?.unguarded ?? [];
     t.note("unguarded", unguarded.slice(0, 25));
     if (unguarded.length > 0)
-      throw new CriticalFailure(`Routines that write without a permission or ownership check: ${unguarded.slice(0, 10).join(", ")}`);
+      throw new CriticalFailure(`Source scan flagged writer routines for authorization review: ${unguarded.slice(0, 10).join(", ")}`);
     t.check("no writer routine is unguarded", unguarded.length === 0, 0, unguarded.length);
   });
 

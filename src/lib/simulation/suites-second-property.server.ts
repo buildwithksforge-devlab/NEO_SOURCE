@@ -31,6 +31,7 @@ export async function suiteSecondProperty(ctx: SuiteContext) {
   const { rec, admin } = ctx;
 
   await rec.run("Second property", 13, "second.order", "A delivery order can be raised on the second property", async (t) => {
+    const dispatcher = clientB(ctx, "delivery_manager");
     const menuItemId = ctx.b.seed["menuItemId"];
     if (!menuItemId) throw new NotConfigured("The second property has no seeded menu item.");
 
@@ -58,8 +59,7 @@ export async function suiteSecondProperty(ctx: SuiteContext) {
         .eq("id", (existingSettings as { id: string }).id);
     }
 
-    const ops = clientB(ctx, "operations_manager");
-    const { data, error } = await rpc(ops, "neo_delivery_staff_place_order", {
+    const { data, error } = await rpc(dispatcher, "neo_delivery_staff_place_order", {
       _branch: ctx.b.branchId,
       _contact_name: `TEST Second Guest ${ctx.runRef}`,
       _contact_phone: `+254733${ctx.runRef.replace(/\D/g, "").slice(-6).padStart(6, "0")}`,
@@ -68,7 +68,7 @@ export async function suiteSecondProperty(ctx: SuiteContext) {
       _payment_method: "cash",
       _notes: `Second property parity ${ctx.runRef}`,
     });
-    if (error) throw new NotConfigured(`The second property could not take an order: ${error.message}`);
+    if (error) throw new Error(`The second property could not take an order: ${error.message}`);
     const result = data as { delivery_order_id?: string; order_number?: string; pin?: unknown };
     t.note("order", { number: result?.order_number, id: result?.delivery_order_id });
     t.must("an order was created", Boolean(result?.delivery_order_id));

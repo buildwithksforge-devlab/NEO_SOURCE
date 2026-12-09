@@ -39,6 +39,8 @@ export type TestEnvironment = {
 type Admin = SupabaseClient;
 
 export const TEST_EMAIL_DOMAIN = "neo-simulation.example.com";
+export const TEST_CHICKEN_KG_PER_PORTION = 0.25;
+export const SIMULATION_OPENING_FLOAT = 5000;
 
 /** The staff accounts every environment gets, mapped to real catalogue roles. */
 export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: string; roleName: string; department: string | null; name: string }[] = [
@@ -51,6 +53,7 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "waiter", roleName: "Waiter / Waitress", department: "Restaurant", name: "TEST Waitress" },
   { key: "chef", catalogueKey: "hot-kitchen-chef", roleName: "Chef", department: "Kitchen", name: "TEST Chef" },
   { key: "housekeeper", roleName: "Housekeeper", department: "Housekeeping", name: "TEST Housekeeper" },
+  { key: "housekeeping_manager", catalogueKey: "housekeeping-manager", roleName: "Housekeeping Manager", department: "Housekeeping", name: "TEST Housekeeping Manager" },
   { key: "procurement", catalogueKey: "procurement-officer", roleName: "Procurement Officer", department: "Procurement", name: "TEST Procurement Officer" },
   { key: "receiving_clerk", catalogueKey: "receiving-clerk", roleName: "Receiving Clerk", department: "Inventory & Stores", name: "TEST Receiving Clerk" },
   { key: "storekeeper", roleName: "Storekeeper", department: "Inventory & Stores", name: "TEST Storekeeper" },
@@ -59,6 +62,7 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "marketing", catalogueKey: "marketing-manager", roleName: "Marketing Manager", department: "Marketing", name: "TEST Marketing Manager" },
   { key: "hr", catalogueKey: "hr-officer", roleName: "Human Resources", department: "Human Resources", name: "TEST HR Officer" },
   { key: "rider", roleName: "Rider", department: "Delivery", name: "TEST Rider" },
+  { key: "delivery_manager", catalogueKey: "delivery-manager", roleName: "Delivery Manager", department: "Delivery", name: "TEST Delivery Manager" },
 ];
 
 function password() {
@@ -505,7 +509,7 @@ async function seedMasterData(
     _components: [{
       stock_item_id: stockItem.id,
       ingredient_name: "TEST Chicken Fillet",
-      quantity: 0.25,
+      quantity: TEST_CHICKEN_KG_PER_PORTION,
       unit: "kg",
       component_type: "stock_item",
     }],

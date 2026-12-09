@@ -1,5 +1,21 @@
 # Active execution queue
 
+## Simulation repair queue — run 2612091057-8C4C
+
+Savanna Crown Taveta completed 100 checks on 9 December. 82 passed, 10 failed, one was critical, four needed configuration and three did not run. The preceding run was interrupted. The completed run reused Savannah’s retained QA pair and provides no acceptance evidence for Mawimbi or a new workspace.
+
+| Root issue | What the report proves | Fix status and evidence required to close |
+| --- | --- | --- |
+| Sensitive routine review | The source scanner flagged six routines. The inventory finding does not demonstrate a workspace boundary crossing. | Keep the release blocker open. Review installed definitions and grants against intended authority and verify the defenses in a controlled test. |
+| Waiter → kitchen → stock | The QA dish could not be added because its station lacked a mapped store. Four downstream results depended on that missing item. | Fresh QA provisioning source maps the kitchen store. The retained pair was kept unchanged at the user’s request. Dependency checks now identify blocked steps in source. Publish the runner, provision a fresh pair and verify routing, service and the exact stock deduction. |
+| Housekeeping → maintenance | The run could not assign a cleaning job or report a fault with its selected roles. | Fresh test pairs use the Housekeeping Manager for assignment, inspection and reporting a fault. Source waits for a verified assignment before starting cleaning. Rerun with the manager, housekeeper and maintenance officer and verify the actual role grants. |
+| Events → housekeeping | The saved run could not confirm a preparation job. | Source now looks up the job by property and event booking, and reports read errors. Rerun publication and verify the requirements, housekeeping job and bill against that booking. |
+| Delivery → second property | Rider scheduling and assisted order entry were refused. | Fresh test pairs use the Delivery Manager to exercise those capabilities. Source treats a refusal from that role as a failure and only tests overlap after a shift is accepted. Verify the shift and the second property's order and verification record. |
+| Till → refund | The till assertion expected a new float after a prior test had already opened a till. The refund used an arbitrary prior payment. | Source now verifies fresh opening versus reuse and links the refund to the current run’s receipt. Rerun cashier collection, till close and refund approval with the recorded IDs. |
+| External notifications | The QA workspace has no external provider configured. | Keep the external-delivery check unverified until it can be exercised with a configured test provider. |
+
+Use the existing Quality defect for each failing case. Record the root cause, fix revision or migration, and deployment target there. Close an automated defect after the matching case passes in a finished run. Keep blocked cases linked to their prerequisite and retain the failed report for comparison.
+
 ## Mawimbi Jiko and multi-property acceptance — 9 December 2026
 
 | Check | Verified evidence | Acceptance still needed |
