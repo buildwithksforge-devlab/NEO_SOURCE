@@ -7,7 +7,7 @@
  * same size as the photograph that may replace it. Nothing on the page can
  * move because an image finished loading.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { GUEST_CARD_WIDTHS, responsiveSrcSet } from "@/lib/responsive-image";
 import { brandFallback } from "@/lib/public-apps";
 
@@ -39,15 +39,18 @@ export function GuestImage({
   /** Shown, at the identical size, when the property published no artwork. */
   fallback?: ReactNode;
 }) {
-  const srcSet = responsiveSrcSet(src, widths);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const renderSource = src && src !== failedSource ? src : null;
+  const srcSet = responsiveSrcSet(renderSource, widths);
   return (
     <span
       className={`relative block shrink-0 overflow-hidden bg-black/5 ${rounded} ${className}`}
       style={{ aspectRatio: `${width} / ${height}` }}
     >
-      {src ? (
+      {renderSource ? (
         <img
-          src={src}
+          src={renderSource}
+          onError={() => setFailedSource(renderSource)}
           {...(srcSet ? { srcSet, sizes: sizes ?? `${width}px` } : {})}
           alt={alt}
           width={width}

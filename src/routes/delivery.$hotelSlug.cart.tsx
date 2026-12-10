@@ -47,9 +47,9 @@ function CartPage() {
       <PublicEmptyState title="Your cart is empty" description="Save favourites for later or add something from the menu." action={<Link to="/delivery/$hotelSlug" params={{hotelSlug}} className="neo-commerce-primary">Browse menu</Link>} /> :
       <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="neo-commerce-surface divide-y divide-black/5">
-          {items.map(item=>{ const mi=(item["menu_items"] as Row|null)??menuById.get(String(item["menu_item_id"]))??{}; const qty=Number(item["quantity"]??1); return <article key={String(item["id"])} className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
+          {items.map(item=>{ const projected=menuById.get(String(item["menu_item_id"])); const mi=(item["menu_items"] as Row|null)??projected??{}; const qty=Number(item["quantity"]??1); return <article key={String(item["id"])} className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
             <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 text-slate-600">
-              {typeof mi["image_url"] === "string" && mi["image_url"] ? <img src={mi["image_url"]} alt="" loading="lazy" className="size-full object-cover" /> : <Utensils className="size-4" aria-hidden />}
+              {typeof projected?.["image_url"] === "string" && projected["image_url"] ? <img src={projected["image_url"]} alt="" loading="lazy" className="size-full object-cover" /> : <Utensils className="size-4" aria-hidden />}
             </div>
             <div className="min-w-0 flex-1"><h2 className="font-semibold text-slate-950">{String(mi["name"]??"Menu item")}</h2>
               {mi["base_price"] != null ? <p className="mt-1 text-sm text-slate-600">{money(mi["base_price"], currency)} base price</p> : null}

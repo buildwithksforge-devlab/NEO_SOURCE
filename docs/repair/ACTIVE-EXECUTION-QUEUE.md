@@ -17,6 +17,12 @@ After those two fixes, CI reached the SSR smoke and role test steps. The smoke j
 
 The Front Office reservation checks cover rate-plan selection, nightly pricing, property scope, duplicate deposit and payment protection, folio balance and checkout. Fresh-workspace tests cover provisioning and role reconciliation. Local UI tests cover the tested controls and route destinations without signing in to the deployed site.
 
+## Public apps — Mawimbi menu photos and property identity
+
+The published Mawimbi logo pointed to the hotel's homepage, which served HTML. The repair identifies a PNG used by the official site and updates only that stale property value. The new catalogue path allows the apps to display published dishes when the stock overlay times out. Orders still go through the normal stock guard. Private Menu Management photos resolve through a short-lived signed URL after a property, channel and item check. The apps inherit the published property palette and use the workspace's selected branding for missing values. The database projects named brand fields only.
+
+The local acceptance suite proved that draft items, unlisted properties, cross-tenant objects and staff receipt settings stay outside the anonymous catalogue. Managed acceptance requires migration `20261210190000`, the Horizon image endpoint and the matching Cloudflare build. Verify at least one Mawimbi photo from Menu Management and the hotel logo on the public app after release.
+
 ## Chain 4 — Payment method → confirmation → receipt → paid bill
 
 Paybill and Till direct channels are configured independently using the callback shortcode assigned by Safaricom and the mapped property receiving account. Paybill requires the POS order number as its account reference for an automatic evidence match. Till matches the receipt, amount, property and receiving account without requiring an order reference. Finance still reviews the match before posting. The review displays the provider-supplied payer name and transaction time when present. It never uses the booking name as provider evidence. The existing STK settings select one transaction type per workspace. Till STK requires an explicit Safaricom receiving number.

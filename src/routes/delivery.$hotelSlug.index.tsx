@@ -172,6 +172,9 @@ function DeliveryHome() {
       </div> : null}
 
       <section className="mt-6 space-y-6">
+        {menu.data?.some((item) => item["stock_checked"] === false) ? (
+          <p role="status" className="text-sm">Live stock is temporarily unavailable. Availability is checked when you place the order.</p>
+        ) : null}
         {settings.isError ? <PublicEmptyState title="Ordering options couldn’t load" description="Refresh to check whether delivery or collection is available." action={<BrandButton onClick={() => void settings.refetch()}>Retry</BrandButton>} /> : null}
         {settings.isSuccess && !modes.length ? <PublicEmptyState title="Ordering is closed" description="You can still browse the published menu." /> : null}
         {selectedItemId && menu.isSuccess && !selectedItem ? <PublicEmptyState title="This dish is unavailable for this menu" description="Choose another fulfilment option or browse the menu." action={<BrandButton onClick={() => changeSelectedItem()}>Browse menu</BrandButton>} /> : null}

@@ -173,6 +173,7 @@ export type PublicMenuItem = {
   base_price: number;
   tax_rate: number;
   image_url: string | null;
+  stock_checked?: boolean;
   prep_minutes: number | null;
   category_id: string | null;
   category_name: string | null;

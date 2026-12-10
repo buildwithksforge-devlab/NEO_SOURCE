@@ -149,6 +149,7 @@ function ExplorePage() {
   const catalogues = [roomMenu, collectionMenu, deliveryMenu];
   const menuPending = catalogues.some((menu) => menu.isLoading);
   const menuFailed = catalogues.some((menu) => menu.isError);
+  const stockPending = catalogues.some((menu) => menu.data?.some((row) => row["stock_checked"] === false));
   const dishes = [...new Map(catalogues.flatMap((menu) => menu.data ?? []).map((item) => [item["id"], item])).values()];
   const sellable = (rows: Record<string, unknown>[] | undefined) =>
     new Set((rows ?? []).filter((item) => item["availability"] === "available").map((item) => item["id"]));
@@ -331,6 +332,7 @@ function ExplorePage() {
             </div>
           ) : null}
 
+          {stockPending ? <p role="status" className="text-sm">Live stock is temporarily unavailable. Availability is checked when you place the order.</p> : null}
           {menuPending && !dishes.length ? (
             <div className="mt-6">
               <GuestRowsSkeleton rows={5} label="Loading the menu" />

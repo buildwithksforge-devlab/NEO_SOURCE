@@ -276,6 +276,12 @@ export default {
       return Response.redirect(url, 308);
     }
     try {
+      if (url.pathname.startsWith("/api/public/menu-image/")) {
+        const { servePublicMenuImage } = await import("./lib/public-menu-media.server");
+        return protectDynamicResponse(await servePublicMenuImage(
+          request, env && typeof env === "object" ? env as Record<string, unknown> : {},
+        ));
+      }
       const directMpesa = /^\/api\/public\/mpesa\/c2b-confirmation\/([^/]+)$/.exec(url.pathname);
       if (directMpesa?.[1]) {
         const backend = await forwardManagedMpesaCallback(

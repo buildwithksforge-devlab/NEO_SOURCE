@@ -18,6 +18,13 @@ if(!transferColumn.ok&&(![401,403].includes(transferColumn.status)||transferCode
 const uuid="00000000-0000-4000-8000-000000000000";
 const deliveryWorkspace=await fetch(`${origin}/rest/v1/rpc/neo_public_delivery_workspace`,{method:"POST",headers,body:JSON.stringify({_slug:""}),redirect:"manual",signal:AbortSignal.timeout(15000)});
 if(!deliveryWorkspace.ok||(await deliveryWorkspace.json())!==null)throw Error("Public Delivery publication routine installation check failed");
+for(const [name,body,expected] of [
+ ["neo_public_menu_catalogue",{_org:uuid,_branch:uuid,_fulfilment:"pickup",_item:uuid},"[]"],
+ ["neo_app_property_brand",{_branch:uuid},"null"],
+]){
+ const result=await fetch(`${origin}/rest/v1/rpc/${name}`,{method:"POST",headers,body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(15000)});
+ if(!result.ok||JSON.stringify(await result.json())!==expected)throw Error(`Public app routine installation check failed for ${name}`);
+}
 for(const [name,body] of [
  ["neo_recipe_sheet_save",{_recipe:{},_components:[],_attempt:null}],
  ["neo_minibar_post_once",{_folio:uuid,_location:uuid,_lines:[],_room:null,_notes:null,_attempt:null}],

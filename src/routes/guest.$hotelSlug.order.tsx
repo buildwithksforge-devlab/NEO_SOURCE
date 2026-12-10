@@ -332,6 +332,9 @@ function OrderPage() {
           <GuestSection
             title="Menu"
           >
+            {menu.data?.some((item) => item.stock_checked === false) ? (
+              <p role="status" className="mb-3 text-sm text-[var(--guest-muted)]">Live stock is temporarily unavailable. Availability is checked when you place the order.</p>
+            ) : null}
             {menu.isLoading ? (
               <div className="flex justify-center py-6">
                 <Loader2

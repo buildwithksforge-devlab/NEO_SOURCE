@@ -707,7 +707,8 @@ function Shell({
        <main className="mx-auto w-full max-w-4xl min-w-0 px-5 pb-20 pt-8">
          <div className="flex min-w-0 items-center gap-4">
            {property ? <BrandMark workspace={{ hotel_name: title, app_name: "Partner portal",
-             logo_url: property.media?.logo_url || property.logo_url, primary_color: primary, button_style: "rounded" }} /> : null}
+             logo_url: property.media?.logo_url || property.logo_url,
+             fallback_logo_url: property.fallback_logo_url || null, primary_color: primary, button_style: "rounded" }} /> : null}
            <Display className="min-w-0 break-words text-3xl sm:text-5xl">{title}</Display>
          </div>
         {section && onSection ? (

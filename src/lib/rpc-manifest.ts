@@ -208,8 +208,9 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_guest_request_transport: "authenticated",
   neo_transport_set_status: "authenticated",
   // Signed-out storefront browsing (published, available menu items only).
-  neo_public_menu: "anon",
   neo_public_menu_with_stock: "anon",
+  neo_public_menu_catalogue: "anon",
+  neo_app_property_brand: "anon",
   neo_partner_lpo_payload: "authenticated",
   neo_public_menu_modifiers: "authenticated",
   neo_guest_cart_add_item: "authenticated",

@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { guardPreview } from "@/lib/preview-mode";
 import { requireGuestOrderResult } from "@/lib/guest-order-result";
 import { resolvePublicWorkspace } from "@/lib/public-apps.functions";
+import { isPublicMenuChannel, publicMenuImageUrl } from "@/lib/public-menu-media";
 
 type Row = Record<string, unknown>;
 
@@ -138,14 +139,20 @@ export function usePublicMenu(
 }
 
 export async function loadPublicMenu(organizationId: string, branchId: string | null, fulfilment: string) {
+  if (!branchId || !isPublicMenuChannel(fulfilment)) return [];
   const args = { _org: organizationId, _branch: branchId, _fulfilment: fulfilment };
   const stock = await guardedRpc<Row[]>(sb, "neo_public_menu_with_stock", args);
-  // Support the existing published menu during an app-first database rollout.
-  const result = stock.error && ["PGRST202", "42883"].includes(stock.error.code ?? "")
-    ? await guardedRpc<Row[]>(sb, "neo_public_menu", args)
+  // The public catalogue observes the same publication boundary. An inventory
+  // timeout must not erase the menu, and checkout still checks physical stock.
+  const result = stock.error && ["57014", "PGRST202", "42883"].includes(stock.error.code ?? "")
+    ? await guardedRpc<Row[]>(sb, "neo_public_menu_catalogue", args)
     : stock;
   if (result.error) throw new Error(result.error.message);
-  return result.data ?? [];
+  return (result.data ?? []).map((row) => ({
+    ...row,
+    stock_checked: !stock.error,
+    image_url: publicMenuImageUrl(row["image_url"], organizationId, branchId, fulfilment, row["id"]),
+  })) as Row[];
 }
 
 
