@@ -15,6 +15,8 @@ The Front Office reservation checks cover rate-plan selection, nightly pricing, 
 
 ## Chain 4 — Payment method → confirmation → receipt → paid bill
 
+Paybill and Till direct channels are configured independently using the callback shortcode assigned by Safaricom and the mapped property receiving account. Paybill requires the POS order number as its account reference for an automatic evidence match. Till matches the receipt, amount, property and receiving account without requiring an order reference. Finance still reviews the match before posting. The review displays the provider-supplied payer name and transaction time when present. It never uses the booking name as provider evidence. The existing STK settings select one transaction type per workspace. Till STK requires an explicit Safaricom receiving number.
+
 | Method | What marks the bill paid or moves the balance |
 | --- | --- |
 | Cash | A cashier confirms receipt into the correct property till. POS submits the full tender and records change. A partial collection reduces only the confirmed amount. |

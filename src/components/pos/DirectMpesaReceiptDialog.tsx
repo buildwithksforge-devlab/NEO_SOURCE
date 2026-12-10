@@ -11,8 +11,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { useReceivingAccounts } from "@/lib/financial-accounts";
 import { guardedRpc } from "@/lib/rpc-guard";
 
-export function DirectMpesaReceiptDialog({ orderId, branchId, balance, onClose, onSubmitted }: {
+export function DirectMpesaReceiptDialog({ orderId, orderNumber, branchId, balance, onClose, onSubmitted }: {
   orderId: string;
+  orderNumber?: string | undefined;
   branchId: string | null;
   balance: number;
   onClose: () => void;
@@ -62,6 +63,10 @@ export function DirectMpesaReceiptDialog({ orderId, branchId, balance, onClose, 
             Use this when the customer already paid. The Cashier checks the money received before settling the bill.
           </DialogDescription>
         </DialogHeader>
+        <div className="space-y-1 text-sm text-muted-foreground">
+          {orderNumber ? <p>Paybill account reference — <strong>{orderNumber}</strong></p> : null}
+          <p>For a Till payment, use the Safaricom receipt code and the account that received the money.</p>
+        </div>
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
           if (valid && !submit.isPending) submit.mutate();

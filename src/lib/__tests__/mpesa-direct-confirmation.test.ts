@@ -10,6 +10,9 @@ const payload = {
   TransID: "qwerty1234",
   TransAmount: "2500.00",
   BillRefNumber: " pos-42 ",
+  TransTime: "20261210131501",
+  FirstName: "Test",
+  LastName: "Payer",
   MSISDN: "fixture-private-phone",
 };
 
@@ -27,12 +30,14 @@ describe("direct M-Pesa confirmation transport", () => {
     const response = await receiveDirectMpesaConfirmation(request(), token);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ResultCode: 0 });
-    expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("neo_mpesa_record_direct_notice", {
+    expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("neo_mpesa_record_direct_notice_v2", {
       _token_digest: expect.stringMatching(/^[a-f0-9]{64}$/),
       _receipt: "QWERTY1234",
       _amount: "2500.00",
       _shortcode: "123456",
       _bill_reference: "POS-42",
+      _transaction_at: "2026-12-10T10:15:01.000Z",
+      _payer_name: "Test Payer",
     });
   });
 

@@ -733,7 +733,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_mpesa_collection_start: "authenticated",
   neo_mpesa_guest_deposit_start: "authenticated",
   neo_mpesa_claim_dispatch: "service_role",
-  neo_mpesa_record_direct_notice: "service_role",
+  neo_mpesa_record_direct_notice_v2: "service_role",
   neo_delivery_guest_mpesa_start: "authenticated",
   neo_mpesa_can_collect: "authenticated",
   neo_mpesa_collection_status: "authenticated",

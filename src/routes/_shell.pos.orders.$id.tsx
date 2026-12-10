@@ -1055,6 +1055,7 @@ function OrderTerminal() {
             open={payOpen && roomTransfer.canCollect}
             onOpenChange={setPayOpen}
             orderId={data.id}
+            orderNumber={data.order_number}
             branchId={data.branch_id}
             balance={balance}
           />

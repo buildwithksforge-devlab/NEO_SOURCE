@@ -288,7 +288,11 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
     queryKey: ["mpesa-direct-matches", organizationId, user?.id, branchId],
     enabled: Boolean(organizationId && user && rows.some((row) => row.can_approve)),
     queryFn: async () => {
-      const { data, error } = await guardedRpc<{ request_id: string; has_bill_reference: boolean }[]>(
+      const { data, error } = await guardedRpc<{
+        request_id: string; channel_type: "paybill" | "till" | "legacy";
+        transaction_at: string | null; received_at: string;
+        payer_name: string | null; account_name: string | null;
+      }[]>(
         supabase, "neo_mpesa_direct_notice_matches", { _branch: branchId },
       );
       if (error) throw error;
@@ -324,7 +328,9 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
       {!queue.isPending && !queue.isError && rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No receipts awaiting review in your scope.</p>
       ) : null}
-      {!queue.isError ? rows.map((row) => (
+      {!queue.isError ? rows.map((row) => {
+        const notice = notices.data?.find((entry) => entry.request_id === row.request_id);
+        return (
         <article key={row.request_id} className="space-y-3 rounded-xl border border-border p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -336,11 +342,21 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
             </span>
           </div>
           <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{row.evidence}</p>
-          {notices.data?.some((notice) => notice.request_id === row.request_id) ? (
-            <p className="text-sm">
-              Incoming Paybill/Till notice matches the receipt, amount and receiving account.
-              Confirm the money received before approving.
-            </p>
+          {notice ? (
+            <div className="space-y-1 text-sm">
+              <p>Safaricom status — {notice.channel_type === "paybill" ? "Paybill receipt and bill reference matched" :
+                notice.channel_type === "till" ? "Till receipt matched" : "Receipt matched to an unclassified channel"}</p>
+              {notice.account_name ? <p>Receiving account — {notice.account_name}</p> : null}
+              {notice.transaction_at || notice.received_at ? <p>
+                {notice.transaction_at ? "Safaricom transaction time" : "Notice received"} — {new Intl.DateTimeFormat("en-KE", {
+                  dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi",
+                }).format(new Date(notice.transaction_at ?? notice.received_at))}
+              </p> : null}
+              {notice.payer_name ? <p>Payer name from Safaricom — {notice.payer_name}</p> : null}
+              <p>NEØ posting — awaiting independent review.</p>
+            </div>
+          ) : !notices.isPending && !notices.isError && row.can_approve ? (
+            <p className="text-sm text-muted-foreground">No matching Safaricom confirmation. Check the receiving account evidence.</p>
           ) : null}
           {row.execution_error ? (
             <p className="text-sm text-destructive">{row.execution_error}</p>
@@ -376,7 +392,8 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
             <p className="text-xs text-muted-foreground">Awaiting cashier or authorized supervisor review.</p>
           )}
         </article>
-      )) : null}
+        );
+      }) : null}
     </section>
   );
 }

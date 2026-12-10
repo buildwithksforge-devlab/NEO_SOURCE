@@ -1,4 +1,5 @@
 import { trustedRpc } from "@/lib/rpc-guard";
+import { darajaTransactionDate } from "@/lib/mpesa.server";
 
 const MAX_BODY_BYTES = 8192;
 const encoder = new TextEncoder();
@@ -43,6 +44,11 @@ export async function receiveDirectMpesaConfirmation(request: Request, token: st
   const receipt = String(payload["TransID"] ?? "").trim().toUpperCase();
   const amount = String(payload["TransAmount"] ?? "").trim();
   const billReference = String(payload["BillRefNumber"] ?? "").trim().toUpperCase();
+  const payerName = ["FirstName", "MiddleName", "LastName"]
+    .map((field) => payload[field])
+    .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+    .map((value) => value.trim())
+    .join(" ");
   if (!/^[0-9]{5,12}$/.test(shortcode) || !/^[A-Z0-9]{8,16}$/.test(receipt) ||
       !/^\d{1,9}(\.\d{1,2})?$/.test(amount) || billReference.length > 80) {
     return new Response("Invalid confirmation", { status: 422 });
@@ -51,9 +57,11 @@ export async function receiveDirectMpesaConfirmation(request: Request, token: st
     const digest = await crypto.subtle.digest("SHA-256", encoder.encode(token));
     const tokenDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2,"0")).join("");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data, error } = await trustedRpc(supabaseAdmin, "neo_mpesa_record_direct_notice", {
+    const { data, error } = await trustedRpc(supabaseAdmin, "neo_mpesa_record_direct_notice_v2", {
       _token_digest: tokenDigest, _shortcode: shortcode, _receipt: receipt,
       _amount: amount, _bill_reference: billReference || null,
+      _transaction_at: darajaTransactionDate(payload["TransTime"]),
+      _payer_name: payerName.length > 0 && payerName.length <= 100 ? payerName : null,
     });
     if (error) return new Response("Confirmation intake unavailable", { status: 503 });
     if (data === "denied") return new Response("Unauthorized", { status: 401 });

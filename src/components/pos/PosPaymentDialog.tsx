@@ -39,12 +39,14 @@ export function PaymentDialog({
   open,
   onOpenChange,
   orderId,
+  orderNumber,
   branchId,
   balance,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   orderId: string;
+  orderNumber?: string | undefined;
   branchId: string | null;
   balance: number;
 }) {
@@ -119,7 +121,7 @@ export function PaymentDialog({
     routeCash.isPending;
 
   if (directReceipt && open) {
-    return <DirectMpesaReceiptDialog orderId={orderId} branchId={branchId} balance={balance}
+    return <DirectMpesaReceiptDialog orderId={orderId} orderNumber={orderNumber} branchId={branchId} balance={balance}
       onClose={() => setDirectReceipt(false)} onSubmitted={() => {
         setDirectReceipt(false);
         onOpenChange(false);

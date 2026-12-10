@@ -34,6 +34,7 @@ for(const [name,body] of [
  ["neo_pos_submit_direct_mpesa_receipt",{_order:uuid,_account:uuid,_amount:0,_receipt:"",_evidence:""}],
  ["neo_mpesa_direct_notice_matches",{_branch:uuid}],
  ["neo_mpesa_record_direct_notice",{_token_digest:"",_shortcode:"",_receipt:"",_amount:0,_bill_reference:null}],
+ ["neo_mpesa_record_direct_notice_v2",{_token_digest:"",_shortcode:"",_receipt:"",_amount:0,_bill_reference:null,_transaction_at:null,_payer_name:null}],
  ["neo_pos_department_menu_availability",{_branch:uuid,_channel:"delivery"}],
  ["neo_guest_active_stay",{_org:uuid,_branch:uuid}],
  ["neo_guest_my_stays",{_org:uuid,_branch:uuid}],

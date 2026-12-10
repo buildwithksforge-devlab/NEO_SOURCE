@@ -102,14 +102,15 @@ export async function loadMpesaCredentials(
   const consumerKey = String(row["consumer_key"] ?? "").trim();
   const consumerSecret = String(row["consumer_secret"] ?? "").trim();
   const passkey = String(row["passkey"] ?? "").trim();
+  const transactionType = String(row["transaction_type"] ?? "CustomerPayBillOnline");
   if (!shortCode || !consumerKey || !consumerSecret || !passkey) return null;
   return {
     organizationId,
     environment:
       String(row["environment"] ?? "sandbox") === "production" ? "production" : "sandbox",
     shortCode,
-    partyB: String(row["party_b"] ?? "").trim() || shortCode,
-    transactionType: String(row["transaction_type"] ?? "CustomerPayBillOnline"),
+    partyB: String(row["party_b"] ?? "").trim() || (transactionType === "CustomerPayBillOnline" ? shortCode : ""),
+    transactionType,
     accountReference: (row["account_reference"] as string | null) ?? null,
     consumerKey,
     consumerSecret,
@@ -186,6 +187,16 @@ export async function stkPush(
       ok: false,
       status: "invalid-amount",
       detail: "M-Pesa requires a whole KES amount greater than zero. No prompt was sent.",
+    };
+  }
+  const paybill = creds.transactionType === "CustomerPayBillOnline";
+  const till = creds.transactionType === "CustomerBuyGoodsOnline";
+  if ((!paybill && !till) || !/^\d{5,12}$/.test(creds.shortCode) || !/^\d{5,12}$/.test(creds.partyB) ||
+      (paybill && creds.partyB !== creds.shortCode)) {
+    return {
+      ok: false,
+      status: "configuration",
+      detail: "Check the Daraja transaction type and receiving numbers. Paybill uses its short code for Party B. Till requires the receiving number assigned by Safaricom. No prompt was sent.",
     };
   }
   const tokenResult = await darajaToken(creds);

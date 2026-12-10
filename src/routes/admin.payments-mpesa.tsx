@@ -431,13 +431,18 @@ function MpesaAdminPage() {
             />
           </div>
           <div className="grid gap-1.5">
-            <Label htmlFor="mp-partyb">Party B (store number)</Label>
+            <Label htmlFor="mp-partyb">Party B (receiving number)</Label>
             <Input
               id="mp-partyb"
               value={partyB}
               onChange={(e) => setPartyB(e.target.value)}
-              placeholder="Same as short code unless a till"
+              placeholder={transactionType === "CustomerBuyGoodsOnline" ? "Safaricom Till receiving number" : "Paybill business short code"}
             />
+            <p className="text-xs text-muted-foreground">
+              {transactionType === "CustomerBuyGoodsOnline"
+                ? "Enter the receiving number assigned for this Till. It may differ from the business short code."
+                : "For Paybill, use the business short code as the receiving number."}
+            </p>
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="mp-account">Default account reference</Label>
