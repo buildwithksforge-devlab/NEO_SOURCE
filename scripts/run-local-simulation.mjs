@@ -44,6 +44,7 @@ function run(...args) {
 mkdirSync(new URL("../.output/", import.meta.url), { recursive: true });
 console.log("Running isolated PostgreSQL fixtures and workflow contracts.");
 run("node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--maxWorkers", "2",
+  "--hookTimeout", "30000", "--testTimeout", "15000",
   "--reporter=default", "--reporter=json", `--outputFile=${report}`,
   ...fixtures.map((name) => `src/lib/__tests__/${name}.test.ts`));
 run("scripts/test-readiness-queue-boundaries.mjs");

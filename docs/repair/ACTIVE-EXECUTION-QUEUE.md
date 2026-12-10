@@ -1,5 +1,18 @@
 # Active execution queue
 
+## Code and test acceptance — 10 December 2026
+
+| Chain | Local and managed evidence | Remaining acceptance |
+| --- | --- | --- |
+| 1. Waiter → stations → cashier → Stock and Finance | POS route, menu eligibility, station routing, stock replay, cashier payment, receipt and posting checks passed in fixtures. The managed Bar scan found 54 mixed orders, zero lines shared across Bar and other stations, zero duplicate Bar tickets per order, station and course, and the expected POS totals contract. | Save a signed-in mixed order through preparation, service, stock deduction, cashier settlement and Finance in a fresh workspace. |
+| 2. Department → Stores → Procurement → Supplier → Receiving → Finance | Isolated tests cover partial issue, the property-scoped shortage, quotation gating, supplier visibility, receiving review, accepted stock and payable settlement. Local quotation and receiving screens exercised the controls and the saved GRN and purchase-history links. The managed scan found zero existing requisitions matching the complete selected quotation, posted GRN, paid invoice and posted settlement journal join. | Save one linked managed procurement run. |
+| 3. Restaurant, guest folio and event collections → shift close | Local cashier, Front Office amount and recovery, Events collection, posting and business-day controls passed. The selected cashier shortcuts follow permissions. The managed scan found zero existing closed zero-variance shifts with confirmed receipts from all three bill types. | Save all three receipts on one signed-in shift in a fresh workspace. |
+| 4. Tender → verification → receipt → paid balance | Local tests cover submitted cash and change, standalone card, pending and confirmed payments, verified M-Pesa notices, duplicate protection, late-payment accounting, receipt and journal evidence. The Events and Delivery manual provider guards are installed in the shared database. | Verify approved provider connections and one signed-in bill-to-journal run. |
+
+The full local workflow suite passed 821 tests and 27 readiness checks. The separate UI and navigation batch passed 131 tests. The additional focused batch passed 215 tests and skipped five checks that require a direct PostgreSQL connection. The equivalent Bar checks were run through the managed SQL editor. These batches overlap.
+
+The Front Office reservation checks cover rate-plan selection, nightly pricing, property scope, duplicate deposit and payment protection, folio balance and checkout. Fresh-workspace tests cover provisioning and role reconciliation. Local UI tests cover the tested controls and route destinations without signing in to the deployed site.
+
 ## Chain 4 — Payment method → confirmation → receipt → paid bill
 
 | Method | What marks the bill paid or moves the balance |
@@ -13,7 +26,7 @@
 | Corporate credit and room charge | Review the destination receivable or guest folio and verify collection there. The POS room transfer changes the source bill status without receiving money. |
 | Voucher and OTA prepaid | These are recorded references on supported bills. A voucher redemption or OTA payout requires the corresponding external evidence. |
 
-Cloudflare preview build `82e9d9fa7f52af1a` from `336aaeb` is live. The exact build served POS, Finance Collections, Events Payments, New Reservation and Simulation. TypeScript, smoke tests, the guarded release and the expanded local suite of 820 tests plus 27 readiness checks passed. The manual provider guard in `20261210120000_require_verified_provider_on_manual_bills.sql` passed a separate isolated PostgreSQL rehearsal. The live definition check found both installation points and confirmed the new guard is pending approval and installation.
+Cloudflare preview build `82e9d9fa7f52af1a` from `336aaeb` is live. The exact build served POS, inventory requisitions, Procurement, Finance Collections, Events Payments, New Reservation and Simulation. The migration `20261210120000_require_verified_provider_on_manual_bills.sql` passed its isolated PostgreSQL test and the managed rollback rehearsal. It was then installed on both target commands. The rehearsal verified identical owners, grants and security-definer settings. The post-install read confirmed both commands retain authenticated execution with zero anonymous execution grants.
 
 The managed run must save the same source bill, payment attempt, confirmation, receipt, journal and final balance. Repeat with a partial payment and a replay. The managed database showed zero enabled Paybill or Till channels, zero applied production STK transactions in the previous 30 days, and zero approved production integrated card or QR connections. Each newly created QA workspace must exercise its own tills and readiness configuration.
 
