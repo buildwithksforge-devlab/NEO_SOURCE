@@ -13,9 +13,9 @@
 | Corporate credit and room charge | Review the destination receivable or guest folio and verify collection there. The POS room transfer changes the source bill status without receiving money. |
 | Voucher and OTA prepaid | These are recorded references on supported bills. A voucher redemption or OTA payout requires the corresponding external evidence. |
 
-The expanded local workflow suite passed 820 tests and 27 readiness checks. The manual provider guard in `20261210120000_require_verified_provider_on_manual_bills.sql` passed a separate isolated PostgreSQL rehearsal. Its managed database installation is tracked separately.
+Cloudflare preview build `82e9d9fa7f52af1a` from `336aaeb` is live. The exact build served POS, Finance Collections, Events Payments, New Reservation and Simulation. TypeScript, smoke tests, the guarded release and the expanded local suite of 820 tests plus 27 readiness checks passed. The manual provider guard in `20261210120000_require_verified_provider_on_manual_bills.sql` passed a separate isolated PostgreSQL rehearsal. The live definition check found both installation points and confirmed the new guard is pending approval and installation.
 
-The managed run must save the same source bill, payment attempt, confirmation, receipt, journal and final balance. Repeat with a partial payment and a replay. Safaricom is sandbox-only and no production Paybill or Till is mapped. Integrated card and QR need a configured processor and a confirmed callback before either is certified. Each newly created QA workspace must exercise its own tills and readiness configuration.
+The managed run must save the same source bill, payment attempt, confirmation, receipt, journal and final balance. Repeat with a partial payment and a replay. The managed database showed zero enabled Paybill or Till channels, zero applied production STK transactions in the previous 30 days, and zero approved production integrated card or QR connections. Each newly created QA workspace must exercise its own tills and readiness configuration.
 
 ## Procurement and cashier acceptance — 10 December 2026
 
