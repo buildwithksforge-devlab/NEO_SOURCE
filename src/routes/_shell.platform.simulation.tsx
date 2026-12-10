@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { SectionCard, StatCard } from "@/components/common/DataDisplay";
+import { sanitizeErrorMessage } from "@/components/common/StateSystem";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -237,7 +238,7 @@ function SimulationCentre() {
               onClick={() =>
                 create.mutate(undefined, {
                   onSuccess: () => toast.success("Test environment created"),
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -253,7 +254,7 @@ function SimulationCentre() {
                     setFilter("attention");
                     toast.success("System test finished");
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -280,7 +281,7 @@ function SimulationCentre() {
                         `Cleanup incomplete: ${result.problems.slice(0, 2).join("; ") || "verification failed"}`,
                       );
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -293,13 +294,13 @@ function SimulationCentre() {
         {create.isError ? (
           <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
             <p className="font-medium">Test environment creation failed</p>
-            <p className="mt-1 text-muted-foreground">{create.error.message}</p>
+            <p className="mt-1 text-muted-foreground">{sanitizeErrorMessage(create.error)}</p>
           </div>
         ) : null}
         {run.isError ? (
           <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
             <p className="font-medium">Simulation could not return a final result</p>
-            <p className="mt-1 text-muted-foreground">{run.error.message}</p>
+            <p className="mt-1 text-muted-foreground">{sanitizeErrorMessage(run.error)}</p>
           </div>
         ) : null}
         {service.isPending ? <p role="status" className="mb-3 text-sm text-muted-foreground">Checking the test registry…</p> : null}
@@ -307,7 +308,7 @@ function SimulationCentre() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
             <p role={cannotReachRegistry || service.isError ? "alert" : "status"}>
               {service.data?.issue ? simulationConnectionActions[service.data.issue]
-                : service.isError ? (service.error.message || "The Simulation server connection could not be verified.")
+                : service.isError ? sanitizeErrorMessage(service.error)
                 : "The server can read the isolated test registry."}
             </p>
             <Button size="sm" variant="outline" onClick={() => void service.refetch()} disabled={service.isFetching}>Recheck connection</Button>
