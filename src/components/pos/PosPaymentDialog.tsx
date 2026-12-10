@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { cashTender } from "@/lib/pos-payment-display";
 import { useRequestPosCashPayment, useTillContext } from "@/lib/cash-routing";
@@ -51,6 +52,7 @@ export function PaymentDialog({
   balance: number;
 }) {
   const record = useRecordPayment();
+  const cache = useQueryClient();
   // Cash never settles straight from the billing screen: it follows the same
   // request → cashier confirmation path as folio billing, so the notes are
   // always attributed to a named, open till.
@@ -85,6 +87,23 @@ export function PaymentDialog({
   const [providerAttemptStarted, setProviderAttemptStarted] = useState(false);
   const [qr, setQr] = useState<{ payload: string | null; imageUrl: string | null } | null>(null);
   const intent = usePaymentIntentStatus(intentId);
+  const providerConfirmed = intent.data?.ok === true &&
+    ["confirmed", "posted"].includes(intent.data.state ?? "");
+  useEffect(() => {
+    if (providerConfirmed) {
+      void cache.invalidateQueries({ queryKey: ["pos"] });
+      void cache.invalidateQueries({ queryKey: ["finance"] });
+    }
+  }, [cache, providerConfirmed]);
+  useEffect(() => {
+    if (open || !providerConfirmed) return;
+    providerAttemptLock.current = false;
+    setProviderAttemptStarted(false);
+    setIntentId(null);
+    setIntentProblem(null);
+    setQr(null);
+    setAttemptKey(crypto.randomUUID());
+  }, [open, providerConfirmed]);
   const definition = paymentMethod(method);
   const readiness = usePaymentReadiness();
   const providerReady =
@@ -329,7 +348,10 @@ export function PaymentDialog({
               starting another collection; closing this dialog does not cancel the attempt.
             </p>
           ) : null}
-          {qr ? <QrPaymentPanel payload={qr.payload} imageUrl={qr.imageUrl} /> : null}
+          {qr && !providerConfirmed ? <QrPaymentPanel payload={qr.payload} imageUrl={qr.imageUrl} /> : null}
+          {intentId && (intent.isError || intent.data?.ok === false) ? (
+            <p role="alert" className="text-sm text-destructive">The processor status could not be loaded. Keep this payment and check its status again.</p>
+          ) : null}
           {intentId && intent.data?.ok ? (
             <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
               Request sent to the {titleCase(method.replace("-", " "))}. Current answer:{" "}
@@ -337,7 +359,12 @@ export function PaymentDialog({
                 {titleCase(String(intent.data.state ?? "requested").replace("_", " "))}
               </strong>
               . {intent.data.detail ?? ""}
+              {intent.data.provider_reference ? ` Processor reference ${intent.data.provider_reference}.` : ""}
             </p>
+          ) : null}
+          {intentId && !providerConfirmed ? (
+            <Button type="button" variant="outline" disabled={intent.isFetching}
+              onClick={() => void intent.refetch()}>Check processor status</Button>
           ) : null}
           {external && canManualConfirm ? (
             <div className="grid gap-2 rounded-lg border border-border p-3">

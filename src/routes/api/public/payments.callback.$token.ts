@@ -49,6 +49,12 @@ export const Route = createFileRoute("/api/public/payments/callback/$token")({
           return new Response("Invalid payload", { status: 400 });
         }
 
+        const { forwardGatewayOutcome, gatewayCallbackMode } =
+          await import("@/lib/managed-gateway-callback.server");
+        const callbackMode = gatewayCallbackMode(request);
+        if (callbackMode === "disabled") return new Response("Managed callback is disabled", { status: 503 });
+        if (callbackMode === "managed") return forwardGatewayOutcome(token, { outcome, reference, detail });
+
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const admin = supabaseAdmin as unknown as {
           rpc: (
@@ -62,7 +68,7 @@ export const Route = createFileRoute("/api/public/payments/callback/$token")({
           _outcome: outcome,
           _provider_reference: reference,
           _detail: detail,
-          _payload: body as Record<string, unknown>,
+          _payload: { outcome, reference, detail },
         });
 
         if (applied.error) return new Response("Could not apply result", { status: 500 });
@@ -75,7 +81,10 @@ export const Route = createFileRoute("/api/public/payments/callback/$token")({
         };
         if (!result.ok) {
           const status = result.reason === "unknown_token" ? 401 : 409;
-          return Response.json({ ok: false, reason: result.reason }, { status });
+          return Response.json({
+            ok: false, reason: result.reason,
+            ...(result.refund_reconciliation_required ? { refund_reconciliation_required: true } : {}),
+          }, { status });
         }
         return Response.json({
           ok: true,

@@ -46,7 +46,7 @@ export async function processAuthenticatedMpesaCallback(
 
         const txn = await admin
           .from("mpesa_transactions")
-          .select("id, applied_at, amount, merchant_request_id")
+          .select("id, status, applied_at, amount, merchant_request_id")
           .eq("organization_id", organizationId)
           .eq("checkout_request_id", parsed.checkoutRequestId)
           .maybeSingle();
@@ -68,7 +68,7 @@ export async function processAuthenticatedMpesaCallback(
           return new Response("Transaction tracking is not ready", { status: 503 });
         }
 
-        if (txn.data.applied_at) return ACK();
+        if (txn.data.applied_at && txn.data.status === "success") return ACK();
 
         const { loadMpesaCredentials, stkQuery, darajaResultCode } =
           await import("@/lib/mpesa.server");

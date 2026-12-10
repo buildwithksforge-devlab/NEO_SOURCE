@@ -11,6 +11,22 @@ export function mpesaObservationInterval(status: unknown, appliedAt: string | nu
  return status === 'success' && appliedAt ? false : 4000;
 }
 
+export function shouldCheckDelayedMpesa(
+  attempt: {
+    status: string;
+    applied_at: string | null;
+    checkout_request_id: string | null;
+    created_at: string;
+    last_query_at: string | null;
+  },
+  now: number,
+): boolean {
+  return !attempt.applied_at && Boolean(attempt.checkout_request_id)
+    && ["initiated", "pending", "unknown"].includes(attempt.status)
+    && now - Date.parse(attempt.created_at) >= 30_000
+    && (!attempt.last_query_at || now - Date.parse(attempt.last_query_at) >= 60_000);
+}
+
 export function mpesaSupportsTotal(amount: unknown, currency: string): boolean {
  return (typeof amount === 'number' || (typeof amount === 'string' && amount.trim() !== ''))
   && currency === 'KES' && Number.isSafeInteger(Number(amount)) && Number(amount) > 0;

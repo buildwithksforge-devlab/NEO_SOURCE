@@ -21,6 +21,7 @@ type Insert = Record<string, unknown>;
 const inserts: { table: string; row: Insert }[] = [];
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 let transactionOwnerOrg = "org-1";
+let appliedTimeout = false;
 let applyResult: { data: unknown; error: { message: string } | null } = {
   data: { applied: true, status: "success" },
   error: null,
@@ -51,7 +52,8 @@ function makeAdmin() {
             ? {
                 data: {
                   id: "txn-1",
-                  applied_at: null,
+                  status: appliedTimeout ? "timeout" : "pending",
+                  applied_at: appliedTimeout ? "2026-08-30T09:40:00Z" : null,
                   amount: 2500,
                   merchant_request_id: "mr-1",
                 },
@@ -140,6 +142,7 @@ describe("M-Pesa STK callback", () => {
     inserts.length = 0;
     rpcCalls.length = 0;
     transactionOwnerOrg = "org-1";
+    appliedTimeout = false;
     queryState.resultCode = "0";
     queryState.unavailable = false;
     applyResult = { data: { applied: true, status: "success" }, error: null };
@@ -191,6 +194,14 @@ describe("M-Pesa STK callback", () => {
     queryState.resultCode = "1032";
     await post("tenant-token-1234567890", payload(1032));
     expect(rpcCalls[0]!.args["_result_code"]).toBe(1032);
+  });
+
+  it("verifies a late successful callback after an earlier applied timeout", async () => {
+    appliedTimeout = true;
+    const res = await post("tenant-token-1234567890", payload(0));
+    expect(res.status).toBe(200);
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0]?.args).toMatchObject({ _result_code: 0, _receipt: "SFG1A2B3C4" });
   });
 
   it("rejects a successful callback whose amount only matches after rounding", async () => {
