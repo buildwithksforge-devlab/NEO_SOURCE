@@ -117,15 +117,27 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
       .select("status, counted_cash, variance, closed_at")
       .eq("id", shiftId)
       .maybeSingle();
-    const shift = row as { status: string; variance: number | null; closed_at: string | null } | null;
-    t.must("the till is closed", shift?.status !== "open", "closed", shift?.status);
-    t.check("closing is timestamped", Boolean(shift?.closed_at));
-    t.check("a counted variance is held", shift?.variance !== undefined);
+    t.must("the till is closed and timestamped", row?.status === "closed" && Boolean(row.closed_at), "closed", row?.status);
+    t.must("counted cash matches expected cash with zero variance",
+      row?.counted_cash != null && Math.round(Number(row.counted_cash) * 100) === Math.round(expected * 100) &&
+      row.variance != null && Number(row.variance) === 0, expected, row?.counted_cash);
 
     const { data: recon, error: reconError } = await rpc(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId });
     if (reconError) throw new Error(`Reconciliation failed: ${reconError.message}`);
     t.note("reconciliation", JSON.stringify(recon).slice(0, 400));
     t.must("a reconciliation is produced", Boolean(recon));
+    if (ctx.state["linkedEventReceiptId"]) {
+      const evidence = recon as {
+        shift_id?: string;
+        pos_receipts?: { payment_id: string }[];
+        folio_receipts?: { payment_id: string }[];
+      } | null;
+      t.must("the closed shift retains the same POS, folio and event receipts",
+        evidence?.shift_id === ctx.state["linkedCollectionShiftId"] &&
+        evidence?.pos_receipts?.some((receipt) => receipt.payment_id === ctx.state["linkedPosReceiptId"]) === true &&
+        evidence?.folio_receipts?.some((receipt) => receipt.payment_id === ctx.state["routedPaymentId"]) === true &&
+        evidence?.folio_receipts?.some((receipt) => receipt.payment_id === ctx.state["linkedEventReceiptId"]) === true);
+    }
   });
 
   await rec.run("Finance controls", 12, "till.close.repeat", "Closing the same till twice changes nothing", async (t) => {

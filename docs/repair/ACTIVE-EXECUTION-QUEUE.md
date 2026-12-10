@@ -1,5 +1,12 @@
 # Active execution queue
 
+## Procurement and cashier acceptance — 10 December 2026
+
+- Cloudflare build `ec7b73fcdf7fa7e7` is live from `a19f8c1`. The shared database now restricts shortage handoff to the requisition property, serializes it with stock issue, and requires a recommended quotation before raising the LPO. The managed rollback rehearsal and post-install checks passed. POS and procurement still need the saved linked run in a fresh QA pair.
+- Front Office and new-workspace checks passed 188 tests. Coverage includes nightly pricing, saved booking totals, distinguishing pending collections from confirmed payments, applying a deposit once, folio transfers, and checkout. The updated Simulation requests the real Front Office quote, verifies the saved booking amount, and checks that the confirmed receipt reduces the folio balance by the exact amount.
+- The cashier acceptance case verifies POS, folio and event receipts in the same till, retries the event collection, checks its posted journal, and verifies the till closes with a zero cash variance while retaining those receipts. This is a simulated cash test in the QA property.
+- Horizon publication and the signed-in QA run remain open. Automatic approval review reported an out-of-credits error at the Horizon publication step. The NEØ browser requires a workspace administrator session.
+
 ## Mixed POS bill verification — 10 December 2026
 
 - Cloudflare build `df14fdde31bbdc38` is live from `a3e67b8`. The Horizon runner-only update `e0ebca3a` was synced and published. TypeScript, Cloudflare smoke, the managed API preflight and both public addresses passed their checks.

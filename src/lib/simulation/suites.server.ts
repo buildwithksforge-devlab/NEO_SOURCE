@@ -93,21 +93,32 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
   });
 
   await rec.run("Guest → Reservation", 1, "reservation.created", "Reservation is created and is repeat-safe", async (t) => {
+    const arrival = today();
+    const departure = plusDays(1);
+    const quote = (await expectOk(reception, "pms_quote_rate", {
+      _rate_plan: ctx.a.seed["ratePlanId"], _arrival: arrival, _departure: departure, _adults: 2, _children: 0,
+    })) as { ok?: boolean; nights?: number; nightly_rate?: number; tax_amount?: number; total_amount?: number } | null;
+    t.must("one night at KES 10,000 plus KES 1,600 tax quotes KES 11,600",
+      quote?.ok === true && Number(quote.nights) === 1 && Number(quote.nightly_rate) === 10000 &&
+      Number(quote.tax_amount) === 1600 && Number(quote.total_amount) === 11600, 11600, quote?.total_amount);
     const payload = {
       branch_id: ctx.a.branchId,
       customer_id: ctx.state["customerId"],
       booking_source: "direct",
       reservation_type: "individual",
-      arrival_date: today(),
-      departure_date: plusDays(1),
+      arrival_date: arrival,
+      departure_date: departure,
+      nights: quote?.nights,
       adults: 2,
       children: 0,
       room_type_id: ctx.a.seed["roomTypeId"],
       rate_plan_id: ctx.a.seed["ratePlanId"],
-      nightly_rate: 10000,
-      tax_amount: 1600,
-      total_amount: 11600,
-      balance: 11600,
+      nightly_rate: quote?.nightly_rate,
+      rate_source: "rate-plan",
+      rate_quoted_amount: quote?.nightly_rate,
+      tax_amount: quote?.tax_amount,
+      total_amount: quote?.total_amount,
+      balance: quote?.total_amount,
       status: "tentative",
     };
     const key = `${ctx.runRef}-reservation`;
@@ -117,14 +128,24 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
     })) as { ok: boolean; id: string; confirmation_number: string; idempotent: boolean };
     t.must("reservation created", first?.ok === true);
     t.must("confirmation number issued", Boolean(first.confirmation_number));
-    ctx.state["reservationId"] = first.id;
     ctx.rec.artifact("reservations", first.id);
 
     const repeat = (await expectOk(reception, "neo_reservation_create", {
       _payload: payload,
       _idempotency_key: key,
     })) as { idempotent: boolean; id: string };
-    t.check("repeating the same request does not duplicate", repeat.idempotent === true && repeat.id === first.id);
+    t.must("repeating the same request does not duplicate", repeat.idempotent === true && repeat.id === first.id);
+    const { data: saved, error: savedError } = await reception.from("reservations")
+      .select("nights, nightly_rate, tax_amount, total_amount, balance, deposit_paid")
+      .eq("id", first.id).eq("branch_id", ctx.a.branchId).single();
+    if (savedError) throw new Error(savedError.message);
+    t.must("the reservation saves the quote and full unpaid booking balance", Number(saved?.nights) === 1 &&
+      Number(saved?.nightly_rate) === Number(quote?.nightly_rate) && Number(saved?.tax_amount) === Number(quote?.tax_amount) &&
+      Number(saved?.total_amount) === Number(quote?.total_amount) && Number(saved?.balance) === Number(quote?.total_amount) &&
+      Number(saved?.deposit_paid) === 0);
+    ctx.state["reservationId"] = first.id;
+    t.note("booking_total", saved?.total_amount);
+    t.note("booking_balance", saved?.balance);
     t.note("confirmation_number", first.confirmation_number);
     t.note("reservation_id", first.id);
   });
@@ -467,7 +488,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       await expectOk(cashier, "cash_open_shift", { _branch: ctx.a.branchId, _station: null, _float: SIMULATION_OPENING_FLOAT });
       shiftId = await readTill();
     }
-    t.must("the cashier has an open till at this property", Boolean(shiftId));
+    if (!shiftId) throw new Error("The cashier has no open till at this property.");
     const reconcile = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
     const before = await reconcile();
     const pay = async () => (await expectOk(cashier, "neo_cash_request_pos_payment", {
@@ -476,7 +497,9 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       _idempotency_key: `${ctx.runRef}-same-pos-bill`,
     })) as { status?: string; payment_id?: string; receipt_number?: string };
     const receipt = await pay();
-    t.must("cashier received one confirmed receipt", receipt.status === "confirmed" && Boolean(receipt.payment_id && receipt.receipt_number));
+    if (receipt.status !== "confirmed" || !receipt.payment_id || !receipt.receipt_number) {
+      throw new Error("The cashier did not receive a confirmed POS receipt.");
+    }
     const replay = await pay();
     t.must("the same cash attempt replays the same receipt", replay.payment_id === receipt.payment_id && replay.receipt_number === receipt.receipt_number);
     const { data: paid, error: paidError } = await cashier.from("pos_orders")
@@ -508,6 +531,8 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     t.note("receipt_number", receipt.receipt_number);
     t.note("journal_number", journal?.journal_number);
     t.note("shift_id", shiftId);
+    ctx.state["linkedCollectionShiftId"] = shiftId;
+    ctx.state["linkedPosReceiptId"] = receipt.payment_id;
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waitress is told the food is ready", async (t) => {
@@ -1041,6 +1066,14 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("id", requestId).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).maybeSingle();
     if (pendingError) throw new Error(`Could not verify the pending cash request: ${pendingError.message}`);
     t.must("pending request has no payment or receipt", pending?.status === "pending" && !pending.payment_id && !pending.receipt_number);
+    const readBalance = async () => {
+      const { data, error } = await ctx.admin.from("folios").select("balance")
+        .eq("id", folioId).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).single();
+      if (error || data?.balance == null) throw new Error(error?.message ?? "The test folio balance is missing.");
+      return Math.round(Number(data.balance) * 100);
+    };
+    const originalBalance = Math.round(Number(folio.balance) * 100);
+    t.must("a pending cash request leaves the folio balance unchanged", await readBalance() === originalBalance);
 
     const confirm = async () => (await expectOk(cashier, "neo_cash_confirm_receipt", {
       _request: requestId,
@@ -1052,6 +1085,11 @@ export async function suiteFinance(ctx: SuiteContext) {
     t.note("receipt", receipt.receipt_number);
     const replay = await confirm();
     t.must("confirming again returns the same receipt", replay?.payment_id === paymentId && replay?.receipt_number === receipt.receipt_number);
+    const afterReceipt = await readBalance();
+    t.must("the confirmed receipt reduces the folio balance exactly once",
+      afterReceipt === originalBalance - Math.round(amount * 100), (originalBalance / 100) - amount, afterReceipt / 100);
+    t.note("folio_balance_before_receipt", originalBalance / 100);
+    t.note("folio_balance_after_receipt", afterReceipt / 100);
 
     const readTrace = async () => (await expectOk(cashier, "neo_cash_payment_trace", {
       _payment: paymentId,
@@ -1605,6 +1643,57 @@ export async function suiteEvents(ctx: SuiteContext) {
 
     const chain = await expectOk(events, "neo_event_chain_status", { _branch: ctx.a.branchId });
     t.note("chain_status", JSON.stringify(chain).slice(0, 600));
+  });
+
+  await rec.run("Events", 7, "event.cashier.reconciled", "The cashier's event, folio and POS receipts reach the same till", async (t) => {
+    const booking = ctx.state["eventBookingId"];
+    const shiftId = ctx.state["linkedCollectionShiftId"];
+    const posPaymentId = ctx.state["linkedPosReceiptId"];
+    const folioPaymentId = ctx.state["routedPaymentId"];
+    if (!booking || !shiftId || !posPaymentId || !folioPaymentId) {
+      throw new Skipped("The event bill and both cashier receipts are required.");
+    }
+    const cashier = client(ctx, "cashier");
+    const readShift = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
+    const before = await readShift();
+    const amount = 100;
+    const pay = async () => (await expectOk(cashier, "neo_event_billing_record_payment", {
+      _booking: booking, _amount: amount, _entry_type: "payment", _method: "cash", _account: null,
+      _reference: `TEST-${ctx.runRef}-EVENT-CASH`, _reason: "Simulation cashier collection", _intent_key: `${ctx.runRef}-event-cashier`,
+    })) as { ok?: boolean; reason?: string; detail?: string; payment_id?: string; receipt_id?: string; receipt_number?: string; journal_id?: string };
+    const saved = await pay();
+    if (!saved.ok || !saved.payment_id || !saved.receipt_number || !saved.journal_id) {
+      throw new Error(saved.detail ?? saved.reason ?? "The event collection did not return a receipt and journal.");
+    }
+    const replay = await pay();
+    t.must("retry returns the same event receipt and journal",
+      replay.ok === true && replay.payment_id === saved.payment_id && replay.receipt_number === saved.receipt_number &&
+      replay.journal_id === saved.journal_id);
+    const { data: entry, error } = await ctx.admin.from("event_payments")
+      .select("payment_id, shift_id, amount").eq("id", saved.payment_id)
+      .eq("booking_id", booking).eq("organization_id", ctx.a.orgId).single();
+    if (error || !entry?.payment_id) throw new Error(error?.message ?? "The event receipt is not linked to a payment.");
+    t.must("the event payment belongs to the same cashier till", entry.shift_id === shiftId && Number(entry.amount) === amount);
+    const after = await readShift();
+    const eventReceipts = after.folio_receipts.filter((receipt) => receipt.payment_id === entry.payment_id);
+    t.must("the shift lists the POS, folio and event receipts once each",
+      after.pos_receipts.filter((receipt) => receipt.payment_id === posPaymentId).length === 1 &&
+      after.folio_receipts.filter((receipt) => receipt.payment_id === folioPaymentId).length === 1 &&
+      eventReceipts.length === 1 && eventReceipts[0]?.receipt_number === saved.receipt_number);
+    t.must("the drawer increases by the event cash exactly once",
+      Math.round((Number(after.expected_cash) - Number(before.expected_cash)) * 100) === amount * 100);
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id,status,total_debit,total_credit").eq("id", saved.journal_id)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).single();
+    if (journalError) throw new Error(journalError.message);
+    t.must("the event has a balanced posted receipt journal",
+      journal?.status === "posted" && Number(journal.total_debit) === amount && Number(journal.total_credit) === amount);
+    ctx.rec.artifact("event_payments", saved.payment_id);
+    ctx.rec.artifact("journal_entries", saved.journal_id);
+    ctx.state["linkedEventReceiptId"] = entry.payment_id;
+    t.note("shift_id", shiftId);
+    t.note("receipt_number", saved.receipt_number);
+    t.note("journal_id", saved.journal_id);
   });
 }
 
