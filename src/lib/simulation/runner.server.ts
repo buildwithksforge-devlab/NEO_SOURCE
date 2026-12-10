@@ -138,42 +138,56 @@ async function signInAll(admin: Admin, accounts: TestAccount[]) {
  * the test workspace only — no live property is ever touched.
  */
 async function releaseLeftoverTestStays(admin: Admin, orgId: string) {
-  await admin
+  const resetReservations = await admin
     .from("reservations")
     .update({ status: "cancelled", room_id: null } as never)
     .eq("organization_id", orgId)
-    .in("status", ["pending", "confirmed", "checked-in"]);
-  const { data: testRooms } = await admin.from("rooms").select("id").eq("organization_id", orgId);
+    .in("status", ["pending", "confirmed", "checked-in"])
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (resetReservations.error) throw new Error("Simulation could not release leftover QA reservations.");
+
+  const { data: testRooms, error: roomsError } = await admin.from("rooms").select("id")
+    .eq("organization_id", orgId).abortSignal(AbortSignal.timeout(12_000));
+  if (roomsError) throw new Error("Simulation could not read the QA rooms before resetting them.");
+
   const roomIds = ((testRooms ?? []) as { id: string }[]).map((r) => r.id);
   if (roomIds.length > 0) {
-    await admin
+    const assignments = await admin
       .from("room_assignments")
       .update({ status: "released" } as never)
       .in("room_id", roomIds)
-      .eq("status", "active");
-    await admin
+      .eq("status", "active")
+      .abortSignal(AbortSignal.timeout(12_000));
+    if (assignments.error) throw new Error("Simulation could not release leftover QA room assignments.");
+
+    const holds = await admin
       .from("reservation_holds")
       .update({ status: "released" } as never)
       .in("room_id", roomIds)
-      .eq("status", "active");
+      .eq("status", "active")
+      .abortSignal(AbortSignal.timeout(12_000));
+    if (holds.error) throw new Error("Simulation could not release leftover QA room holds.");
   }
-  await admin
+
+  // Awaiting inspection is still an open job in the checkout guard.
+  const jobs = await admin
+    .from("housekeeping_jobs")
+    .update({ status: "cancelled", notes: "Closed automatically before a new system test run." } as never)
+    .eq("organization_id", orgId)
+    .in("status", ["pending", "assigned", "in-progress", "awaiting-inspection", "rework"])
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (jobs.error) throw new Error("Simulation could not close leftover QA housekeeping jobs.");
+
+  const resetRooms = await admin
     .from("rooms")
     .update({
       occupancy_status: "vacant",
       room_condition: "vacant-clean",
       housekeeping_status: "clean",
     } as never)
-    .eq("organization_id", orgId);
-
-  // A cleaning task left open by an interrupted run blocks the next checkout,
-  // because a room may only carry one open task at a time. Closing it here is
-  // confined to the QA workspace and keeps the guard itself untouched.
-  await admin
-    .from("housekeeping_jobs")
-    .update({ status: "cancelled", notes: "Closed automatically before a new system test run." } as never)
     .eq("organization_id", orgId)
-    .in("status", ["pending", "assigned", "in-progress", "rework"]);
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (resetRooms.error) throw new Error("Simulation could not reset the QA rooms.");
 }
 
 

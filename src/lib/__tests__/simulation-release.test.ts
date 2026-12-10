@@ -5,8 +5,12 @@ import { readFileSync } from "node:fs";
 import { Recorder } from "@/lib/simulation/harness.server";
 
 vi.mock("@/lib/simulation/suites.server", () => ({ SUITES: [] }));
-const { provisionEnvironment } = vi.hoisted(() => ({ provisionEnvironment: vi.fn() }));
+const { issueSessions, provisionEnvironment } = vi.hoisted(() => ({
+  issueSessions: vi.fn().mockResolvedValue({}),
+  provisionEnvironment: vi.fn(),
+}));
 vi.mock("@/lib/simulation/environment.server", () => ({
+  issueSessions,
   provisionEnvironment,
   purgeEnvironment: async () => ({ organisationRemoved: true, accountsRemoved: 0, leftovers: [], problems: [] }),
 }));
@@ -125,6 +129,62 @@ describe("Simulation run evidence and isolation", () => {
     })).rejects.toThrow(/distinct, active test workspaces/);
     expect(admin.rpc).not.toHaveBeenCalled();
     expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("checks QA housekeeping reset before starting cases (write fails: %s)", async (fails) => {
+    const primary: EnvironmentRow = {
+      id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
+      kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [], seed: {}, status: "active",
+    };
+    const secondary: EnvironmentRow = {
+      ...primary, id: "qa-b", test_org_id: "test-b", branch_id: "branch-b", kind: "secondary",
+    };
+    const runs = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: "run-1" }, error: null }),
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { id: "run-1" }, error: null }),
+    };
+    const result = { data: [{ id: "test-room" }], error: null };
+    const query = {
+      update: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn().mockResolvedValue(result),
+    };
+    const jobs = {
+      ...query, eq: vi.fn(), in: vi.fn(), update: vi.fn(), abortSignal: vi.fn().mockResolvedValue({
+        error: fails ? { message: "write refused" } : null,
+      }),
+    };
+    jobs.eq.mockReturnValue(jobs);
+    jobs.in.mockReturnValue(jobs);
+    jobs.update.mockReturnValue(jobs);
+    const admin = {
+      from: vi.fn((table: string) => table === "neo_test_runs" ? runs : table === "housekeeping_jobs" ? jobs : query),
+    };
+    issueSessions.mockClear();
+    const run = runFullSystemTest(admin as unknown as Parameters<typeof runFullSystemTest>[0], {
+      controlOrg: "operator", createdBy: "admin", primary, secondary,
+    });
+
+    if (fails) {
+      await expect(run).rejects.toThrow("Simulation could not close leftover QA housekeeping jobs.");
+      expect(issueSessions).not.toHaveBeenCalled();
+      expect(runs.update).toHaveBeenCalledWith(expect.objectContaining({
+        status: "failed", failure_detail: "Simulation could not close leftover QA housekeeping jobs.",
+      }));
+    } else {
+      await expect(run).resolves.toMatchObject({ runId: "run-1" });
+      expect(issueSessions).toHaveBeenCalledTimes(2);
+      expect(jobs.eq.mock.calls).toEqual([["organization_id", "test-a"], ["organization_id", "test-b"]]);
+    }
+    expect(jobs.in).toHaveBeenCalledWith("status", expect.arrayContaining(["awaiting-inspection"]));
+    expect(jobs.eq).not.toHaveBeenCalledWith("organization_id", "operator");
   });
 
   it("seeds the test dish through the approved recipe workflow", () => {
