@@ -1,5 +1,13 @@
 # Active execution queue
 
+## Mixed POS bill verification — 10 December 2026
+
+- Cloudflare build `df14fdde31bbdc38` is live from `a3e67b8`. The Horizon runner-only update `e0ebca3a` was synced and published. TypeScript, Cloudflare smoke, the managed API preflight and both public addresses passed their checks.
+- Fresh QA environments now seed a restaurant area, separate Bar and Coffee menus, stock and store mappings for their stations, and dedicated Bar Attendant and Barista accounts. The POS suite checks the waiter can see each item, retries the same send, verifies each station receives its own line, records service and checks the configured store balances.
+- The same POS order then goes through the cashier's own test till. The suite checks receipt replay, the paid balance, expected-cash reconciliation, the unique balanced posted sales journal and the absence of another stock deduction on payment replay. The evidence records the order, station tickets, receipt, journal and shift.
+- The full local suite passed 697 tests and 27 readiness checks. The focused Simulation and operational suite passed 140 checks. A separate UI and role batch passed 154 checks, including some overlapping tests. Horizon's focused Simulation suite passed. Its broader RPC manifest suite still reports two failures, reproduced on the unchanged Horizon branch.
+- Managed acceptance of this new test requires a fresh QA pair and a signed-in administrator. The user approved the isolated pair. Retain the existing QA environments and use the saved case evidence to verify the complete chain.
+
 ## Release verification — 9 December 2026
 
 ### Shared role catalogue repair
