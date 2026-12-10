@@ -53,6 +53,8 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "receptionist", roleName: "Receptionist", department: "Front Office", name: "TEST Receptionist" },
   { key: "waiter", roleName: "Waiter / Waitress", department: "Restaurant", name: "TEST Waitress" },
   { key: "chef", catalogueKey: "hot-kitchen-chef", roleName: "Chef", department: "Kitchen", name: "TEST Chef" },
+  { key: "bar_attendant", catalogueKey: "bar-attendant", roleName: "Bar Attendant", department: "Bar", name: "TEST Bar Attendant" },
+  { key: "barista", roleName: "Barista", department: "Food & Beverage", name: "TEST Barista" },
   { key: "housekeeper", roleName: "Housekeeper", department: "Housekeeping", name: "TEST Housekeeper" },
   { key: "housekeeping_manager", catalogueKey: "housekeeping-manager", roleName: "Housekeeping Manager", department: "Housekeeping", name: "TEST Housekeeping Manager" },
   { key: "procurement", catalogueKey: "procurement-officer", roleName: "Procurement Officer", department: "Procurement", name: "TEST Procurement Officer" },
@@ -278,11 +280,13 @@ export async function provisionEnvironment(
   const stationFor: Record<string, string | undefined> = {
     chef: seed["hotKitchenStationId"],
     waiter: seed["restaurantStationId"],
+    bar_attendant: seed["barStationId"],
+    barista: seed["coffeeStationId"],
   };
   for (const account of accounts) {
     const stationId = stationFor[account.key];
     if (!stationId) continue;
-    await admin.from("user_stations").insert({
+    const { error: stationAssignmentError } = await admin.from("user_stations").insert({
       organization_id: org,
       branch_id: branchId,
       user_id: account.userId,
@@ -290,6 +294,7 @@ export async function provisionEnvironment(
       is_primary: true,
       created_by: owner.userId,
     } as never);
+    if (stationAssignmentError) throw new Error(`The ${account.key} station could not be assigned: ${stationAssignmentError.message}`);
     await admin.from("employees").update({ station_id: stationId } as never).eq("profile_id", account.userId);
   }
 
@@ -326,9 +331,17 @@ async function seedMasterData(
     (stationRows ?? []).find((s) => s.code?.trim().toLowerCase() === code)?.id ?? null;
   const hotKitchen = station("hot-kitchen");
   const restaurantFloor = station("restaurant-floor");
+  const barStation = station("main-bar");
+  const coffeeStation = station("coffee-station");
   if (!hotKitchen || !restaurantFloor) {
     throw new Error("The test property is missing its Hot Kitchen or Restaurant Floor station.");
   }
+  if (!barStation || !coffeeStation) throw new Error("The test property is missing its Bar or Coffee Station.");
+
+  const restaurantArea = await one<{ id: string }>("restaurant_areas", {
+    organization_id: org, branch_id: branch, name: "TEST Restaurant Floor",
+    outlet: "restaurant", active: true, created_by: createdBy,
+  });
 
   const roomType = await one<{ id: string }>("room_types", {
     organization_id: org,
@@ -527,6 +540,44 @@ async function seedMasterData(
     throw new Error(`Test recipe could not be approved: ${activationError?.message ?? "no active recipe confirmed"}`);
   }
 
+  const drinks: Record<string, string> = {};
+  for (const { outlet, stationId, department, name, price } of [
+    { outlet: "bar", stationId: barStation, department: "Bar", name: "Bottled Drink", price: 300 },
+    { outlet: "coffee", stationId: coffeeStation, department: "Food & Beverage", name: "Cold Brew Bottle", price: 250 },
+  ]) {
+    const common = { organization_id: org, branch_id: branch, created_by: createdBy };
+    const location = await one<{ id: string }>("stock_locations", {
+      organization_id: org, branch_id: branch, department_id: dept(department), name: `TEST ${outlet} service store`,
+      code: `TEST-${outlet.toUpperCase()}`, location_type: "store", is_main: false, active: true, station_id: stationId,
+    });
+    const { error: mapError } = await ownerClient.rpc("neo_station_store_set", { _station: stationId, _location: location.id });
+    if (mapError) throw new Error(`The test ${outlet} store could not be assigned: ${mapError.message}`);
+    const product = await one<{ id: string }>("stock_items", {
+      ...common, category_id: stockCategory.id, name: `TEST ${name}`, sku: `TEST-STK-${outlet}`,
+      base_unit: "unit", purchase_unit: "unit", purchase_to_base: 1, average_cost: 50, last_cost: 50,
+      default_location_id: location.id, active: true,
+    });
+    await one("stock_levels", {
+      organization_id: org, stock_item_id: product.id, location_id: location.id, quantity_on_hand: 40, opening_balance: 40,
+    });
+    const drinkMenu = await one<{ id: string }>("menus", {
+      ...common, name: `TEST ${outlet} Menu`, outlet, service_type: "all-day", status: "active",
+    });
+    const category = await one<{ id: string }>("menu_categories", {
+      organization_id: org, menu_id: drinkMenu.id, name: `TEST ${outlet} drinks`, station_id: stationId, active: true,
+    });
+    const item = await one<{ id: string }>("menu_items", {
+      ...common, category_id: category.id, name: `TEST ${name}`, sku: `TEST-DRINK-${outlet}`,
+      base_price: price, currency: "KES", tax_rate: 16, station_id: stationId, available_dine_in: true,
+      availability: "available", publish_status: "published", consumption_mode: "direct_stock",
+      stock_item_id: product.id, stock_quantity_per_sale: 1, stock_unit: "unit",
+    });
+    drinks[`${outlet}StationId`] = stationId;
+    drinks[`${outlet}MenuItemId`] = item.id;
+    drinks[`${outlet}StockItemId`] = product.id;
+    drinks[`${outlet}StoreId`] = location.id;
+  }
+
   const supplier = await one<{ id: string }>("suppliers", {
     organization_id: org,
     branch_id: branch,
@@ -563,6 +614,8 @@ async function seedMasterData(
   });
 
   return {
+    ...drinks,
+    restaurantAreaId: restaurantArea.id,
     cashDrawerId: drawer.id,
 
     roomTypeId: roomType.id,

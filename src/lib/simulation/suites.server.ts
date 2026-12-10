@@ -14,7 +14,7 @@ import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
 import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
-import type { PaymentTrace } from "@/lib/cash-routing";
+import type { PaymentTrace, ShiftReconciliation } from "@/lib/cash-routing";
 
 type Client = SupabaseClient;
 
@@ -206,6 +206,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   const { rec } = ctx;
   const waiter = client(ctx, "waiter");
   const chef = client(ctx, "chef");
+  const drinks = ["bar", "coffee"].filter((outlet) => ctx.a.seed[`${outlet}MenuItemId`]);
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.menu_visible", "Waiter sees the published item and its stock status", async (t) => {
     const [catalogue, departmentStock] = await Promise.all([
@@ -216,7 +217,8 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       id: string; station_id: string | null; menu_outlet: string | null;
       availability: string; publish_status: string;
     }[];
-    const item = selectStaffPosCatalogue(rows, "dine-in").find((entry) => entry.id === ctx.a.seed["menuItemId"]);
+    const menu = selectStaffPosCatalogue(rows, "dine-in");
+    const item = menu.find((entry) => entry.id === ctx.a.seed["menuItemId"]);
     t.must("published item is visible on the restaurant bill", Boolean(item));
     t.must("item routes to the hot kitchen", item?.station_id === ctx.a.seed["hotKitchenStationId"]);
     t.must("menu status permits sales", item?.availability === "available", "available", item?.availability);
@@ -226,10 +228,31 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     }[];
     const issue = shortages.find((entry) => entry.menu_item_id === item?.id && entry.available === false);
     t.must("station stock permits one sale", !issue, null, issue?.reason ?? null);
+    for (const outlet of drinks) {
+      const drink = menu.find((entry) => entry.id === ctx.a.seed[`${outlet}MenuItemId`]);
+      t.must(`waiter can sell the published ${outlet} item on the same bill`,
+        drink?.menu_outlet === outlet && drink.availability === "available" &&
+        drink.station_id === ctx.a.seed[`${outlet}StationId`] &&
+        !shortages.some((entry) => entry.menu_item_id === drink.id && !entry.available));
+    }
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.created", "Waitress raises a restaurant order", async (t) => {
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
+    let tableId: string | undefined;
+    if (ctx.a.seed["restaurantAreaId"]) {
+      const { data: table, error: tableError } = await ctx.admin.from("restaurant_tables").insert({
+        organization_id: ctx.a.orgId, branch_id: ctx.a.branchId, area_id: ctx.a.seed["restaurantAreaId"],
+        code: `TEST-${ctx.runRef}`, name: "TEST Mixed Order Table", capacity: 2,
+        assigned_waiter_id: waiterAccount.userId,
+      }).select("id").single();
+      if (tableError || !table) throw new Error(`Could not set up the test table: ${tableError?.message ?? "missing table"}`);
+      tableId = table.id;
+      ctx.rec.artifact("restaurant_tables", table.id);
+      const { data: visible, error: accessError } = await waiter.from("restaurant_tables")
+        .select("id").eq("id", tableId!).maybeSingle();
+      t.must("the waiter can open their table at the test property", visible?.id === tableId && !accessError);
+    }
     const { data, error } = await waiter
       .from("pos_orders")
       .insert({
@@ -238,6 +261,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
         order_number: `TEST-${ctx.runRef}-POS`,
         order_type: "dine-in",
         order_source: "waiter-pos",
+        ...(tableId ? { table_id: tableId } : {}),
         waiter_id: waiterAccount.userId,
         guest_count: 2,
         created_by: waiterAccount.userId,
@@ -248,20 +272,28 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     const orderId = (data as { id: string }).id;
     ctx.rec.artifact("pos_orders", orderId);
 
-    const { error: lineError } = await waiter.from("pos_order_items").insert({
+    const lines = [{
+      menuItemId: ctx.a.seed["menuItemId"], stationId: ctx.a.seed["hotKitchenStationId"],
+      name: "TEST Grilled Chicken", price: 1200,
+    }, ...drinks.map((outlet) => ({
+      menuItemId: ctx.a.seed[`${outlet}MenuItemId`], stationId: ctx.a.seed[`${outlet}StationId`],
+      name: outlet === "bar" ? "TEST Bottled Drink" : "TEST Cold Brew Bottle",
+      price: outlet === "bar" ? 300 : 250,
+    }))];
+    const { error: lineError } = await waiter.from("pos_order_items").insert(lines.map((line) => ({
       organization_id: ctx.a.orgId,
       order_id: orderId,
-      menu_item_id: ctx.a.seed["menuItemId"],
-      station_id: ctx.a.seed["hotKitchenStationId"] ?? null,
-      item_name: "TEST Grilled Chicken",
+      menu_item_id: line.menuItemId,
+      station_id: line.stationId ?? null,
+      item_name: line.name,
       quantity: 1,
-      unit_price: 1200,
+      unit_price: line.price,
       tax_rate: 16,
-      tax_amount: 192,
-      line_total: 1392,
+      tax_amount: Math.round(line.price * 16 / 116 * 100) / 100,
+      line_total: line.price,
       status: "draft",
       created_by: waiterAccount.userId,
-    } as never);
+    })) as never);
     if (lineError) throw new Error(`Order line failed: ${lineError.message}`);
     ctx.state["posOrderId"] = orderId;
     t.must("order stored", Boolean(orderId));
@@ -270,21 +302,30 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.routed", "The order reaches the correct kitchen station", async (t) => {
     if (!ctx.state["posOrderId"]) throw new Skipped("Blocked by order.created. No order line was saved.");
-    await expectOk(waiter, "neo_pos_send_to_kitchen", { _order: ctx.state["posOrderId"], _attempt: crypto.randomUUID() });
-    const { data } = await ctx.admin
+    const sendArgs = { _order: ctx.state["posOrderId"], _attempt: crypto.randomUUID() };
+    await expectOk(waiter, "neo_pos_send_to_kitchen", sendArgs);
+    await expectOk(waiter, "neo_pos_send_to_kitchen", sendArgs);
+    const { data, error } = await ctx.admin
       .from("station_tickets")
       .select("id, station_id, status")
-      .eq("order_id", ctx.state["posOrderId"]!);
+      .eq("order_id", ctx.state["posOrderId"]!).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId);
+    if (error) throw new Error(`Could not read the routed station tickets: ${error.message}`);
     const tickets = (data ?? []) as { id: string; station_id: string; status: string }[];
-    t.must("a station ticket exists", tickets.length > 0);
-    t.must(
-      "ticket routed to the hot kitchen station",
-      tickets.every((x) => x.station_id === ctx.a.seed["hotKitchenStationId"]),
-      ctx.a.seed["hotKitchenStationId"],
-      tickets.map((x) => x.station_id),
-    );
-    ctx.state["ticketId"] = tickets[0]!.id;
-    t.note("station_ticket_id", tickets[0]!.id);
+    const routes = [["ticketId", ctx.a.seed["hotKitchenStationId"], ctx.a.seed["menuItemId"]], ...drinks.map(
+      (outlet) => [`${outlet}TicketId`, ctx.a.seed[`${outlet}StationId`], ctx.a.seed[`${outlet}MenuItemId`]],
+    )];
+    t.must("send replay leaves exactly one ticket per station", tickets.length === routes.length);
+    for (const [key, stationId, menuItemId] of routes) {
+      const ticket = tickets.find((entry) => entry.station_id === stationId);
+      t.must(`${key} is routed to the configured station`, Boolean(ticket));
+      const { data: line, error: lineError } = await ctx.admin.from("station_ticket_items")
+        .select("order_item_id, pos_order_items(menu_item_id)").eq("ticket_id", ticket!.id).single();
+      if (lineError) throw new Error(`Each station must receive only its own line: ${lineError.message}`);
+      const orderLine = (line as unknown as { pos_order_items: { menu_item_id: string } | null }).pos_order_items;
+      t.must("the station received its own menu item", orderLine?.menu_item_id === menuItemId);
+      ctx.state[key!] = ticket!.id;
+      t.note(key!, ticket!.id);
+    }
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.chef_sees", "The chef sees the ticket in their queue", async (t) => {
@@ -364,6 +405,111 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     t.note("stock_after", now);
   });
 
+  await rec.run("Restaurant → Kitchen → Stock", 2, "kds.mixed_drinks", "Bar and coffee serve their lines from their own stores", async (t) => {
+    if (drinks.length !== 2) throw new NotConfigured("Create a fresh QA environment with Bar and Coffee fixtures for mixed bills.");
+    if (!ctx.state["barTicketId"] || !ctx.state["coffeeTicketId"]) throw new Skipped("Blocked by kds.routed. Beverage tickets were not verified.");
+    for (const outlet of drinks) {
+      const ticketId = ctx.state[`${outlet}TicketId`]!;
+      const stationId = ctx.a.seed[`${outlet}StationId`]!;
+      const worker = client(ctx, outlet === "bar" ? "bar_attendant" : "barista");
+      const queue = outlet === "bar"
+        ? await expectOk(worker, "neo_bar_queue", { _branch: ctx.a.branchId, _view: "live", _scope: "all" })
+        : await expectOk(worker, "neo_kitchen_queue", { _branch: ctx.a.branchId, _station: stationId, _view: "live" });
+      const otherTicket = ctx.state[outlet === "bar" ? "coffeeTicketId" : "barTicketId"];
+      const visible = JSON.stringify(queue ?? []);
+      t.must(`${outlet} worker sees their ticket only`,
+        visible.includes(ticketId) && !visible.includes(ctx.state["ticketId"]!) && !visible.includes(otherTicket!));
+      const { data: line, error } = await ctx.admin.from("station_ticket_items")
+        .select("id").eq("ticket_id", ticketId).single();
+      if (error || !line) throw new Error(`Could not read the ${outlet} ticket line: ${error?.message ?? "missing line"}`);
+      const stockId = ctx.a.seed[`${outlet}StockItemId`]!;
+      const storeId = ctx.a.seed[`${outlet}StoreId`]!;
+      const before = await stockOnHand(ctx, stockId, storeId);
+      if (outlet === "bar") {
+        await expectOk(worker, "neo_bar_accept_ticket", { _ticket: ticketId });
+        for (const to of ["preparing", "ready"]) {
+          await expectOk(worker, "neo_bar_advance_ticket", { _ticket: ticketId, _to: to, _reason: "System test" });
+        }
+      } else {
+        for (const to of ["accepted", "preparing", "ready"]) {
+          await expectOk(worker, "neo_kitchen_item_transition", { _item: line.id, _to: to, _reason: "System test" });
+        }
+      }
+      await expectOk(waiter, "neo_kitchen_item_transition", { _item: line.id, _to: "served", _reason: "System test" });
+      const after = await stockOnHand(ctx, stockId, storeId);
+      t.must(`${outlet} deducted one unit from its configured store`, after === before - 1, before - 1, after);
+      ctx.state[`${outlet}StockAfterSale`] = String(after);
+      t.note(`${outlet}_store`, storeId);
+    }
+    ctx.state["mixedServiceCompleted"] = "true";
+  });
+
+  await rec.run("Restaurant → Kitchen → Stock", 2, "order.cash_reconciled", "The same restaurant bill settles once and reconciles", async (t) => {
+    const orderId = ctx.state["posOrderId"];
+    if (!orderId || !ctx.state["kitchenServiceCompleted"] || (drinks.length && !ctx.state["mixedServiceCompleted"]))
+      throw new Skipped("Complete service and verify the stock deduction before settling this bill.");
+    const cashier = client(ctx, "cashier");
+    const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")!.userId;
+    const { data: bill, error: billError } = await cashier.from("pos_orders")
+      .select("grand_total,paid_total,payment_status,status").eq("id", orderId).single();
+    if (billError || !bill) throw new Error(`Cashier could not open the same bill: ${billError?.message ?? "missing bill"}`);
+    const total = Number(bill.grand_total);
+    t.must("the served bill is unpaid and has a positive total", Number.isFinite(total) && total > 0 && Number(bill.paid_total) === 0 && bill.status === "served");
+    const readTill = async () => {
+      const { data, error } = await ctx.admin.from("pos_shifts").select("id")
+        .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+        .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
+      if (error) throw new Error(`Could not read the test cashier's till: ${error.message}`);
+      return data?.id as string | undefined;
+    };
+    let shiftId = await readTill();
+    if (!shiftId) {
+      await expectOk(cashier, "cash_open_shift", { _branch: ctx.a.branchId, _station: null, _float: SIMULATION_OPENING_FLOAT });
+      shiftId = await readTill();
+    }
+    t.must("the cashier has an open till at this property", Boolean(shiftId));
+    const reconcile = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
+    const before = await reconcile();
+    const pay = async () => (await expectOk(cashier, "neo_cash_request_pos_payment", {
+      _order: orderId, _amount: total, _tendered: total,
+      _reference: `TEST-${ctx.runRef}-POS-CASH`, _notes: "Simulation cash",
+      _idempotency_key: `${ctx.runRef}-same-pos-bill`,
+    })) as { status?: string; payment_id?: string; receipt_number?: string };
+    const receipt = await pay();
+    t.must("cashier received one confirmed receipt", receipt.status === "confirmed" && Boolean(receipt.payment_id && receipt.receipt_number));
+    const replay = await pay();
+    t.must("the same cash attempt replays the same receipt", replay.payment_id === receipt.payment_id && replay.receipt_number === receipt.receipt_number);
+    const { data: paid, error: paidError } = await cashier.from("pos_orders")
+      .select("paid_total,payment_status").eq("id", orderId).single();
+    if (paidError) throw new Error(paidError.message);
+    t.must("the bill balance is zero", paid?.payment_status === "paid" && Number(paid?.paid_total) === total);
+    const shift = await reconcile();
+    const entries = shift.pos_receipts.filter((row) => row.order_id === orderId);
+    const shiftReceipt = entries[0];
+    t.must("one receipt on the cashier shift matches the bill and payment",
+      entries.length === 1 && shiftReceipt?.payment_id === receipt.payment_id &&
+      shiftReceipt?.receipt_number === receipt.receipt_number && Number(shiftReceipt?.amount) === total);
+    t.must("cash reconciliation increased by exactly the bill total",
+      Math.round((Number(shift.expected_cash) - Number(before.expected_cash)) * 100) === Math.round(total * 100));
+    const { data: journals, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id,journal_number,status,total_debit,total_credit")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", orderId).eq("source_document_type", "pos_order:revenue").eq("status", "posted");
+    if (journalError) throw new Error(journalError.message);
+    const journal = journals?.[0];
+    t.must("a unique posted sales journal balances to the bill",
+      journals?.length === 1 && Number(journal?.total_debit) === total && Number(journal?.total_credit) === total);
+    t.must("payment replay did not deduct kitchen stock again", await stockOnHand(ctx) === Number(ctx.state["stockAfterSale"]));
+    for (const outlet of drinks) {
+      t.must(`payment replay did not deduct ${outlet} stock again`,
+        await stockOnHand(ctx, ctx.a.seed[`${outlet}StockItemId`], ctx.a.seed[`${outlet}StoreId`]) === Number(ctx.state[`${outlet}StockAfterSale`]));
+    }
+    t.note("order_id", orderId);
+    t.note("receipt_number", receipt.receipt_number);
+    t.note("journal_number", journal?.journal_number);
+    t.note("shift_id", shiftId);
+  });
+
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waitress is told the food is ready", async (t) => {
     if (!ctx.state["kitchenServiceCompleted"]) throw new Skipped("Blocked by kds.prepared. No completed preparation was verified.");
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
@@ -382,13 +528,13 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 }
 
-async function stockOnHand(ctx: SuiteContext): Promise<number> {
+async function stockOnHand(ctx: SuiteContext, stockId = ctx.a.seed["stockItemId"], storeId = ctx.a.seed["storeLocationId"]): Promise<number> {
   const { data, error } = await ctx.admin
     .from("stock_levels")
     .select("quantity_on_hand")
     .eq("organization_id", ctx.a.orgId)
-    .eq("stock_item_id", ctx.a.seed["stockItemId"]!)
-    .eq("location_id", ctx.a.seed["storeLocationId"]!)
+    .eq("stock_item_id", stockId!)
+    .eq("location_id", storeId!)
     .maybeSingle();
   if (error) throw new Error(`Test store stock could not be read: ${error.message}`);
   const balance = (data as { quantity_on_hand: number | string | null } | null)?.quantity_on_hand;
