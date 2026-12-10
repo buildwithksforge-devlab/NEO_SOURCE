@@ -274,6 +274,18 @@ export async function provisionEnvironment(
   if (templateError) throw new Error(`Test workspace role templates could not be applied: ${templateError.message}`);
 
   const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId);
+  const { account: supplierContact } = await createAccount(admin, input.tag, {
+    key: "supplier_contact", roleName: "Supplier", department: null, name: "TEST Supplier Contact",
+  });
+  const invitation = await ownerClient.rpc("neo_partner_invite", {
+    _branch: branchId, _email: supplierContact.email, _relationship_type: "supplier",
+    _supplier: seed["supplierId"], _contact_name: supplierContact.fullName,
+  });
+  const supplierAccess = invitation.data as { ok?: boolean; granted?: boolean; reason?: string } | null;
+  if (invitation.error || !supplierAccess?.ok || !supplierAccess.granted) {
+    throw new Error(`Test supplier access could not be set up: ${invitation.error?.message ?? supplierAccess?.reason ?? "access not granted"}`);
+  }
+  accounts.push(supplierContact);
 
   // Kitchen and service staff work a station, exactly as they are set up in the
   // product; without it the chef's queue is empty and tickets cannot be worked.

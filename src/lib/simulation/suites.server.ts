@@ -548,13 +548,20 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
   const { rec } = ctx;
   const storekeeper = client(ctx, "storekeeper");
   const procurement = client(ctx, "procurement");
+  const chef = client(ctx, "chef");
+  const stocked = 1;
+  const requested = 20;
+  const shortage = requested - stocked;
 
   await rec.run("Shortage → Procurement", 3, "shortage.detected", "A controlled shortage is detected by the low stock scan", async (t) => {
-    await ctx.admin
+    const { error: setupError } = await ctx.admin
       .from("stock_levels")
-      .update({ quantity_on_hand: 1 } as never)
+      .update({ quantity_on_hand: stocked } as never)
+      .eq("organization_id", ctx.a.orgId)
       .eq("stock_item_id", ctx.a.seed["stockItemId"]!)
       .eq("location_id", ctx.a.seed["storeLocationId"]!);
+    if (setupError) throw new Error(`Could not set up the QA shortage: ${setupError.message}`);
+    t.must("the controlled balance is recorded in the QA store", await stockOnHand(ctx) === stocked);
     t.note("setup", "Stock deliberately reduced to 1 kg against a reorder point of 5 kg.");
 
     const { data, error } = await rpc(storekeeper, "neo_stores_low_stock_scan", { _branch: ctx.a.branchId });
@@ -564,55 +571,85 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     t.must("the shortage is reported", Number(scan.items_below_minimum ?? 0) > 0, "> 0", scan.items_below_minimum);
   });
 
-  await rec.run("Shortage → Procurement", 3, "requisition.raised", "A purchase requisition is raised and submitted", async (t) => {
-    const account = ctx.a.accounts.find((x) => x.key === "procurement")!;
-    const { data, error } = await procurement
-      .from("purchase_requests")
+  await rec.run("Shortage → Procurement", 3, "requisition.raised", "The department submits and Stores issues part of the requisition", async (t) => {
+    const account = ctx.a.accounts.find((x) => x.key === "chef")!;
+    const reference = `TEST-${ctx.runRef}-REQ`;
+    const { data, error } = await chef
+      .from("internal_requisitions")
       .insert({
         organization_id: ctx.a.orgId,
         branch_id: ctx.a.branchId,
         department_id: ctx.a.seed["kitchenDepartmentId"] ?? null,
-        request_number: `TEST-${ctx.runRef}-PR`,
-        title: `TEST replenishment ${ctx.runRef}`,
+        request_number: reference,
         status: "draft",
         priority: "normal",
-        source: "system-test",
-        needed_by: plusDays(2),
-        justification: "System test controlled shortage",
+        required_date: plusDays(2),
+        reason: "System test controlled shortage",
         requested_by: account.userId,
       } as never)
       .select("id")
       .single();
     if (error) throw new Error(`Requisition could not be raised: ${error.message}`);
-    const requestId = (data as { id: string }).id;
-    ctx.state["purchaseRequestId"] = requestId;
-    ctx.rec.artifact("purchase_requests", requestId);
+    const requisitionId = (data as { id: string }).id;
+    ctx.rec.artifact("internal_requisitions", requisitionId);
 
-    const { error: lineError } = await procurement.from("purchase_request_lines").insert({
+    const { data: line, error: lineError } = await chef.from("internal_requisition_lines").insert({
       organization_id: ctx.a.orgId,
-      request_id: requestId,
+      requisition_id: requisitionId,
       stock_item_id: ctx.a.seed["stockItemId"],
       description: "TEST Chicken Fillet",
-      quantity: 20,
+      quantity_requested: requested,
       unit: "kg",
-      estimated_unit_price: 550,
-    } as never);
-    if (lineError) throw new Error(`Requisition line failed: ${lineError.message}`);
-
-    await expectOk(procurement, "neo_procurement_request_submit", {
-      _request: requestId,
-      _attempt: crypto.randomUUID(),
+    } as never).select("id").single();
+    if (lineError || !line) throw new Error(`Requisition line failed: ${lineError?.message ?? "missing line"}`);
+    await expectOk(chef, "req_submit", { _requisition: requisitionId });
+    await expectOk(client(ctx, "owner"), "req_approve", { _requisition: requisitionId, _stage: "supervisor", _lines: [] });
+    const { data: visible, error: queueError } = await storekeeper.from("internal_requisitions")
+      .select("id,status").eq("id", requisitionId).single();
+    t.must("Storekeeper can see the request awaiting their review", !queueError && visible?.status === "awaiting-stores");
+    const { data: assigned, error: storeError } = await storekeeper.from("internal_requisitions")
+      .update({ source_location_id: ctx.a.seed["storeLocationId"] }).eq("id", requisitionId)
+      .select("source_location_id").single();
+    t.must("the Storekeeper can set the issuing store", !storeError && assigned?.source_location_id === ctx.a.seed["storeLocationId"]);
+    await expectOk(storekeeper, "req_approve", {
+      _requisition: requisitionId, _stage: "stores", _lines: [{ id: line.id, quantity_approved: requested }],
     });
-    const { data: after } = await procurement
-      .from("purchase_requests")
-      .select("status")
-      .eq("id", requestId)
-      .maybeSingle();
-    t.check("requisition left draft", (after as { status: string } | null)?.status !== "draft", "submitted", (after as { status: string } | null)?.status);
+    const issueArgs = { _requisition: requisitionId,
+      _lines: [{ id: line.id, quantity_issued: stocked }], _attempt: crypto.randomUUID() };
+    const issue = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { ok?: boolean; partial?: boolean };
+    const replay = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { replayed?: boolean };
+    t.must("Stores issues available stock once and keeps the shortage open",
+      issue.ok === true && issue.partial === true && replay.replayed === true && await stockOnHand(ctx) === 0);
+    ctx.state["departmentRequisitionId"] = requisitionId;
+    ctx.state["departmentRequisitionReference"] = reference;
+    t.note("department_requisition", reference);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "requisition.shortage_linked", "Only the unissued quantity becomes one linked purchase request", async (t) => {
+    const requisitionId = ctx.state["departmentRequisitionId"];
+    if (!requisitionId) throw new Skipped("The department requisition and Stores issue must pass first.");
+    const args = { _requisition: requisitionId, _notes: "System test shortage after partial issue" };
+    const routed = (await expectOk(storekeeper, "neo_stores_shortage_to_pr", args)) as { purchase_request_id?: string };
+    const requestId = routed.purchase_request_id;
+    if (!requestId) throw new Error("Stores did not receive a linked Procurement request.");
+    const replay = (await expectOk(storekeeper, "neo_stores_shortage_to_pr", args)) as typeof routed;
+    t.must("routing the shortage again reuses the purchase request", replay.purchase_request_id === requestId);
+    const { data: request, error } = await procurement.from("purchase_requests")
+      .select("status,source_reference,purchase_request_lines(stock_item_id,quantity,unit)").eq("id", requestId).single();
+    if (error) throw new Error(`Procurement could not read the routed shortage: ${error.message}`);
+    const lines = (request?.purchase_request_lines ?? []) as { stock_item_id: string; quantity: number; unit: string }[];
+    const first = lines[0];
+    t.must("Procurement sees the original requisition and just its uncovered quantity",
+      request?.status === "submitted" && request.source_reference === ctx.state["departmentRequisitionReference"] &&
+      lines.length === 1 && first?.stock_item_id === ctx.a.seed["stockItemId"] &&
+      Number(first?.quantity) === shortage && first?.unit === "kg");
+    ctx.state["purchaseRequestId"] = requestId;
+    ctx.rec.artifact("purchase_requests", requestId);
     t.note("purchase_request_id", requestId);
   });
 
   await rec.run("Shortage → Procurement", 3, "order.raised", "A purchase order is created and approved", async (t) => {
+    if (!ctx.state["purchaseRequestId"]) throw new Skipped("The linked purchase request is required.");
     const approvals: string[] = [];
     let approvedBy: string | null = null;
     for (const key of ["operations_manager", "owner"]) {
@@ -646,27 +683,32 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
       _notes: "System test supplier price",
     })) as { quotation_id: string };
     t.must("supplier quotation recorded", Boolean(quote.quotation_id));
+    const orderArgs = {
+      _request: ctx.state["purchaseRequestId"],
+      _supplier: ctx.a.seed["supplierId"],
+      _expected: plusDays(2),
+      _attempt: crypto.randomUUID(),
+      _location: ctx.a.seed["storeLocationId"],
+    };
+    const blocked = await rpc(procurement, "neo_procurement_order_from_request", orderArgs);
+    t.must("the LPO is blocked before quotation selection",
+      Boolean(blocked.error?.message.includes("select_an_itemized_supplier_quote_before_ordering")));
     await expectOk(procurement, "neo_procurement_recommend_supplier_quote", {
       _request: ctx.state["purchaseRequestId"],
       _quotation: quote.quotation_id,
       _reason: "System test single source supplier",
       _single_source: true,
     });
-    const created = (await expectOk(procurement, "neo_procurement_order_from_request", {
-      _request: ctx.state["purchaseRequestId"],
-      _supplier: ctx.a.seed["supplierId"],
-      _expected: plusDays(2),
-      _attempt: crypto.randomUUID(),
-      _location: ctx.a.seed["storeLocationId"],
-    })) as { id?: string; order_id?: string } | string;
+    const created = (await expectOk(procurement, "neo_procurement_order_from_request", orderArgs)) as {
+      id?: string; order_id?: string;
+    } | string;
     const orderId = typeof created === "string" ? created : (created.id ?? created.order_id);
     t.must("a purchase order was created", Boolean(orderId));
-    ctx.state["purchaseOrderId"] = orderId!;
     ctx.rec.artifact("purchase_orders", orderId!);
 
     const orderRefusals: string[] = [];
     let orderApprovedBy: string | null = null;
-    for (const key of ["procurement", "operations_manager", "owner"]) {
+    for (const key of ["operations_manager", "owner"]) {
       const c = ctx.clientsA.get(key);
       if (!c) continue;
       const { error } = await rpc(c, "neo_procurement_order_approve", { _order: orderId, _reason: "System test" });
@@ -676,18 +718,53 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     t.note("order_approval_refusals", orderRefusals);
     if (!orderApprovedBy) throw new Error(`No role could approve the order — ${orderRefusals.join(" | ")}`);
     t.note("order_approved_by", orderApprovedBy);
-    const { data: po } = await procurement.from("purchase_orders").select("status, quotation_id").eq("id", orderId!).maybeSingle();
-    t.check("order is approved", /approv|pending-delivery|sent|issued/i.test((po as { status: string } | null)?.status ?? ""), "approved", (po as { status: string } | null)?.status);
-    t.check("order uses selected quote", (po as { quotation_id: string | null } | null)?.quotation_id === quote.quotation_id,
+    const { data: po } = await procurement.from("purchase_orders").select("status, quotation_id, order_number").eq("id", orderId!).maybeSingle();
+    t.must("order is approved", ["approved", "pending-delivery", "sent", "issued"].includes(po?.status ?? ""), "approved", po?.status);
+    t.must("order uses selected quote", po?.quotation_id === quote.quotation_id,
       quote.quotation_id, (po as { quotation_id: string | null } | null)?.quotation_id);
+    if (!po?.order_number) throw new Error("The approved LPO has no document number.");
+    await expectOk(procurement, "proc_lpo_action", { _order: orderId, _action: "send", _reason: "System test supplier issue" });
+    const { data: issued, error: issueError } = await procurement.from("purchase_orders")
+      .select("status, sent_at").eq("id", orderId!).single();
+    if (issueError) throw new Error(issueError.message);
+    t.must("the approved LPO is issued to the supplier", issued?.status === "sent" && Boolean(issued.sent_at));
+    ctx.state["purchaseOrderId"] = orderId!;
+    ctx.state["purchaseOrderNumber"] = po.order_number;
+    t.note("quotation_id", quote.quotation_id);
+    t.note("purchase_order_number", po.order_number);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "order.supplier_access", "Only the assigned supplier can read the issued LPO", async (t) => {
+    const number = ctx.state["purchaseOrderNumber"];
+    if (!number) throw new Skipped("The approved LPO is required.");
+    const supplier = ctx.clientsA.get("supplier_contact");
+    const otherSupplier = ctx.clientsB.get("supplier_contact");
+    const account = ctx.a.accounts.find((entry) => entry.key === "supplier_contact");
+    if (!supplier || !otherSupplier || !account) throw new NotConfigured("Create a fresh isolated pair to test supplier access.");
+    const { data: relationship, error } = await ctx.admin.from("neo_access_relationships")
+      .select("id").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("auth_user_id", account.userId)
+      .eq("door", "partner").eq("status", "active").single();
+    if (error || !relationship) throw new Error(error?.message ?? "Supplier access is missing.");
+    const args = { _branch: ctx.a.branchId, _relationship: relationship.id, _number: number };
+    const order = (await expectOk(supplier, "neo_partner_lpo_payload", args)) as {
+      document?: { number: string }; lines?: { quantity: number }[];
+    } | null;
+    t.must("the supplier sees its issued order and shortage quantity",
+      order?.document?.number === number && Number(order.lines?.[0]?.quantity) === shortage);
+    const other = await rpc(otherSupplier, "neo_partner_lpo_payload", args);
+    t.must("another supplier cannot see the document", other.data === null && (!other.error || other.error.code === "42501"));
+    t.note("purchase_order_number", number);
   });
 
   await rec.run("Shortage → Procurement", 3, "grn.received", "Goods are received and stock rises", async (t) => {
+    const orderId = ctx.state["purchaseOrderId"];
+    if (!orderId) throw new Skipped("The approved LPO is required.");
     const before = await stockOnHand(ctx);
     const { data: lines } = await ctx.admin
       .from("purchase_order_lines")
       .select("id, stock_item_id, quantity, unit_price")
-      .eq("order_id", ctx.state["purchaseOrderId"]!);
+      .eq("order_id", orderId);
     const list = (lines ?? []) as { id: string; stock_item_id: string; quantity: number; unit_price: number }[];
     t.must("the order has lines", list.length > 0);
 
@@ -728,7 +805,7 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
       _notes: "Clerk count reviewed against the purchase order",
     });
     t.must("approval leaves stock unchanged", (await stockOnHand(ctx)) === before);
-    await expectOk(manager, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id });
+    await expectOk(clerk, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id });
     if (delivery.recount_required === false) {
       await expectOk(storekeeper, "neo_accept_receiving_custody", {
         _count_id: submitted.count_id,
@@ -737,17 +814,141 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     }
 
     const after = await stockOnHand(ctx);
-    t.must("stock increased after receiving", after > before, `> ${before}`, after);
-    const { data: grn } = await ctx.admin
+    t.must("stock increased by the accepted shortage quantity", after === before + shortage, before + shortage, after);
+    const replay = (await expectOk(clerk, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id })) as {
+      grn_id?: string; receipt_id?: string;
+    };
+    t.must("reposting leaves stock unchanged", (await stockOnHand(ctx)) === after);
+    const { data: grn, error: receiptError } = await ctx.admin
       .from("goods_receipts")
-      .select("id, status")
-      .eq("order_id", ctx.state["purchaseOrderId"]!)
-      .limit(1)
-      .maybeSingle();
-    t.must("a goods receipt note exists", Boolean((grn as { id: string } | null)?.id));
-    if ((grn as { id: string } | null)?.id) ctx.rec.artifact("goods_receipts", (grn as { id: string }).id);
+      .select("id, status, grn_number")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("order_id", orderId).eq("location_id", ctx.a.seed["storeLocationId"])
+      .eq("supplier_id", ctx.a.seed["supplierId"]).single();
+    if (receiptError || !grn) throw new Error(receiptError?.message ?? "The posted goods receipt is missing.");
+    t.must("posting and retry use the same posted GRN", grn.status === "posted" && (replay.grn_id ?? replay.receipt_id) === grn.id);
+    const { data: receiptLine, error: receiptLineError } = await ctx.admin.from("goods_receipt_lines")
+      .select("quantity_accepted, order_line_id").eq("receipt_id", grn.id)
+      .eq("stock_item_id", ctx.a.seed["stockItemId"]).single();
+    if (receiptLineError) throw new Error(receiptLineError.message);
+    t.must("GRN links the LPO line and accepted quantity",
+      Boolean(receiptLine?.order_line_id && receiptLine.order_line_id === list[0]?.id && Number(receiptLine.quantity_accepted) === shortage));
+    const { data: movement, error: movementError } = await ctx.admin.from("stock_movements")
+      .select("id, quantity").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("location_id", ctx.a.seed["storeLocationId"]).eq("stock_item_id", ctx.a.seed["stockItemId"])
+      .eq("reference_type", "goods_receipt").eq("reference_id", grn.id).single();
+    if (movementError || !movement) throw new Error(movementError?.message ?? "The GRN stock movement is missing.");
+    t.must("one stock movement records the accepted quantity", Number(movement.quantity) === shortage);
+    ctx.state["purchaseReceiptId"] = grn.id;
+    ctx.rec.artifact("goods_receipts", grn.id);
+    ctx.rec.artifact("stock_movements", movement.id);
+    t.note("grn_number", grn.grn_number);
     t.note("stock_before", before);
     t.note("stock_after", after);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "invoice.three_way_match", "Finance matches the invoice to the same LPO and GRN and posts the payable", async (t) => {
+    const orderId = ctx.state["purchaseOrderId"];
+    const receiptId = ctx.state["purchaseReceiptId"];
+    if (!orderId || !receiptId) throw new Skipped("The LPO and posted GRN are required.");
+    const accountant = client(ctx, "accountant");
+    const owner = client(ctx, "owner");
+    const stockId = ctx.a.seed["stockItemId"];
+    const { data: line, error: lineError } = await procurement.from("purchase_order_lines")
+      .select("description, quantity, unit_price").eq("order_id", orderId).eq("stock_item_id", stockId).single();
+    if (lineError || !line) throw new Error(lineError?.message ?? "The quoted LPO line is missing.");
+    const invoiceNumber = `TEST-${ctx.runRef}-SUPPLIER-INVOICE`;
+    const invoice = (await expectOk(accountant, "neo_supplier_invoice_capture", {
+      _payload: {
+        branch_id: ctx.a.branchId, supplier_id: ctx.a.seed["supplierId"], invoice_number: invoiceNumber,
+        invoice_date: today(), due_date: plusDays(14), order_id: orderId, receipt_id: receiptId,
+        lines: [{
+          description: line.description || "System test stock", stock_item_id: stockId,
+          quantity: line.quantity, unit_price: line.unit_price, tax_amount: 0, discount_amount: 0,
+        }],
+      },
+    })) as { ok?: boolean; invoice_id?: string; amount?: number; match?: { match_status?: string } };
+    if (!invoice.ok || !invoice.invoice_id) throw new Error("The invoice capture did not return an invoice.");
+    const invoiceId = invoice.invoice_id;
+    ctx.rec.artifact("supplier_invoices", invoiceId);
+    t.must("invoice is matched with a positive amount", invoice.match?.match_status === "matched" && Number(invoice.amount) > 0,
+      "matched", invoice.match?.match_status);
+    const approval = (await expectOk(owner, "neo_supplier_invoice_accept", { _invoice: invoiceId, _reason: null })) as {
+      ok?: boolean; journal_id?: string;
+    };
+    if (!approval.ok || !approval.journal_id) throw new Error("Invoice approval did not return a payable journal.");
+    const { data: payable, error: payableError } = await accountant.from("supplier_invoices")
+      .select("amount, status, match_status, journal_id, paid_amount").eq("id", invoiceId)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("order_id", orderId).eq("receipt_id", receiptId).single();
+    if (payableError || !payable) throw new Error(payableError?.message ?? "The approved payable is missing.");
+    t.must("the linked payable is approved and outstanding", payable.status === "approved" &&
+      payable.match_status === "matched" && payable.journal_id === approval.journal_id &&
+      Number(payable.amount) === Number(invoice.amount) && Number(payable.paid_amount) === 0);
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id, status, total_debit, total_credit").eq("id", approval.journal_id)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", invoiceId).eq("source_document_type", "supplier_invoice:payable").single();
+    if (journalError || !journal) throw new Error(journalError?.message ?? "The payable journal is missing.");
+    t.must("the invoice journal is posted and balances to the invoice", journal.status === "posted" &&
+      Number(journal.total_debit) === Number(payable.amount) && Number(journal.total_credit) === Number(payable.amount));
+    ctx.state["purchaseInvoiceId"] = invoiceId;
+    ctx.rec.artifact("journal_entries", journal.id);
+    t.note("invoice_number", invoiceNumber);
+    t.note("payable_journal_id", journal.id);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "invoice.supplier_settlement", "A test cash settlement clears the payable and posts one supplier journal", async (t) => {
+    const invoiceId = ctx.state["purchaseInvoiceId"];
+    if (!invoiceId) throw new Skipped("The approved and matched invoice is required.");
+    const accountant = client(ctx, "accountant");
+    const owner = client(ctx, "owner");
+    const maker = ctx.a.accounts.find((entry) => entry.key === "accountant");
+    if (!maker) throw new Error("The test accountant is missing.");
+    const { data: invoice, error: invoiceError } = await accountant.from("supplier_invoices")
+      .select("amount").eq("id", invoiceId).single();
+    if (invoiceError || !invoice) throw new Error(invoiceError?.message ?? "The payable is missing.");
+    const { data: schedule, error: scheduleError } = await accountant.from("payment_schedules").insert({
+      organization_id: ctx.a.orgId, branch_id: ctx.a.branchId, supplier_id: ctx.a.seed["supplierId"],
+      supplier_invoice_id: invoiceId, amount: invoice.amount, scheduled_date: today(),
+      method: "cash", status: "scheduled", created_by: maker.userId,
+    }).select("id").single();
+    if (scheduleError || !schedule) throw new Error(scheduleError?.message ?? "The cash schedule was not created.");
+    ctx.rec.artifact("payment_schedules", schedule.id);
+    const released = (await expectOk(owner, "neo_payment_schedule_release", {
+      _schedule: schedule.id, _reason: "System test approval", _reference: `TEST-${ctx.runRef}-SUPPLIER-CASH`, _paid_on: today(),
+    })) as { ok?: boolean; payment_id?: string; status?: string };
+    if (!released.ok || !released.payment_id || released.status !== "released") throw new Error("Payment was not released.");
+    const paymentId = released.payment_id;
+    ctx.rec.artifact("supplier_payments", paymentId);
+    const args = { _payment: paymentId, _action: "settle", _reason: "System test cash settlement" };
+    const stockBefore = await stockOnHand(ctx);
+    const settled = (await expectOk(owner, "neo_supplier_payment_advance", args)) as {
+      ok?: boolean; status?: string; journal_id?: string; detail?: string;
+    };
+    if (!settled.ok || settled.status !== "paid" || !settled.journal_id) throw new Error(settled.detail ?? "Settlement did not post a journal.");
+    const replay = (await expectOk(owner, "neo_supplier_payment_advance", args)) as {
+      ok?: boolean; idempotent?: boolean; journal_id?: string;
+    };
+    t.must("retry returns the original journal", Boolean(replay.ok && replay.idempotent && replay.journal_id === settled.journal_id));
+    const { data: payment, error: paymentError } = await accountant.from("supplier_payments").select("amount, status, journal_id")
+      .eq("id", paymentId).eq("supplier_invoice_id", invoiceId).eq("schedule_id", schedule.id).single();
+    if (paymentError) throw new Error(paymentError.message);
+    t.must("the scheduled payment settles the same invoice", payment?.status === "paid" &&
+      payment.journal_id === settled.journal_id && Number(payment.amount) === Number(invoice.amount));
+    const { data: balance, error: balanceError } = await accountant.from("supplier_invoices")
+      .select("status, paid_amount").eq("id", invoiceId).single();
+    if (balanceError) throw new Error(balanceError.message);
+    t.must("the payable is cleared", balance?.status === "paid" && Number(balance.paid_amount) === Number(invoice.amount));
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries").select("id, status, total_debit, total_credit")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", paymentId).eq("source_document_type", "supplier_payment:settlement").single();
+    if (journalError || !journal) throw new Error(journalError?.message ?? "The settlement journal is missing.");
+    t.must("one posted settlement journal balances to the payment", journal.id === settled.journal_id && journal.status === "posted" &&
+      Number(journal.total_debit) === Number(invoice.amount) && Number(journal.total_credit) === Number(invoice.amount));
+    t.must("supplier payment leaves inventory unchanged", (await stockOnHand(ctx)) === stockBefore);
+    ctx.rec.artifact("journal_entries", journal.id);
+    t.note("settlement_journal_id", journal.id);
   });
 }
 
