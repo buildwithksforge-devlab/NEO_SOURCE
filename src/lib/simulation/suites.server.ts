@@ -1266,66 +1266,56 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
   const housekeeper = client(ctx, "housekeeper");
 
   await rec.run("Housekeeping", 5, "checkout.dirty", "Checkout leaves the room dirty and vacant", async (t) => {
-    if (!ctx.state["reservationId"]) throw new Skipped("No reservation to check out.");
-    const { error } = await rpc(reception, "pms_check_out", {
-      _reservation: ctx.state["reservationId"],
+    const reservationId = ctx.state["reservationId"];
+    const folioId = ctx.state["folioId"];
+    if (!reservationId || !folioId) throw new Skipped("A checked-in reservation and its folio are required.");
+    const { data: result, error } = await rpc(reception, "pms_check_out", {
+      _reservation: reservationId,
       _force: false,
       _notes: "System test checkout",
     });
     if (error) throw new Error(`Checkout failed: ${error.message}`);
-    const { data } = await ctx.admin
+    t.must("checkout confirmed this reservation",
+      (result as { ok?: boolean; reservation_id?: string } | null)?.ok === true &&
+      (result as { reservation_id?: string }).reservation_id === reservationId);
+    const { data, error: roomError } = await ctx.admin
       .from("rooms")
       .select("occupancy_status, housekeeping_status")
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
+    if (roomError) throw new Error(`The vacated room could not be read: ${roomError.message}`);
     const room = data as { occupancy_status: string; housekeeping_status: string } | null;
-    t.check("room is vacant", /vacant/i.test(room?.occupancy_status ?? ""), "vacant", room?.occupancy_status);
-    t.check("room is dirty", /dirty|soiled/i.test(room?.housekeeping_status ?? ""), "dirty", room?.housekeeping_status);
+    t.must("room is vacant", room?.occupancy_status === "vacant", "vacant", room?.occupancy_status);
+    t.must("room is dirty", room?.housekeeping_status === "dirty", "dirty", room?.housekeeping_status);
 
-    const { data: folio } = await ctx.admin
+    const { data: folio, error: folioError } = await ctx.admin
       .from("folios")
-      .select("status, balance")
-      .eq("id", ctx.state["folioId"]!)
+      .select("status, balance, closed_at")
+      .eq("id", folioId)
       .maybeSingle();
-    t.check("the folio closed with no balance", Math.abs(Number((folio as { balance: number } | null)?.balance ?? 1)) < 0.01);
-    t.note("folio_status", (folio as { status: string } | null)?.status);
+    if (folioError) throw new Error(`The settled folio could not be read: ${folioError.message}`);
+    t.must("the same folio closed with no balance", Boolean(folio?.closed_at) && folio?.status === "settled" &&
+      folio?.balance != null && Number(folio.balance) === 0);
+    ctx.state["verifiedCheckoutReservationId"] = reservationId;
+    t.note("folio_id", folioId);
   });
 
-  await rec.run("Housekeeping", 5, "task.assigned", "A cleaning task is raised and assigned", async (t) => {
+  await rec.run("Housekeeping", 5, "task.assigned", "The checkout cleaning task is assigned", async (t) => {
+    const reservationId = ctx.state["verifiedCheckoutReservationId"];
+    if (!reservationId) throw new Skipped("The checkout must save the vacated room and settled folio first.");
     const supervisor = client(ctx, "housekeeping_manager");
-    // Checkout usually raises the departure clean itself; reuse it when it exists.
-    const { data: existing } = await ctx.admin
+    const { data: job, error: jobError } = await ctx.admin
       .from("housekeeping_jobs")
-      .select("id, status")
-      .eq("organization_id", ctx.a.orgId)
-      .eq("room_id", ctx.a.seed["roomId"]!)
-      .in("status", ["pending", "assigned", "in-progress", "rework"])
-      .limit(1)
+      .select("id")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("room_id", ctx.a.seed["roomId"]!).eq("reservation_id", reservationId)
+      .eq("job_type", "checkout-cleaning")
+      .in("status", ["pending", "assigned"])
       .maybeSingle();
-    let created: { id?: string; job_id?: string } | string | null =
-      (existing as { id: string } | null) ?? null;
-    if (created) t.note("reused_existing_job", true);
-    const refusals: string[] = [];
-    for (const key of created ? [] : ["housekeeper", "operations_manager", "receptionist", "owner"]) {
-      const c = ctx.clientsA.get(key);
-      if (!c) continue;
-      const { data, error } = await rpc(c, "hk_raise_cleaning_task", {
-        _room: ctx.a.seed["roomId"],
-        _job_type: "stayover-cleaning",
-        _reason: "System test departure clean",
-        _priority: "normal",
-        _source: "system-test",
-        _idempotency_key: `${ctx.runRef}-hk`,
-      });
-      if (!error) { created = data as never; t.note("raised_by", key); break; }
-      refusals.push(`${key}: ${error.message}`);
-    }
-    t.note("refusals", refusals);
-    if (!created) throw new Error(`No role could raise a cleaning task — ${refusals.join(" | ")}`);
-    const madeJob = created as { id?: string; job_id?: string } | string;
-    const jobId = typeof madeJob === "string" ? madeJob : (madeJob.id ?? madeJob.job_id);
-    t.must("a cleaning job exists", Boolean(jobId));
-    ctx.rec.artifact("housekeeping_jobs", jobId!);
+    if (jobError || !job?.id) throw new Error(jobError?.message ?? "Checkout did not create a cleaning job for the same reservation.");
+    const jobId = job.id;
+    ctx.rec.artifact("housekeeping_jobs", jobId);
+    t.note("checkout_cleaning_job_id", jobId);
 
     const account = ctx.a.accounts.find((x) => x.key === "housekeeper")!;
     await expectOk(supervisor, "hk_assign_job", {
@@ -1333,11 +1323,12 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
       _assignee: account.userId,
       _reason: "System test",
     });
-    const { data } = await ctx.admin
+    const { data, error: assignmentError } = await ctx.admin
       .from("housekeeping_jobs")
       .select("assignee_id, status")
       .eq("id", jobId!)
       .maybeSingle();
+    if (assignmentError) throw new Error(`The cleaning assignment could not be read: ${assignmentError.message}`);
     t.must("the job names a housekeeper", (data as { assignee_id: string } | null)?.assignee_id === account.userId);
     ctx.state["housekeepingJobId"] = jobId!;
   });
@@ -1347,8 +1338,10 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
     if (!jobId) throw new Skipped("Blocked by task.assigned. No assigned cleaning job was verified.");
     await expectOk(housekeeper, "hk_start_job", { _job: jobId });
     await expectOk(housekeeper, "hk_complete_job", { _job: jobId, _notes: "System test clean" });
-    const { data: mid } = await ctx.admin.from("housekeeping_jobs").select("status").eq("id", jobId).maybeSingle();
-    t.check("job completed", /complete|inspect/i.test((mid as { status: string } | null)?.status ?? ""), "completed", (mid as { status: string } | null)?.status);
+    const { data: mid, error: completionError } = await ctx.admin.from("housekeeping_jobs")
+      .select("status").eq("id", jobId).maybeSingle();
+    if (completionError) throw new Error(`The cleaning result could not be read: ${completionError.message}`);
+    t.must("checkout cleaning waits for inspection", mid?.status === "awaiting-inspection");
 
     const supervisor = client(ctx, "housekeeping_manager");
     const { error } = await rpc(supervisor, "hk_record_inspection", {
@@ -1358,11 +1351,12 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
     });
     if (error) throw new Error(`Inspection failed: ${error.message}`);
 
-    const { data: room } = await ctx.admin
+    const { data: room, error: roomError } = await ctx.admin
       .from("rooms")
       .select("housekeeping_status, occupancy_status, sellable")
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
+    if (roomError) throw new Error(`The inspected room could not be read: ${roomError.message}`);
     const r = room as { housekeeping_status: string; sellable: boolean } | null;
     t.check("room is clean again", /clean|inspected/i.test(r?.housekeeping_status ?? ""), "clean", r?.housekeeping_status);
     t.check("room is sellable", r?.sellable === true);
@@ -1374,13 +1368,15 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
 export async function suiteMaintenance(ctx: SuiteContext) {
   const { rec } = ctx;
   const maintenance = client(ctx, "maintenance");
-  const manager = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
+  const supervisor = client(ctx, "owner");
 
   await rec.run("Maintenance", 6, "issue.raised", "A maintenance issue is raised", async (t) => {
     const created = (await expectOk(client(ctx, "housekeeping_manager"), "neo_maintenance_work_order_create", {
       _payload: {
         branch_id: ctx.a.branchId,
         room_id: ctx.a.seed["roomId2"],
+        blocks_room: true,
+        block_status: "out-of-order",
         description: `TEST fault ${ctx.runRef} — simulated dripping tap`,
         priority: "normal",
         fault_category: "plumbing",
@@ -1399,12 +1395,13 @@ export async function suiteMaintenance(ctx: SuiteContext) {
     const id = ctx.state["workOrderId"];
     if (!id) throw new Skipped("No work order to advance.");
     const officer = ctx.a.accounts.find((x) => x.key === "maintenance")!;
-    const { error: assignError } = await manager
+    const { error: assignError } = await supervisor
       .from("maintenance_work_orders")
-      .update({ assigned_to: officer.userId } as never)
+      .update({ assigned_to: officer.userId, status: "assigned" } as never)
       .eq("id", id);
     if (assignError) throw new Error(`Assignment failed: ${assignError.message}`);
 
+    await expectOk(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "accepted", _note: "System test acceptance" });
     await expectOk(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "in-progress", _note: "System test" });
     await expectOk(maintenance, "neo_maint_job_advance", {
       _work_order: id,
@@ -1412,22 +1409,58 @@ export async function suiteMaintenance(ctx: SuiteContext) {
       _note: "System test repair complete",
     });
 
-    const { data } = await ctx.admin
+    const { data, error: readError } = await ctx.admin
       .from("maintenance_work_orders")
       .select("status, assigned_to, completed_at")
       .eq("id", id)
       .maybeSingle();
+    if (readError) throw new Error(`The completed repair could not be read: ${readError.message}`);
     const wo = data as { status: string; assigned_to: string; completed_at: string | null } | null;
     t.must("the job names the officer", wo?.assigned_to === officer.userId);
-    t.check("the job is completed", /complete|resolved|closed/i.test(wo?.status ?? ""), "completed", wo?.status);
-    t.check("a completion time was stamped", Boolean(wo?.completed_at));
+    t.must("the repair is waiting for independent verification", wo?.status === "completed", "completed", wo?.status);
+    t.must("a completion time was stamped", Boolean(wo?.completed_at));
 
-    const { data: history } = await ctx.admin
+    const { data: history, error: historyError } = await ctx.admin
       .from("work_order_status_history")
       .select("new_status, changed_by, created_at")
       .eq("work_order_id", id);
+    if (historyError) throw new Error(`The repair history could not be read: ${historyError.message}`);
     t.note("status_history", history ?? []);
-    t.check("the change history is recorded", ((history ?? []) as unknown[]).length > 0);
+    t.must("the change history is recorded", (history ?? []).length > 0);
+    ctx.state["completedRepairId"] = id;
+  });
+
+  await rec.run("Maintenance", 6, "issue.verified_release", "Independent verification returns the dirty room to Housekeeping", async (t) => {
+    const id = ctx.state["completedRepairId"];
+    if (!id) throw new Skipped("Complete the assigned repair before verifying room release.");
+    const readRoom = () => ctx.admin.from("rooms")
+      .select("occupancy_status, housekeeping_status, maintenance_status, sellable")
+      .eq("id", ctx.a.seed["roomId2"]!).eq("branch_id", ctx.a.branchId).single();
+    const held = await readRoom();
+    if (held.error) throw new Error(held.error.message);
+    t.must("the room remains held after the technician completes the repair",
+      held.data?.maintenance_status === "out-of-order" && held.data.sellable === false);
+    const releaseArgs = { _work_order: id, _block: false, _reason: "System test handback for cleaning" };
+    const earlyRelease = await rpc(supervisor, "wo_set_block", releaseArgs);
+    t.must("the room cannot be released before verification", earlyRelease.error?.code === "23514");
+    const denied = await rpc(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "awaiting-verification", _note: "System test technician review attempt" });
+    const forbidden = denied.error?.code === "42501" || /only a maintenance supervisor|cannot verify your own work/i.test(denied.error?.message ?? "");
+    if (denied.error && !forbidden) throw new Error(`The technician verification check could not run: ${denied.error.message}`);
+    t.mustIsolate("the assigned technician cannot verify their own repair", forbidden);
+    await expectOk(supervisor, "neo_maint_job_advance", { _work_order: id, _status: "awaiting-verification", _note: "System test independent review" });
+    const closed = (await expectOk(supervisor, "neo_maint_job_advance", { _work_order: id, _status: "closed", _note: "System test repair verified" })) as
+      { status?: string; verified_by?: string; closed_at?: string } | null;
+    t.must("the repair records independent closure",
+      closed?.status === "closed" && closed.verified_by === ctx.a.ownerUserId && Boolean(closed.closed_at));
+    const handback = (await expectOk(supervisor, "wo_set_block", releaseArgs)) as { ok?: boolean; room_released?: boolean } | null;
+    t.must("the verified work order releases its room hold", handback?.ok === true && handback.room_released === true);
+    const released = await readRoom();
+    if (released.error) throw new Error(released.error.message);
+    t.must("the room is operational and vacant but still requires cleaning",
+      released.data?.maintenance_status === "operational" && released.data.occupancy_status === "vacant" &&
+      released.data.housekeeping_status === "dirty" && released.data.sellable === false);
+    t.note("work_order_id", id);
+    t.note("room_id", ctx.a.seed["roomId2"]);
   });
 }
 

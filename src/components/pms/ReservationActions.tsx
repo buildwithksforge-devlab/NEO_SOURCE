@@ -22,6 +22,8 @@ import { useCheckoutPosition } from "@/lib/checkout-position";
 import { PermittedLink } from "@/components/common/PermittedLink";
 import { useMyOpenShift } from "@/lib/pos-data";
 import { useOpenCashShift } from "@/lib/frontdesk-ops";
+import { addCalendarDays, propertyToday } from "@/lib/availability-search";
+import { usePropertyClock } from "@/lib/use-property-clock";
 import {
   useFolioCashRequests,
   useRequestCashPayment,
@@ -60,6 +62,7 @@ type Reservation = {
   adults: number;
   children: number;
   branch_id: string | null;
+  group_booking_id?: string | null;
 };
 
 function ActionDialog({
@@ -135,15 +138,21 @@ export function AssignRoomDialog({
   const [moveType, setMoveType] = useState("transfer");
   const assign = useAssignRoom();
   const move = useTransferRoom();
+  const { timeZone } = usePropertyClock(reservation.branch_id);
+  const moveDate = transfer && timeZone ? propertyToday(timeZone) : null;
+  const arrival = transfer ? moveDate ?? "" : reservation.arrival_date;
+  const earliestDeparture = moveDate ? addCalendarDays(moveDate, 1) : reservation.departure_date;
+  const departure = reservation.departure_date < earliestDeparture ? earliestDeparture : reservation.departure_date;
 
   const availability = useAvailability({
     branch: reservation.branch_id,
-    arrival: reservation.arrival_date,
-    departure: reservation.departure_date,
+    arrival,
+    departure,
     roomType: transfer ? null : reservation.room_type_id,
     adults: reservation.adults,
     children: reservation.children,
-    enabled: open,
+    forGroup: reservation.group_booking_id ?? null,
+    enabled: open && (!transfer || Boolean(moveDate)),
   });
 
   // The same availability engine, asked without the room-type filter. The
@@ -158,14 +167,16 @@ export function AssignRoomDialog({
     roomType: null,
     adults: reservation.adults,
     children: reservation.children,
+    forGroup: reservation.group_booking_id ?? null,
     enabled: open && !transfer,
   });
 
-  const typedRooms = availability.data ?? [];
+  const typedRooms = (availability.data ?? []).filter((candidate) => !transfer || candidate.room_id !== reservation.room_id);
   const otherRooms = transfer ? [] : (anyType.data ?? []);
   const rooms = typedRooms.length > 0 ? typedRooms : otherRooms;
   const offeringOtherTypes = typedRooms.length === 0 && otherRooms.length > 0;
   const checking = availability.isLoading || (!transfer && anyType.isLoading);
+  const searchFailed = availability.isError || (!transfer && typedRooms.length === 0 && anyType.isError);
 
   const permitted = can("pms", transfer ? "in-house.edit" : "arrivals.edit");
   if (!permitted) return null;
@@ -186,7 +197,8 @@ export function AssignRoomDialog({
           : "Only rooms that are free, sellable and large enough for the party are listed."
       }
       confirmLabel={transfer ? "Move guest" : "Assign"}
-      disabled={!room || (transfer && !reason.trim())}
+      disabled={checking || searchFailed || !rooms.some((candidate) => candidate.room_id === room) ||
+        (transfer && (!moveDate || !reason.trim()))}
       onConfirm={() =>
         transfer
           ? move.mutateAsync({ reservation: reservation.id, toRoom: room, reason, moveType })
@@ -195,12 +207,15 @@ export function AssignRoomDialog({
     >
       <div className="space-y-2">
         <Label>Available rooms</Label>
-        {checking ? (
+        {transfer && !moveDate ? (
+          <p role="status" className="text-sm text-muted-foreground">Waiting for the property timezone before checking move availability.</p>
+        ) : checking ? (
           <p className="text-sm text-muted-foreground">Checking availability…</p>
+        ) : searchFailed ? (
+          <p role="alert" className="text-sm text-muted-foreground">Availability could not be checked. Reopen the room dialog to retry.</p>
         ) : rooms.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No room is free for {reservation.arrival_date} → {reservation.departure_date}. Add rooms, release a block
-            or use the waitlist.
+            No room is free for {arrival} → {departure}. {transfer ? "Check room readiness and any active blocks." : "Add rooms, release a block or use the waitlist."}
           </p>
         ) : (
           <>

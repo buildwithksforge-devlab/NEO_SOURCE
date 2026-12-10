@@ -41,6 +41,7 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   const accountant = client(ctx, "accountant");
 
   let shiftId: string | null = null;
+  let expectedCash: number | undefined;
 
   await rec.run("Finance controls", 12, "till.open", "A till opens for the shift", async (t) => {
     const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")?.userId;
@@ -97,54 +98,76 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
     if (!shiftId) throw new Skipped("No till was opened.");
     const { data, error } = await rpc(cashier, "cash_shift_expected", { _shift: shiftId });
     if (error) throw new Error(`Expected cash could not be read: ${error.message}`);
-    t.note("expected_cash", data);
-    t.must("an expected figure is returned", data !== null && data !== undefined);
-    ctx.state["expectedCash"] = String(data ?? 0);
+    const amount = typeof data === "number" || (typeof data === "string" && data.trim()) ? Number(data) : NaN;
+    t.must("a valid expected cash amount is returned", Number.isFinite(amount) && amount >= 0);
+    expectedCash = amount;
+    t.note("expected_cash", amount);
   });
 
   await rec.run("Finance controls", 12, "till.close", "The till closes and is reconciled", async (t) => {
     if (!shiftId) throw new Skipped("No till was opened.");
-    const expected = Number(ctx.state["expectedCash"] ?? 0);
+    if (expectedCash === undefined) throw new Skipped("Expected cash must be verified before closing the till.");
     const { data, error } = await rpc(cashier, "cash_close_shift", {
       _shift: shiftId,
-      _counted: expected,
+      _counted: expectedCash,
       _reason: "System test close",
     });
     if (error) throw new Error(`Till close failed: ${error.message}`);
     t.note("close_result", JSON.stringify(data).slice(0, 300));
-    const { data: row } = await ctx.admin
+    const { data: row, error: readError } = await ctx.admin
       .from("pos_shifts")
       .select("status, counted_cash, variance, closed_at")
       .eq("id", shiftId)
       .maybeSingle();
+    if (readError) throw new Error(`The closed till could not be read: ${readError.message}`);
     t.must("the till is closed and timestamped", row?.status === "closed" && Boolean(row.closed_at), "closed", row?.status);
     t.must("counted cash matches expected cash with zero variance",
-      row?.counted_cash != null && Math.round(Number(row.counted_cash) * 100) === Math.round(expected * 100) &&
-      row.variance != null && Number(row.variance) === 0, expected, row?.counted_cash);
+      row?.counted_cash != null && Math.round(Number(row.counted_cash) * 100) === Math.round(expectedCash * 100) &&
+      row.variance != null && Number(row.variance) === 0, expectedCash, row?.counted_cash);
 
     const { data: recon, error: reconError } = await rpc(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId });
     if (reconError) throw new Error(`Reconciliation failed: ${reconError.message}`);
     t.note("reconciliation", JSON.stringify(recon).slice(0, 400));
     t.must("a reconciliation is produced", Boolean(recon));
-    if (ctx.state["linkedEventReceiptId"]) {
-      const evidence = recon as {
-        shift_id?: string;
-        pos_receipts?: { payment_id: string }[];
-        folio_receipts?: { payment_id: string }[];
-      } | null;
-      t.must("the closed shift retains the same POS, folio and event receipts",
-        evidence?.shift_id === ctx.state["linkedCollectionShiftId"] &&
-        evidence?.pos_receipts?.some((receipt) => receipt.payment_id === ctx.state["linkedPosReceiptId"]) === true &&
-        evidence?.folio_receipts?.some((receipt) => receipt.payment_id === ctx.state["routedPaymentId"]) === true &&
-        evidence?.folio_receipts?.some((receipt) => receipt.payment_id === ctx.state["linkedEventReceiptId"]) === true);
+  });
+
+  await rec.run("Finance controls", 12, "till.close.linked_receipts", "The balanced closed till retains all three bill receipts", async (t) => {
+    const { linkedCollectionShiftId, linkedPosReceiptId, routedPaymentId, linkedEventReceiptId } = ctx.state;
+    if (!linkedCollectionShiftId || !linkedPosReceiptId || !routedPaymentId || !linkedEventReceiptId) {
+      throw new Skipped("The POS, guest folio and event collections must all complete before verifying their shift close.");
     }
+    if (!shiftId || expectedCash === undefined) throw new Skipped("A closed till with verified expected cash is required.");
+    const { data, error } = await rpc(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId });
+    if (error) throw new Error(`The three-bill reconciliation could not be read: ${error.message}`);
+    const evidence = data as {
+      shift_id?: string;
+      status?: string;
+      variance?: number | string | null;
+      pos_receipts?: { payment_id: string }[];
+      folio_receipts?: { payment_id: string }[];
+    } | null;
+    t.must("the same collection shift is closed with zero variance",
+      shiftId === linkedCollectionShiftId && evidence?.shift_id === shiftId &&
+      evidence.status === "closed" && evidence.variance != null && Number(evidence.variance) === 0);
+    t.must("the closed shift retains exactly one receipt per bill",
+      routedPaymentId !== linkedEventReceiptId &&
+      evidence?.pos_receipts?.filter((receipt) => receipt.payment_id === linkedPosReceiptId).length === 1 &&
+      evidence?.folio_receipts?.filter((receipt) => receipt.payment_id === routedPaymentId).length === 1 &&
+      evidence?.folio_receipts?.filter((receipt) => receipt.payment_id === linkedEventReceiptId).length === 1);
+    t.note("shift_id", shiftId);
+    t.note("payment_ids", [linkedPosReceiptId, routedPaymentId, linkedEventReceiptId]);
   });
 
   await rec.run("Finance controls", 12, "till.close.repeat", "Closing the same till twice changes nothing", async (t) => {
     if (!shiftId) throw new Skipped("No till was opened.");
-    const { data: before } = await ctx.admin.from("pos_shifts").select("counted_cash, closed_at").eq("id", shiftId).maybeSingle();
+    const readTill = () => ctx.admin.from("pos_shifts").select("status, counted_cash, closed_at")
+      .eq("id", shiftId).maybeSingle();
+    const { data: before, error: beforeError } = await readTill();
+    if (beforeError) throw new Error(`The till could not be read before replay: ${beforeError.message}`);
+    if (before?.status !== "closed" || !before.closed_at) throw new Skipped("Verify the original till close before retrying it.");
     await rpc(cashier, "cash_close_shift", { _shift: shiftId, _counted: 999999, _reason: "Repeat close" });
-    const { data: after } = await ctx.admin.from("pos_shifts").select("counted_cash, closed_at").eq("id", shiftId).maybeSingle();
+    const { data: after, error: afterError } = await readTill();
+    if (afterError) throw new Error(`The till could not be read after replay: ${afterError.message}`);
     t.must(
       "the closed till is unchanged",
       JSON.stringify(before) === JSON.stringify(after),
