@@ -17,6 +17,8 @@ The Front Office reservation checks cover rate-plan selection, nightly pricing, 
 
 Paybill and Till direct channels are configured independently using the callback shortcode assigned by Safaricom and the mapped property receiving account. Paybill requires the POS order number as its account reference for an automatic evidence match. Till matches the receipt, amount, property and receiving account without requiring an order reference. Finance still reviews the match before posting. The review displays the provider-supplied payer name and transaction time when present. It never uses the booking name as provider evidence. The existing STK settings select one transaction type per workspace. Till STK requires an explicit Safaricom receiving number.
 
+The shared database migration is installed. The Cloudflare payment UI build `e5d7c9227521509f` is live. The release check found that the deployed direct confirmation route returns HTTP 503 on a synthetic request with an unregistered token. The relay change needs the published Horizon direct callback handler before Worker rollout. Readiness requires HTTP 401 for the unregistered-token check through both hosts, followed by an accepted Safaricom confirmation on each approved and enabled channel. The managed database showed zero enabled Paybill channels and zero enabled Till channels.
+
 | Method | What marks the bill paid or moves the balance |
 | --- | --- |
 | Cash | A cashier confirms receipt into the correct property till. POS submits the full tender and records change. A partial collection reduces only the confirmed amount. |

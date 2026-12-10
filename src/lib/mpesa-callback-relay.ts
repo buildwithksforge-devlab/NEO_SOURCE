@@ -12,13 +12,18 @@ export async function forwardManagedMpesaCallback(
   const setting = (name: string) => runtime[name] ?? process.env[name];
   if (setting("NEO_LOVABLE_BRIDGE_ENABLED") !== "true") return null;
   const url = new URL(request.url);
-  if (url.origin === MANAGED_ORIGIN || !url.pathname.startsWith("/api/public/mpesa/callback/")) return null;
+  const directConfirmation = url.pathname.startsWith("/api/public/mpesa/c2b-confirmation/");
+  if (url.origin === MANAGED_ORIGIN ||
+    (!directConfirmation && !url.pathname.startsWith("/api/public/mpesa/callback/"))) return null;
   const fail = (status: number, message: string) => protectDynamicResponse(new Response(message, { status }));
   // Separate from initiation: callbacks must remain deliverable when new collections are paused.
   if (setting("NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED") !== "true") {
     return fail(503, "Managed payment callback forwarding is not enabled.");
   }
-  if (!/^\/api\/public\/mpesa\/callback\/[A-Za-z0-9_-]{16,256}$/.test(url.pathname) || url.search) {
+  const allowedPath = directConfirmation
+    ? /^\/api\/public\/mpesa\/c2b-confirmation\/[A-Za-z0-9_-]{43,128}$/
+    : /^\/api\/public\/mpesa\/callback\/[A-Za-z0-9_-]{16,256}$/;
+  if (!allowedPath.test(url.pathname) || url.search) {
     return fail(400, "Invalid callback address.");
   }
   if (request.method !== "POST") return fail(405, "This callback requires POST.");
@@ -33,7 +38,7 @@ export async function forwardManagedMpesaCallback(
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 32768) {
+      if (size > (directConfirmation ? 8192 : 32768)) {
         await reader.cancel();
         return fail(413, "Callback is too large.");
       }
