@@ -26,17 +26,17 @@ export async function forwardGatewayOutcome(token: string, payload: {
     const value: unknown = await response.json().catch(() => null);
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
       const result = value as Record<string, unknown>;
-      if (response.ok && result.ok === true && typeof result.state === "string") {
+      if (response.ok && result["ok"] === true && typeof result["state"] === "string") {
         return Response.json({
-          ok: true, state: result.state,
-          ...(result.refund_reconciliation_required === true ? { refund_reconciliation_required: true } : {}),
+          ok: true, state: result["state"],
+          ...(result["refund_reconciliation_required"] === true ? { refund_reconciliation_required: true } : {}),
         }, { headers: { "Cache-Control": "private, no-store" } });
       }
-      if (response.status === 401 && result.reason === "unknown_token") {
+      if (response.status === 401 && result["reason"] === "unknown_token") {
         return Response.json({ ok: false, reason: "unknown_token" }, { status: 401 });
       }
       if (response.status === 409) {
-        if (result.refund_reconciliation_required === true || result.reason === "refund_reconciliation_required") {
+        if (result["refund_reconciliation_required"] === true || result["reason"] === "refund_reconciliation_required") {
           return Response.json({ ok: false, refund_reconciliation_required: true }, { status: 409 });
         }
         return Response.json({ ok: false, reason: "outcome_conflict" }, { status: 409 });
