@@ -13,6 +13,8 @@ The current local workflow verification passed 824 tests across the main batch a
 
 PR #14 had two failing checks on `79f509d`. The Production gate flagged raw Simulation error text. Role access stopped before running tests because the Bun lockfile did not match the manifest. Commit `5a62ccf` applies the existing safe error display and regenerates the lockfile. Bun 1.4.5 completed a Linux x64 frozen install without changing the lockfile. Review the current head checks in [PR #14](https://github.com/buildwithksforge-devlab/NEO_SOURCE/pull/14/checks).
 
+After those two fixes, CI reached the SSR smoke and role test steps. The smoke job now supplies a loopback Supabase URL and a synthetic public key so it can render without a deployed database. The role job runs the existing offline test command over its full test directory. Checks that require live PostgreSQL and Supabase access still run through the dedicated Live environment certification workflow.
+
 The Front Office reservation checks cover rate-plan selection, nightly pricing, property scope, duplicate deposit and payment protection, folio balance and checkout. Fresh-workspace tests cover provisioning and role reconciliation. Local UI tests cover the tested controls and route destinations without signing in to the deployed site.
 
 ## Chain 4 — Payment method → confirmation → receipt → paid bill
