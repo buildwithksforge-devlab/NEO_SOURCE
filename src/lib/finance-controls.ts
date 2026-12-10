@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
+import { paymentMethod } from "@/lib/payment-methods";
 
 /**
  * Finance Department controls.
@@ -108,6 +109,9 @@ export function useSettleCollection() {
   const invalidate = useInvalidate(["finance", "pos", "pms", "events"]);
   return useMutation({
     mutationFn: async (input: SettleInput) => {
+      if (paymentMethod(input.method)?.kind === "provider") {
+        throw new Error("Start provider collections from the bill's payment screen.");
+      }
       const intent = input.intent_key ?? null;
       if (input.source === "front-office") {
         return callCollectionRpc("pms_record_payment", {
@@ -130,9 +134,6 @@ export function useSettleCollection() {
         });
       }
       if (input.source === "events") {
-        if (input.method.trim().toLowerCase() === "mpesa") {
-          throw new Error("Event M-Pesa collections require verification from the payment provider.");
-        }
         if (!["cash", "card"].includes(input.method)) {
           throw new Error("The cashier queue accepts cash and card for event bills.");
         }

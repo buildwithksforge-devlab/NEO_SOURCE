@@ -29,6 +29,10 @@ const fixtures = [
   "pos-direct-mpesa-receipt-postgres",
   "mpesa-direct-notice-matching-postgres",
   "mpesa-direct-confirmation", "rpc-manifest",
+  "pos-mpesa-entry-flow", "pos-payment-tender", "mpesa-delayed-observation",
+  "payment-settlement-evidence-postgres", "payment-canonical-evidence-postgres",
+  "bank-reconciliation", "collection-rules", "pms-payment-dialog-recovery",
+  "manual-provider-payment-guard-postgres",
 ];
 
 function run(...args) {

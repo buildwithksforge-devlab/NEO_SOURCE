@@ -84,12 +84,6 @@ export function PaymentMethodPicker({
         </p>
       ) : null}
 
-      {selected && !selected.provider ? (
-        <p className="text-xs text-muted-foreground">
-          Recorded tender: the money moves outside NEØ and this entry is the record of it. It is
-          marked unverified until someone checks it against the outside evidence.
-        </p>
-      ) : null}
     </div>
   );
 }

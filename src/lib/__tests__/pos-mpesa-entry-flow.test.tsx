@@ -22,6 +22,7 @@ const mock = vi.hoisted(() => ({
   info: vi.fn(),
   error: vi.fn(),
   existingAttempt: null as null | { id: string; amount: number },
+  transaction: { id: "txn", status: "pending", applied_at: null as string | null },
   lookupError: null as null | { message: string },
   readiness: {
     isError: false,
@@ -74,7 +75,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       const query: any = { select: () => query, eq: () => query, in: () => query, is: () => query,
         order: () => { lookup = true; return query; }, limit: () => query,
         maybeSingle: async () => lookup ? { data: mock.existingAttempt, error: mock.lookupError }
-          : { data: { id: "txn", status: "pending" }, error: null } };
+          : { data: mock.transaction, error: null } };
       return query;
     },
   },
@@ -115,6 +116,7 @@ const clients: QueryClient[] = [];
 beforeEach(() => {
   vi.clearAllMocks();
   mock.existingAttempt = null; mock.lookupError = null;
+  mock.transaction = { id: "txn", status: "pending", applied_at: null };
   mock.reconcile.mockResolvedValue({ ok: true, status: "success", detail: "Verified with Safaricom" });
   mock.readiness.isError = false;
   mock.readiness.isPending = false;
@@ -165,6 +167,32 @@ const phone = () =>
   fireEvent.change(screen.getByLabelText("Customer phone"), { target: { value: "0712345678" } });
 
 describe("POS payment entry dispatch and readiness", () => {
+  it("passes the validated cash tender to the cashier command", () => {
+    mount();
+    fireEvent.change(screen.getByLabelText("Cash tendered"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm cash received" }));
+    expect(mock.cash).toHaveBeenCalledWith(
+      expect.objectContaining({ order: "order-1", amount: 100, tendered: 150 }),
+      expect.any(Object),
+    );
+  });
+
+  it("waits for posting after provider success before reporting settlement", async () => {
+    mock.existingAttempt = { id: "txn", amount: 100 };
+    mock.transaction = { id: "txn", status: "success", applied_at: null };
+    const onSettled = vi.fn();
+    const { client } = mount(<MpesaPromptDialog open onOpenChange={vi.fn()} sourceModule="pos_order"
+      sourceRecordId="order-1" balance={100} onSettled={onSettled} recoveryOnly />);
+    await screen.findByText("Safaricom confirmed the payment. The bill is awaiting posting.");
+    expect(onSettled).not.toHaveBeenCalled();
+    await act(async () => {
+      mock.transaction = { id: "txn", status: "success", applied_at: "2026-12-10T08:00:00Z" };
+      await client.invalidateQueries({ queryKey: ["mpesa-transaction", "txn"] });
+    });
+    await waitFor(() => expect(onSettled).toHaveBeenCalledOnce());
+    expect(mock.success).toHaveBeenCalledWith("M-Pesa payment received");
+  });
+
   it("submits only one terminal attempt for rapid clicks and preserves the property's context", () => {
     mount();
     choose("card-terminal");

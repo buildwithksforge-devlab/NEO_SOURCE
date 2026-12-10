@@ -1,5 +1,22 @@
 # Active execution queue
 
+## Chain 4 — Payment method → confirmation → receipt → paid bill
+
+| Method | What marks the bill paid or moves the balance |
+| --- | --- |
+| Cash | A cashier confirms receipt into the correct property till. POS submits the full tender and records change. A partial collection reduces only the confirmed amount. |
+| Standalone card terminal | Staff record the completed external terminal transaction and its reference. POS requests terminal and card-network details. Front Office records its manual collection for verification. Bank or acquirer reconciliation is a separate check. |
+| Bank transfer | Staff record the transfer and reference on a supported bill. Finance matches the external bank evidence. The saved bill status and the bank match are separate evidence. |
+| M-Pesa STK | NEØ tracks the provider attempt. The dialog waits for both provider success and application to the bill before reporting settlement. An attempt awaiting posting is recovered on reopening. |
+| M-Pesa Paybill or Till | A typed POS code is a pending claim. Matching requires independently recorded provider evidence. The confirmation path cannot treat a typed code as a receipt. |
+| Integrated card terminal and QR | POS starts a configured provider attempt and waits for verified provider settlement. The manual cashier queue, Events, and Delivery recording screens do not offer these provider attempts. |
+| Corporate credit and room charge | Review the destination receivable or guest folio and verify collection there. The POS room transfer changes the source bill status without receiving money. |
+| Voucher and OTA prepaid | These are recorded references on supported bills. A voucher redemption or OTA payout requires the corresponding external evidence. |
+
+The expanded local workflow suite passed 820 tests and 27 readiness checks. The manual provider guard in `20261210120000_require_verified_provider_on_manual_bills.sql` passed a separate isolated PostgreSQL rehearsal. Its managed database installation is tracked separately.
+
+The managed run must save the same source bill, payment attempt, confirmation, receipt, journal and final balance. Repeat with a partial payment and a replay. Safaricom is sandbox-only and no production Paybill or Till is mapped. Integrated card and QR need a configured processor and a confirmed callback before either is certified. Each newly created QA workspace must exercise its own tills and readiness configuration.
+
 ## Procurement and cashier acceptance — 10 December 2026
 
 - Chain 2 first deployed to Cloudflare in build `ec7b73fcdf7fa7e7` from `a19f8c1`. The shared database now restricts shortage handoff to the requisition property, serializes it with stock issue, and requires a recommended quotation before raising the LPO. The managed rollback rehearsal and post-install checks passed. POS and procurement still need the saved linked run in a fresh QA pair.

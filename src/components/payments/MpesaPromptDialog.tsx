@@ -109,7 +109,7 @@ export function MpesaPromptDialog({
           .eq("source_record_id", sourceRecordId)
           .in("source_module", sourceModule === "folio" ? ["folio", "guest_folio"] : ["pos_order"]);
         query = paymentId ? query.eq("payment_id", paymentId)
-          : query.in("status", ["initiated", "pending", "unknown"]).is("applied_at", null);
+          : query.in("status", ["initiated", "pending", "unknown", "success"]).is("applied_at", null);
         const result = await query.order("created_at", { ascending: false }).limit(1).maybeSingle();
         if (result.error) throw result.error;
         if (!cancelled && result.data) {
@@ -127,13 +127,13 @@ export function MpesaPromptDialog({
     queryKey: ["mpesa-transaction", transactionId],
     enabled: Boolean(transactionId),
     refetchInterval: (query) => {
-      const row = query.state.data as { status?: string } | undefined;
-      return mpesaObservationInterval(row?.status);
+      const row = query.state.data;
+      return mpesaObservationInterval(row?.status, row?.applied_at);
     },
     queryFn: async () => {
       const { data, error } = await supabase
         .from("mpesa_transactions")
-        .select("id, status, result_desc, mpesa_receipt_number, amount, failure_detail")
+        .select("id, status, applied_at, result_desc, mpesa_receipt_number, amount, failure_detail")
         .eq("id", transactionId!)
         .maybeSingle();
       if (error) throw error;
@@ -142,13 +142,14 @@ export function MpesaPromptDialog({
   });
 
   const currentStatus = (status.data?.status as string | undefined) ?? null;
+  const awaitingApplication = currentStatus === "success" && !status.data?.applied_at;
 
   useEffect(() => {
     if (currentStatus === "unknown") {
       toast.warning("Safaricom's response is unclear. Keep this attempt for checking; do not send another prompt.");
       return;
     }
-    if (currentStatus && TERMINAL.has(currentStatus)) {
+    if (currentStatus && TERMINAL.has(currentStatus) && !awaitingApplication) {
       if (currentStatus === "success") {
         toast.success(
           `M-Pesa payment received${status.data?.mpesa_receipt_number ? ` — ${status.data.mpesa_receipt_number}` : ""}`,
@@ -164,7 +165,7 @@ export function MpesaPromptDialog({
       onSettled?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStatus]);
+  }, [currentStatus, awaitingApplication]);
 
   const send = useMutation({
     mutationFn: async () =>
@@ -316,6 +317,7 @@ export function MpesaPromptDialog({
               {status.data?.mpesa_receipt_number ? (
                 <p>Receipt {status.data.mpesa_receipt_number}</p>
               ) : null}
+              {awaitingApplication ? <p>Safaricom confirmed the payment. The bill is awaiting posting.</p> : null}
               {status.data?.result_desc ? (
                 <p className="text-muted-foreground">{status.data.result_desc}</p>
               ) : null}

@@ -7,8 +7,8 @@ export function mpesaResultApplied(value: unknown, code: number): boolean {
 }
 
 /** Observe the saved attempt while its dialog is open, including late results. */
-export function mpesaObservationInterval(status: unknown): number | false {
- return status === 'success' ? false : 4000;
+export function mpesaObservationInterval(status: unknown, appliedAt: string | null | undefined): number | false {
+ return status === 'success' && appliedAt ? false : 4000;
 }
 
 export function mpesaSupportsTotal(amount: unknown, currency: string): boolean {

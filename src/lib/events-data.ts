@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
+import { paymentMethod } from "@/lib/payment-methods";
 import type { Row } from "@/lib/events";
 
 const sel = (s: string): string => s;
@@ -1359,8 +1360,8 @@ export function useRecordEventPayment() {
   }>(
     async (v) => {
       if (!v.intentKey || !Number.isFinite(v.amount) || v.amount <= 0 || Math.abs(Math.round(v.amount * 100) - v.amount * 100) > 0.000001) throw new Error("Enter a positive amount in cents and keep the payment attempt identity.");
-      if (v.method.trim().toLowerCase() === "mpesa") {
-        throw new Error("Events M-Pesa requires a verified provider collection. A receipt code alone cannot confirm payment.");
+      if (paymentMethod(v.method)?.kind === "provider") {
+        throw new Error("This event bill accepts recorded payments. Provider collection requires a verified handoff.");
       }
       const { data, error } = await guardedRpc(db, "neo_event_billing_record_payment", {
         _booking: v.bookingId,

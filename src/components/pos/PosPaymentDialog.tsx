@@ -385,10 +385,12 @@ export function PaymentDialog({
             onClick={() => {
               if (blocked || providerAttemptLock.current) return;
               if (isCash) {
+                if (cash.tendered === null) return;
                 routeCash.mutate(
                   {
                     order: orderId,
                     amount: amountValue,
+                    tendered: cash.tendered,
                     ...(reference ? { reference } : {}),
                     idempotencyKey: `pos-cash:${orderId}:${attemptKey}`,
                   },

@@ -58,17 +58,14 @@ import {
   type PendingCollection,
 } from "@/lib/finance-controls";
 
-/** The cashier takes the same tenders as every other desk, from the one catalogue. */
 const METHODS = methodsFor([
   "cash",
   "card",
-  "card-terminal",
-  "mpesa",
-  "qr",
   "bank-transfer",
   "corporate-credit",
   "voucher",
 ]);
+const EVENT_METHODS = methodsFor(["cash", "card"]);
 
 export function CollectionStage() {
   const { can } = useAuth();
@@ -264,6 +261,7 @@ export function SettleDialog({
   const reset = () => {
     setAmount("");
     setTendered("");
+    setMethod("cash");
     setReference("");
     submitted.current = null;
     // Closing the dialog ends this collection intent; the next one is new money.
@@ -318,7 +316,10 @@ export function SettleDialog({
             </div>
 
             <div className="grid gap-1.5">
-              <PaymentMethodPicker methods={METHODS} value={method} onChange={setMethod} />
+              <PaymentMethodPicker methods={row.source === "events" ? EVENT_METHODS : METHODS} value={method} onChange={setMethod} />
+              {row.source !== "events" ? (
+                <p className="text-xs text-muted-foreground">Start provider payments from the original bill.</p>
+              ) : null}
             </div>
 
             {isCash ? (
@@ -366,9 +367,7 @@ export function SettleDialog({
 
             {unsupportedEventTender ? (
               <p role="status" className="text-sm text-muted-foreground">
-                {method === "mpesa"
-                  ? "Event M-Pesa collections require verification from the payment provider."
-                  : "The cashier queue accepts cash and card for event bills."}
+                The cashier queue accepts cash and card for event bills.
               </p>
             ) : null}
 

@@ -5,8 +5,7 @@
  *
  *  - **Recorded tenders** — cash, card taken on the bank's own terminal, bank
  *    transfer, corporate credit, voucher, OTA prepaid and room/folio charge.
- *    The money moves outside NEØ and the entry here is the record of it. These
- *    are fully functional and post through the normal finance path.
+ *    Their recording and verification rules depend on the source bill.
  *  - **Provider-backed tenders** — M-Pesa (Safaricom Daraja) today, integrated
  *    card terminals and QR providers once an acquirer is connected. NEØ
  *    initiates the collection and waits for the provider's own confirmation;
@@ -21,6 +20,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { useAuth } from "@/lib/auth";
 
 export type PaymentMethodKind = "recorded" | "provider";
 
@@ -180,8 +180,10 @@ export type MpesaCollectionStatus = {
  * plain-language reason.
  */
 export function useMpesaCollectionStatus() {
+  const { organizationId } = useAuth();
   return useQuery<MpesaCollectionStatus>({
-    queryKey: ["mpesa-collection-status"],
+    queryKey: ["mpesa-collection-status", organizationId],
+    enabled: Boolean(organizationId),
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_mpesa_collection_status");
@@ -219,8 +221,10 @@ export type PaymentReadiness = {
  * any other payment-taking screen.
  */
 export function usePaymentReadiness() {
+  const { organizationId } = useAuth();
   return useQuery<PaymentReadiness[]>({
-    queryKey: ["payment-readiness"],
+    queryKey: ["payment-readiness", organizationId],
+    enabled: Boolean(organizationId),
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_payment_readiness");
