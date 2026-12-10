@@ -548,7 +548,6 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
   const { rec } = ctx;
   const storekeeper = client(ctx, "storekeeper");
   const procurement = client(ctx, "procurement");
-  const chef = client(ctx, "chef");
   const stocked = 1;
   const requested = 20;
   const shortage = requested - stocked;
@@ -572,54 +571,47 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
   });
 
   await rec.run("Shortage → Procurement", 3, "requisition.raised", "The department submits and Stores issues part of the requisition", async (t) => {
-    const account = ctx.a.accounts.find((x) => x.key === "chef")!;
-    const reference = `TEST-${ctx.runRef}-REQ`;
-    const { data, error } = await chef
-      .from("internal_requisitions")
-      .insert({
-        organization_id: ctx.a.orgId,
-        branch_id: ctx.a.branchId,
-        department_id: ctx.a.seed["kitchenDepartmentId"] ?? null,
-        request_number: reference,
-        status: "draft",
-        priority: "normal",
-        required_date: plusDays(2),
-        reason: "System test controlled shortage",
-        requested_by: account.userId,
-      } as never)
-      .select("id")
-      .single();
-    if (error) throw new Error(`Requisition could not be raised: ${error.message}`);
-    const requisitionId = (data as { id: string }).id;
+    const headChef = ctx.clientsA.get("head_chef");
+    const destination = ctx.a.seed["requisitionDestinationId"];
+    const department = ctx.a.seed["kitchenDepartmentId"];
+    if (!headChef || !destination || !department) throw new NotConfigured("Create a fresh isolated pair to test the departmental store transfer.");
+    const requisition = (await expectOk(headChef, "neo_department_requisition_create", {
+      _branch: ctx.a.branchId, _department: department, _destination: destination,
+      _required_date: plusDays(2), _priority: "normal", _reason: `System test shortage ${ctx.runRef}`,
+      _lines: [{ stock_item_id: ctx.a.seed["stockItemId"], description: "TEST Chicken Fillet", quantity_requested: requested, unit: "kg" }],
+    })) as { ok?: boolean; requisition_id?: string; request_number?: string; status?: string };
+    if (!requisition.ok || !requisition.requisition_id || !requisition.request_number) throw new Error("The department did not receive a requisition.");
+    const requisitionId = requisition.requisition_id;
+    const reference = requisition.request_number;
     ctx.rec.artifact("internal_requisitions", requisitionId);
 
-    const { data: line, error: lineError } = await chef.from("internal_requisition_lines").insert({
-      organization_id: ctx.a.orgId,
-      requisition_id: requisitionId,
-      stock_item_id: ctx.a.seed["stockItemId"],
-      description: "TEST Chicken Fillet",
-      quantity_requested: requested,
-      unit: "kg",
-    } as never).select("id").single();
+    if (requisition.status === "pending-supervisor") {
+      await expectOk(client(ctx, "owner"), "req_approve", { _requisition: requisitionId, _stage: "supervisor", _lines: [] });
+    }
+    const { data: line, error: lineError } = await storekeeper.from("internal_requisition_lines")
+      .select("id, quantity_requested, unit").eq("requisition_id", requisitionId).eq("stock_item_id", ctx.a.seed["stockItemId"]).single();
     if (lineError || !line) throw new Error(`Requisition line failed: ${lineError?.message ?? "missing line"}`);
-    await expectOk(chef, "req_submit", { _requisition: requisitionId });
-    await expectOk(client(ctx, "owner"), "req_approve", { _requisition: requisitionId, _stage: "supervisor", _lines: [] });
+    t.must("the department requests the exact item, quantity and unit", Number(line.quantity_requested) === requested && line.unit === "kg");
     const { data: visible, error: queueError } = await storekeeper.from("internal_requisitions")
-      .select("id,status").eq("id", requisitionId).single();
-    t.must("Storekeeper can see the request awaiting their review", !queueError && visible?.status === "awaiting-stores");
+      .select("id,status,destination_location_id").eq("id", requisitionId).eq("branch_id", ctx.a.branchId)
+      .eq("department_id", department).single();
+    t.must("Storekeeper can see the request awaiting their review",
+      !queueError && visible?.status === "awaiting-stores" && visible.destination_location_id === destination);
+    await expectOk(storekeeper, "req_approve", {
+      _requisition: requisitionId, _stage: "stores", _lines: [{ id: line.id, quantity_approved: stocked }],
+    });
     const { data: assigned, error: storeError } = await storekeeper.from("internal_requisitions")
       .update({ source_location_id: ctx.a.seed["storeLocationId"] }).eq("id", requisitionId)
       .select("source_location_id").single();
     t.must("the Storekeeper can set the issuing store", !storeError && assigned?.source_location_id === ctx.a.seed["storeLocationId"]);
-    await expectOk(storekeeper, "req_approve", {
-      _requisition: requisitionId, _stage: "stores", _lines: [{ id: line.id, quantity_approved: requested }],
-    });
+    const destinationBefore = await stockOnHand(ctx, ctx.a.seed["stockItemId"], destination);
     const issueArgs = { _requisition: requisitionId,
       _lines: [{ id: line.id, quantity_issued: stocked }], _attempt: crypto.randomUUID() };
-    const issue = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { ok?: boolean; partial?: boolean };
+    const issue = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { ok?: boolean };
     const replay = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { replayed?: boolean };
-    t.must("Stores issues available stock once and keeps the shortage open",
-      issue.ok === true && issue.partial === true && replay.replayed === true && await stockOnHand(ctx) === 0);
+    t.must("Stores transfers the available stock once",
+      issue.ok === true && replay.replayed === true && await stockOnHand(ctx) === 0 &&
+      await stockOnHand(ctx, ctx.a.seed["stockItemId"], destination) === destinationBefore + stocked);
     ctx.state["departmentRequisitionId"] = requisitionId;
     ctx.state["departmentRequisitionReference"] = reference;
     t.note("department_requisition", reference);

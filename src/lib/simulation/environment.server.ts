@@ -53,6 +53,7 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "receptionist", roleName: "Receptionist", department: "Front Office", name: "TEST Receptionist" },
   { key: "waiter", roleName: "Waiter / Waitress", department: "Restaurant", name: "TEST Waitress" },
   { key: "chef", catalogueKey: "hot-kitchen-chef", roleName: "Chef", department: "Kitchen", name: "TEST Chef" },
+  { key: "head_chef", catalogueKey: "head-chef", roleName: "Head Chef", department: "Kitchen", name: "TEST Head Chef" },
   { key: "bar_attendant", catalogueKey: "bar-attendant", roleName: "Bar Attendant", department: "Bar", name: "TEST Bar Attendant" },
   { key: "barista", roleName: "Barista", department: "Food & Beverage", name: "TEST Barista" },
   { key: "housekeeper", roleName: "Housekeeper", department: "Housekeeping", name: "TEST Housekeeper" },
@@ -489,6 +490,16 @@ async function seedMasterData(
     active: true,
     station_id: hotKitchen,
   });
+  const requisitionDestination = await one<{ id: string }>("stock_locations", {
+    organization_id: org,
+    branch_id: branch,
+    department_id: dept("Kitchen"),
+    name: "TEST Kitchen Requisition Store",
+    code: "TEST-REQ",
+    location_type: "store",
+    is_main: false,
+    active: true,
+  });
   const { error: storeMappingError } = await ownerClient.rpc("neo_station_store_set", {
     _station: hotKitchen,
     _location: storeLocation.id,
@@ -639,6 +650,7 @@ async function seedMasterData(
     stockItemId: stockItem.id,
     stockCategoryId: stockCategory.id,
     storeLocationId: storeLocation.id,
+    requisitionDestinationId: requisitionDestination.id,
     recipeId,
     supplierId: supplier.id,
     customerId: customer.id,

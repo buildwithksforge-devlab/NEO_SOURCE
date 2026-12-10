@@ -33,7 +33,7 @@ it("routes only the unissued quantity once and rejects a Storekeeper outside the
       $order$;
       CREATE TABLE internal_requisitions (
         id uuid PRIMARY KEY, organization_id uuid, branch_id uuid, department_id uuid, request_number text,
-        purchase_request_id uuid, priority text, shortage_notes text
+        purchase_request_id uuid, priority text, shortage_notes text, status text
       );
       CREATE TABLE internal_requisition_lines (
         requisition_id uuid, stock_item_id uuid, description text, unit text,
@@ -48,10 +48,10 @@ it("routes only the unissued quantity once and rejects a Storekeeper outside the
       CREATE TABLE purchase_request_lines (
         organization_id uuid, request_id uuid, stock_item_id uuid, description text, quantity numeric, unit text, estimated_unit_price numeric
       );
-      INSERT INTO internal_requisitions (id, organization_id, branch_id, request_number)
-        VALUES ('${requisition}', '${org}', '${property}', 'REQ-1');
+      INSERT INTO internal_requisitions (id, organization_id, branch_id, request_number, status)
+        VALUES ('${requisition}', '${org}', '${property}', 'REQ-1', 'draft');
       INSERT INTO stock_items VALUES ('${item}', 'Chicken', 'kg', 550, 550);
-      INSERT INTO internal_requisition_lines VALUES ('${requisition}', '${item}', 'Chicken', 'kg', 20, 20, 1);
+      INSERT INTO internal_requisition_lines VALUES ('${requisition}', '${item}', 'Chicken', 'kg', 1, 20, 1);
     `);
     const source = readFileSync("supabase/migrations/20261004082000_storekeeper_requisition_permissions.sql", "utf8");
     const definition = source.match(/CREATE OR REPLACE FUNCTION public\.neo_stores_shortage_to_pr\([\s\S]*?\$function\$;/);
@@ -73,6 +73,8 @@ it("routes only the unissued quantity once and rejects a Storekeeper outside the
     await db.exec("SET qa.quote_count = '2'");
     await expect(order()).rejects.toMatchObject({ code: "23514" });
     await db.query("SELECT set_config('qa.property', $1, false)", [property]);
+    await expect(route()).rejects.toMatchObject({ code: "23514" });
+    await db.query("UPDATE internal_requisitions SET status = 'issued' WHERE id = $1", [requisition]);
     const first = (await route()).rows[0]?.result;
     expect(first).toMatchObject({ created: true });
     expect((await route()).rows[0]?.result).toMatchObject({ purchase_request_id: first?.purchase_request_id, created: false });

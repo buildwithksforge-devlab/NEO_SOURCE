@@ -8,11 +8,15 @@ DECLARE
   _scoped_lookup text := E'  FROM public.internal_requisitions\n  WHERE id = _requisition\n    AND organization_id = public.current_org_id()\n  FOR UPDATE;';
   _scope_check text := '  IF _req.branch_id IS NULL OR public.neo_branch_in_scope(_req.branch_id) IS NOT TRUE THEN';
   _handoff text := '  IF _req.purchase_request_id IS NOT NULL THEN';
+  _quantity_cap text := 'COALESCE(l.quantity_approved, l.quantity_requested)';
+  _state_check text := '  IF _req.status NOT IN (''awaiting-stores'', ''ready-for-issue'', ''partially-approved'', ''partially-issued'', ''issued'', ''received'') THEN';
 BEGIN
-  IF strpos(_definition, _scoped_lookup) > 0 AND strpos(_definition, _scope_check) > 0 THEN
+  IF strpos(_definition, _scoped_lookup) > 0 AND strpos(_definition, _scope_check) > 0
+     AND strpos(_definition, _state_check) > 0 AND strpos(_definition, _quantity_cap) = 0 THEN
     RETURN;
   END IF;
-  IF strpos(_definition, _lookup) = 0 OR strpos(_definition, _handoff) = 0 THEN
+  IF strpos(_definition, _lookup) = 0 OR strpos(_definition, _handoff) = 0
+     OR strpos(_definition, _quantity_cap) = 0 THEN
     RAISE EXCEPTION 'Unexpected requisition shortage function definition';
   END IF;
 
@@ -21,6 +25,10 @@ BEGIN
   _definition := replace(_definition, _handoff, _scope_check
       || E'\n    RAISE EXCEPTION ''Requisition belongs to a property outside your access scope'' USING ERRCODE = ''42501'';\n  END IF;\n\n'
       || _handoff);
+  _definition := replace(_definition, '  CREATE TEMP TABLE _shortage', _state_check
+      || E'\n    RAISE EXCEPTION ''The requisition must reach Stores before routing a shortage'' USING ERRCODE = ''23514'';\n  END IF;\n\n'
+      || '  CREATE TEMP TABLE _shortage');
+  _definition := replace(_definition, _quantity_cap, 'COALESCE(l.quantity_requested, 0)');
   EXECUTE _definition;
 END;
 $migration$;
