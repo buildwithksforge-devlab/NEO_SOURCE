@@ -5,6 +5,7 @@ import { AssignRoomDialog } from "@/components/pms/ReservationActions";
 
 const { availability } = vi.hoisted(() => ({ availability: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ can: () => true }) }));
+vi.mock("@/lib/frontdesk-ops", () => ({ useOpenCashShift: vi.fn() }));
 vi.mock("@/lib/use-property-clock", () => ({ usePropertyClock: () => ({ timeZone: "Pacific/Kiritimati" }) }));
 vi.mock("@/lib/pms-data", () => ({
   useAssignRoom: () => ({}),
