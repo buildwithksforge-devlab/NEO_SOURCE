@@ -524,6 +524,13 @@ async function seedMasterData(
     active: true,
     created_by: createdBy,
   });
+  await one("stock_levels", {
+    organization_id: org,
+    stock_item_id: stockItem.id,
+    location_id: requisitionDestination.id,
+    quantity_on_hand: 0,
+    opening_balance: 0,
+  });
 
   const { error: openingStockError } = await admin.from("stock_levels").insert({
     organization_id: org,
