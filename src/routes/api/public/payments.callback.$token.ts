@@ -53,7 +53,9 @@ export const Route = createFileRoute("/api/public/payments/callback/$token")({
           await import("@/lib/managed-gateway-callback.server");
         const callbackMode = gatewayCallbackMode(request);
         if (callbackMode === "disabled") return new Response("Managed callback is disabled", { status: 503 });
-        if (callbackMode === "managed") return forwardGatewayOutcome(token, { outcome, reference, detail });
+        if (callbackMode === "managed") {
+          return forwardGatewayOutcome(token, { outcome, reference, detail }, request.signal);
+        }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const admin = supabaseAdmin as unknown as {

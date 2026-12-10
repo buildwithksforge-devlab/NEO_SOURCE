@@ -190,6 +190,7 @@ describe("provider dispatch persistence", () => {
     vi.stubEnv("NEO_LOVABLE_BRIDGE_ENABLED", "true");
     vi.stubEnv("NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED", "true");
     mocks.request.mockReturnValue(new Request("https://neo-preview.invalid/_serverFn/dispatch"));
+    vi.stubGlobal("AbortSignal", class {});
     const outbound = vi.fn()
       .mockResolvedValueOnce(Response.json({ status: "approved", reference: "PROCESSOR-REF" }))
       .mockResolvedValueOnce(Response.json({ ok: true, state: "confirmed" }));

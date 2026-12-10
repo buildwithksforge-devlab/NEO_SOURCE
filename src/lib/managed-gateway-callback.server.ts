@@ -1,3 +1,5 @@
+import { managedRequestDeadline, managedTransportFailure } from "./managed-request-deadline";
+
 const MANAGED_ORIGIN = "https://horizon-prime-os.lovable.app";
 
 export function gatewayCallbackMode(request: Request | null | undefined): "managed" | "disabled" | "local" {
@@ -14,14 +16,15 @@ export async function forwardGatewayOutcome(token: string, payload: {
   outcome: string;
   reference: string | null;
   detail: string | null;
-}): Promise<Response> {
+}, signal: AbortSignal): Promise<Response> {
+  const deadline = managedRequestDeadline(signal, 15_000);
   try {
-    const response = await fetch(managedGatewayCallbackUrl(token), {
+    const response = await fetch.call(globalThis, managedGatewayCallbackUrl(token), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(payload),
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
+      redirect: "manual",
+      signal: deadline.signal,
     });
     const value: unknown = await response.json().catch(() => null);
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
@@ -42,8 +45,11 @@ export async function forwardGatewayOutcome(token: string, payload: {
         return Response.json({ ok: false, reason: "outcome_conflict" }, { status: 409 });
       }
     }
-  } catch {
+  } catch (error) {
     // The managed backend may have applied the result. Never resend the payment request.
+    console.error("Managed processor callback transport failed", managedTransportFailure(error));
+  } finally {
+    deadline.dispose();
   }
   return Response.json({ ok: false, reason: "outcome_unavailable" }, { status: 503 });
 }

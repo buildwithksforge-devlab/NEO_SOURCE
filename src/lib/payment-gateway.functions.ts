@@ -31,6 +31,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { managedRequestDeadline } from "@/lib/managed-request-deadline";
 
 export type GatewayDispatch = {
   ok: boolean;
@@ -189,7 +190,9 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
 
     const { forwardGatewayOutcome, gatewayCallbackMode, managedGatewayCallbackUrl } =
       await import("@/lib/managed-gateway-callback.server");
-    const callbackMode = gatewayCallbackMode(getRequest());
+    const request = getRequest();
+    const requestSignal = request?.signal ?? new AbortController().signal;
+    const callbackMode = gatewayCallbackMode(request);
     const base = callbackMode === "local" ? callbackBase() : null;
     if (callbackMode === "disabled" || (callbackMode === "local" && !base)) {
       return {
@@ -275,8 +278,9 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
       qr_string?: string;
       qr_image_url?: string;
     } = {};
+    const deadline = managedRequestDeadline(requestSignal, 20_000);
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch.call(globalThis, endpoint, {
         method: "POST",
         redirect: "error",
         headers: {
@@ -284,7 +288,7 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
           ...(secret ? { authorization: `Bearer ${secret}` } : {}),
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20_000),
+        signal: deadline.signal,
       });
       const text = await res.text();
       try {
@@ -323,6 +327,8 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
         return unrecordedDispatch;
       }
       return { ok: false, reason: "provider_outcome_unknown", detail, state: "pending" };
+    } finally {
+      deadline.dispose();
     }
 
     const status = String(answer.status ?? "pending").toLowerCase();
@@ -334,7 +340,7 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
       if (callbackMode === "managed") {
         const response = await forwardGatewayOutcome(callbackToken, {
           outcome: status, reference: answer.reference ?? null, detail: answer.message ?? null,
-        });
+        }, requestSignal);
         applied = { data: await response.json(), error: !response.ok };
       } else {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
