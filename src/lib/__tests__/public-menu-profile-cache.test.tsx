@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useGuestProfile, useGuestProfileRecord } from "@/lib/guest-app";
 import { useGuestMenu } from "@/lib/guest-ordering";
 import { guestSavedDishes } from "@/lib/guest-presentation";
-import { publicMenuQueryOptions, useMyPublicCustomer, usePublicMenu } from "@/lib/public-delivery";
+import { publicMenuQueryOptions, useMyPublicCustomer, usePublicMenu, usePublicMenuCatalogue } from "@/lib/public-delivery";
 
 const { rpc, customerRead } = vi.hoisted(() => ({ rpc: vi.fn(), customerRead: vi.fn() }));
 vi.mock("@/lib/rpc-guard", () => ({ guardedRpc: rpc }));
@@ -61,6 +61,24 @@ it("shares the same property and channel menu across guest ordering and Delivery
   expect(publicMenuQueryOptions("hotel", "property", "pickup", true, false).refetchInterval).toBe(false);
   expect(publicMenuQueryOptions("hotel", "property", "pickup").queryKey)
     .not.toEqual(publicMenuQueryOptions("hotel", "another-property", "pickup").queryKey);
+});
+
+it("opens discovery without requesting stock and still verifies stock on the same property's ordering screen", async () => {
+  rpc.mockImplementation(async (_client, name) => ({
+    data: [{ id: "dish", availability: name === "neo_public_menu_catalogue" ? "available" : "out-of-stock" }],
+    error: null,
+  }));
+  const { wrapper } = queryWrapper();
+  const { result, rerender } = renderHook(({ order }) => [
+    usePublicMenuCatalogue("hotel", "property", "pickup", true),
+    usePublicMenu("hotel", "property", "pickup", order),
+  ] as const, { wrapper, initialProps: { order: false } });
+
+  await waitFor(() => expect(result.current[0].data?.[0]).toMatchObject({ stock_checked: false }));
+  expect(rpc.mock.calls.map(([, name]) => name)).toEqual(["neo_public_menu_catalogue"]);
+  rerender({ order: true });
+  await waitFor(() => expect(result.current[1].data?.[0]).toMatchObject({ availability: "out-of-stock", stock_checked: true }));
+  expect(rpc.mock.calls.map(([, name]) => name)).toEqual(["neo_public_menu_catalogue", "neo_public_menu_with_stock"]);
 });
 
 it("refreshes the name in both apps from the same scoped customer record", async () => {

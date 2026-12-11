@@ -18,7 +18,7 @@ import { GuestRowsSkeleton } from "@/components/public/GuestSkeleton";
 import { Input } from "@/components/ui/input";
 import { GUEST_CARD_WIDTHS } from "@/lib/responsive-image";
 import { brandFallback, buttonRadius } from "@/lib/public-apps";
-import { money, usePublicMenu, usePublishedDeliveryForGuest } from "@/lib/public-delivery";
+import { money, usePublicMenuCatalogue, usePublishedDeliveryForGuest } from "@/lib/public-delivery";
 import { useGuestScreenView } from "@/lib/guest-app";
 import { useCustomerSession } from "@/lib/public-session";
 import { useGuestActiveStay, useGuestFavourites, useToggleFavourite, useTransportProducts } from "@/lib/guest-ordering";
@@ -143,13 +143,12 @@ function ExplorePage() {
     tab === "rooms" && Boolean(user),
   );
 
-  const roomMenu = usePublicMenu(ws.organization_id, ws.branch_id, "room-service", tab === "dining");
-  const collectionMenu = usePublicMenu(ws.organization_id, ws.branch_id, "pickup", tab === "dining");
-  const deliveryMenu = usePublicMenu(ws.organization_id, ws.branch_id, "delivery", tab === "dining");
+  const roomMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "room-service", tab === "dining");
+  const collectionMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "pickup", tab === "dining");
+  const deliveryMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "delivery", tab === "dining");
   const catalogues = [roomMenu, collectionMenu, deliveryMenu];
   const menuPending = catalogues.some((menu) => menu.isLoading);
   const menuFailed = catalogues.some((menu) => menu.isError);
-  const stockPending = catalogues.some((menu) => menu.data?.some((row) => row["stock_checked"] === false));
   const dishes = [...new Map(catalogues.flatMap((menu) => menu.data ?? []).map((item) => [item["id"], item])).values()];
   const sellable = (rows: Record<string, unknown>[] | undefined) =>
     new Set((rows ?? []).filter((item) => item["availability"] === "available").map((item) => item["id"]));
@@ -332,7 +331,6 @@ function ExplorePage() {
             </div>
           ) : null}
 
-          {stockPending ? <p role="status" className="text-sm">Live stock is temporarily unavailable. Availability is checked when you place the order.</p> : null}
           {menuPending && !dishes.length ? (
             <div className="mt-6">
               <GuestRowsSkeleton rows={5} label="Loading the menu" />

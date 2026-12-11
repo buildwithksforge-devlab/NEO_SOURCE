@@ -8,7 +8,7 @@ import { useCustomerSession } from "@/lib/public-session";
 import { useGuestProfile } from "@/lib/guest-app";
 import { useGuestFavourites, useToggleFavourite } from "@/lib/guest-ordering";
 import { guestSavedDishes } from "@/lib/guest-presentation";
-import { money, usePublicMenu } from "@/lib/public-delivery";
+import { money, usePublicMenuCatalogue } from "@/lib/public-delivery";
 
 export const Route = createFileRoute("/guest/$hotelSlug/favourites")({ component: FavouritesPage });
 
@@ -22,9 +22,9 @@ function FavouritesPage() {
   const toggle = useToggleFavourite(ws.organization_id, customerId);
   const ids = new Set((favourites.data ?? []).map((entry) => String(entry["menu_item_id"])));
   const enabled = Boolean(customerId && ids.size);
-  const deliveryMenu = usePublicMenu(ws.organization_id, ws.branch_id, "delivery", enabled, false);
-  const pickupMenu = usePublicMenu(ws.organization_id, ws.branch_id, "pickup", enabled, false);
-  const roomMenu = usePublicMenu(ws.organization_id, ws.branch_id, "room-service", enabled, false);
+  const deliveryMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "delivery", enabled);
+  const pickupMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "pickup", enabled);
+  const roomMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "room-service", enabled);
   const menus = [deliveryMenu, pickupMenu, roomMenu];
   const items = guestSavedDishes(ids, menus.map((menu) => menu.data));
   const failedMenus = menus.filter((menu) => enabled && menu.isError);

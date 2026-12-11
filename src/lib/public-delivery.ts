@@ -123,15 +123,16 @@ export function publicMenuQueryOptions(
   fulfilment: "delivery" | "pickup" | "room-service" = "delivery",
   enabled = true,
   refreshStock = true,
+  readStock = true,
 ) {
   return {
-    queryKey: [...keys(organizationId), "menu", branchId ?? "all", fulfilment],
+    queryKey: [...keys(organizationId), readStock ? "menu" : "catalogue", branchId ?? "all", fulfilment],
     enabled: enabled && Boolean(organizationId && branchId),
     staleTime: 30_000,
     refetchInterval: refreshStock ? 60_000 : false as const,
     queryFn: async () => {
       // Preserve the embedded-category shape the public screens already read.
-      return (await loadPublicMenu(organizationId, branchId, fulfilment)).map((row) => ({
+      return (await loadPublicMenu(organizationId, branchId, fulfilment, readStock)).map((row) => ({
         ...row,
         menu_categories: row["category_name"] ? { name: row["category_name"] } : null,
       })) as Row[];
@@ -143,19 +144,27 @@ export function usePublicMenu(...args: Parameters<typeof publicMenuQueryOptions>
   return useQuery(publicMenuQueryOptions(...args));
 }
 
-export async function loadPublicMenu(organizationId: string, branchId: string | null, fulfilment: string) {
+export function usePublicMenuCatalogue(
+  organizationId: string,
+  branchId: string | null,
+  fulfilment: "delivery" | "pickup" | "room-service",
+  enabled: boolean,
+) {
+  return useQuery(publicMenuQueryOptions(organizationId, branchId, fulfilment, enabled, false, false));
+}
+
+export async function loadPublicMenu(organizationId: string, branchId: string | null, fulfilment: string, readStock = true) {
   if (!branchId || !isPublicMenuChannel(fulfilment)) return [];
   const args = { _org: organizationId, _branch: branchId, _fulfilment: fulfilment };
-  const stock = await guardedRpc<Row[]>(sb, "neo_public_menu_with_stock", args);
+  const stock = readStock ? await guardedRpc<Row[]>(sb, "neo_public_menu_with_stock", args) : null;
   // The public catalogue observes the same publication boundary. An inventory
   // timeout must not erase the menu, and checkout still checks physical stock.
-  const result = stock.error && ["57014", "PGRST202", "42883"].includes(stock.error.code ?? "")
-    ? await guardedRpc<Row[]>(sb, "neo_public_menu_catalogue", args)
-    : stock;
+  const stockUnavailable = stock?.error && ["57014", "PGRST202", "42883"].includes(stock.error.code ?? "");
+  const result = !stock || stockUnavailable ? await guardedRpc<Row[]>(sb, "neo_public_menu_catalogue", args) : stock;
   if (result.error) throw new Error(result.error.message);
   return (result.data ?? []).map((row) => ({
     ...row,
-    stock_checked: !stock.error,
+    stock_checked: Boolean(stock && !stock.error),
     image_url: publicMenuImageUrl(row["image_url"], organizationId, branchId, fulfilment, row["id"]),
   })) as Row[];
 }
