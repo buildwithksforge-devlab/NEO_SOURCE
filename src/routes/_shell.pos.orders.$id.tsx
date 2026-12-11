@@ -449,7 +449,7 @@ function OrderTerminal() {
               <DocumentPrintButton
                 type="pos_receipt"
                 id={data.id}
-                label={fiscalAccepted ? "Fiscal Receipt PDF" : "Receipt PDF"}
+                label={fiscalAccepted ? "Print fiscal receipt" : "Print receipt"}
                 size="default"
               />
 

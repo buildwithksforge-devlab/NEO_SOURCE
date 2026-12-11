@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ export function CustomerAuthPanel({
   initialMode?: Mode;
 }) {
   const ws = useWorkspace();
+  const cache = useQueryClient();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,6 +51,7 @@ export function CustomerAuthPanel({
           fullName: fullName || "",
           phone: phone || "",
         });
+        await cache.invalidateQueries({ queryKey: ["guest-profile", ws.organization_id] });
         toast.success("Signed in");
         onSignedIn?.();
       } else if (mode === "register") {
@@ -76,6 +79,7 @@ export function CustomerAuthPanel({
             fullName,
             phone,
           });
+          await cache.invalidateQueries({ queryKey: ["guest-profile", ws.organization_id] });
           toast.success("Account created");
           onSignedIn?.();
         } else {

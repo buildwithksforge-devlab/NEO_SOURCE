@@ -45,16 +45,11 @@ export const requestStatusLabels: Record<string, string> = {
  * guest record here, so the account, booking, order and folio screens all work
  * from the same single customer — never a duplicate.
  */
-export function useGuestProfile(
-  organizationId: string,
-  userId?: string | null,
-  branchId?: string | null,
-) {
-  const client = useQueryClient();
-
-  const query = useQuery({
+export function useGuestProfileRecord(organizationId: string, userId?: string | null) {
+  return useQuery({
     queryKey: ["guest-profile", organizationId, userId ?? "none"],
-    enabled: Boolean(userId),
+    enabled: Boolean(organizationId && userId),
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await rpc
         .from("customers")
@@ -68,41 +63,46 @@ export function useGuestProfile(
       return (data ?? null) as Row | null;
     },
   });
+}
+
+export function useGuestProfile(
+  organizationId: string,
+  userId?: string | null,
+  branchId?: string | null,
+  linkIfMissing = true,
+) {
+  const client = useQueryClient();
+  const query = useGuestProfileRecord(organizationId, userId);
 
   const linked = Boolean(query.data);
   useEffect(() => {
-    if (!userId || query.isLoading || query.isError || linked || previewSuppressed()) return;
-    let cancelled = false;
-    void (async () => {
-      let claimed = false;
-      try {
-        const { data } = await guardedRpc(rpc, "neo_guest_claim_invitation", { _org: organizationId });
-        claimed = (data as { linked?: boolean } | null)?.linked === true;
-      } catch {
-        claimed = false;
-      }
-      if (!claimed) {
-        // No staff invitation: create this person's own guest record.
+    if (!linkIfMissing || !organizationId || !userId || !query.isSuccess || linked || previewSuppressed()) return;
+    void client.fetchQuery({
+      queryKey: ["guest-profile-link", organizationId, userId],
+      staleTime: 30_000,
+      retry: false,
+      queryFn: async () => {
+        let claimed = false;
         try {
-          await guardedRpc(rpc, "customer_register_self", {
+          const { data } = await guardedRpc(rpc, "neo_guest_claim_invitation", { _org: organizationId });
+          claimed = (data as { linked?: boolean } | null)?.linked === true;
+        } catch {
+          claimed = false;
+        }
+        if (!claimed) {
+          const { error } = await guardedRpc(rpc, "customer_register_self", {
             _org: organizationId,
             _branch: branchId ?? null,
             _full_name: "",
             _phone: "",
           });
-        } catch {
-          /* the screen shows the unlinked state instead */
+          if (error) throw new Error(error.message);
         }
-      }
-      if (!cancelled) {
-        void client.invalidateQueries({ queryKey: ["guest-profile", organizationId] });
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [organizationId, branchId, userId, query.isLoading, query.isError, linked, client]);
+        await client.invalidateQueries({ queryKey: ["guest-profile", organizationId, userId], exact: true });
+        return true;
+      },
+    }).catch(() => {});
+  }, [organizationId, branchId, userId, query.isSuccess, query.dataUpdatedAt, linked, linkIfMissing, client]);
 
   return query;
 }

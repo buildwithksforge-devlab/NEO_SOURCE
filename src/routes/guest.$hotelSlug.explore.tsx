@@ -163,11 +163,11 @@ function ExplorePage() {
   );
 
   // Both of these lists are released by the hotel to signed-in guests only.
-  const laundry = useLaundryOffering(ws.organization_id, user ? ws.branch_id : null);
+  const laundry = useLaundryOffering(ws.organization_id, tab === "services" && user ? ws.branch_id : null);
   const transport = useTransportProducts(ws.organization_id, ws.branch_id, tab === "services" && Boolean(customerId));
 
   // Experiences are published marketing content: readable before sign-in.
-  const experiences = usePublicExperiences(ws.branch_id ?? undefined);
+  const experiences = usePublicExperiences(tab === "experiences" ? ws.branch_id ?? undefined : undefined);
 
   const categoryOf = (item: Record<string, unknown>) => (item["menu_categories"] as { name?: string } | null)?.name ?? "Menu";
   const categories = [...new Set(dishes.map(categoryOf))];

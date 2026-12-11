@@ -59,7 +59,8 @@ function CheckoutPage() {
   const settings = usePublicDeliverySettings(ws.organization_id, branchId);
   // A customer cannot read the menu table directly — only the public menu
   // contract. Without this the cart rendered every line as "Item KES 0.00".
-  const menu = usePublicMenu(ws.organization_id, branchId, fulfilment === "pickup" ? "pickup" : "delivery");
+  const menu = usePublicMenu(ws.organization_id, branchId, fulfilment === "pickup" ? "pickup" : "delivery",
+    Boolean(cartId && fulfilment !== "room-service"), false);
   const menuById = new Map(
     ((menu.data ?? []) as Row[]).map((row) => [String(row["id"]), row]),
   );

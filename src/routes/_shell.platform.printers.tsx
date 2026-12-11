@@ -140,6 +140,25 @@ async function sha256(value: string): Promise<string> {
   return tokenHex(new Uint8Array(digest));
 }
 
+function printAgentAppearance(property: string) {
+  const styles = getComputedStyle(document.documentElement);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const color = (token: string) => {
+    const value = styles.getPropertyValue(token).trim();
+    if (!context || !value || !CSS.supports("color", value)) return undefined;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    const rgba = context.getImageData(0, 0, 1, 1).data;
+    if (rgba[3] !== 255) return undefined;
+    return `#${[...rgba.slice(0, 3)].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  };
+  return { property, accent: color("--brand"), accentText: color("--brand-foreground"),
+    background: color("--background"), foreground: color("--foreground") };
+}
+
 export function PrintersPage() {
   const { organizationId, can, isAdmin } = useAuth();
 
@@ -169,6 +188,7 @@ export function PrintersPage() {
   const [agentName, setAgentName] = useState("");
   const [agentBranch, setAgentBranch] = useState("");
   const [oneTimeToken, setOneTimeToken] = useState("");
+  const [pairedProperty, setPairedProperty] = useState("");
   const [copied, setCopied] = useState(false);
 
   const printerList = printers.data ?? [];
@@ -255,6 +275,7 @@ export function PrintersPage() {
     });
 
     setOneTimeToken(rawToken);
+    setPairedProperty(branchName[agentBranch] ?? "");
     setAgentName("");
     setCopied(false);
   };
@@ -518,6 +539,7 @@ export function PrintersPage() {
                   pollMilliseconds: 2500,
                   refreshPrintersMilliseconds: 60000,
                   printerIds: [],
+                  appearance: printAgentAppearance(pairedProperty),
                 };
                 const url = URL.createObjectURL(
                   new Blob([JSON.stringify(config, null, 2)], { type: "application/json" }),

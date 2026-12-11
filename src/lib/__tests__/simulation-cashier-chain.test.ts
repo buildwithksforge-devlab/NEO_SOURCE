@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, vi } from "vitest";
 import { Recorder } from "@/lib/simulation/harness.server";
 import { suiteFinanceControls } from "@/lib/simulation/suites-extended.server";
-import type { SuiteContext } from "@/lib/simulation/suites.server";
+import { suiteRestaurantKitchen, type SuiteContext } from "@/lib/simulation/suites.server";
 
 const receiptIds = {
   linkedCollectionShiftId: "till",
@@ -11,6 +11,78 @@ const receiptIds = {
   routedPaymentId: "folio",
   linkedEventReceiptId: "event",
 };
+
+describe("Simulation mixed bill settlement", () => {
+  it.each(["complete", "duplicate stock", "hidden journal"])("checks %s evidence on the same bill", async (scenario) => {
+    const recorder = new Recorder();
+    const run = recorder.run.bind(recorder);
+    vi.spyOn(recorder, "run").mockImplementation(async (...args) =>
+      args[2] === "order.cash_reconciled" ? run(...args) : undefined as never);
+
+    let paid = false;
+    const receipt = { status: "confirmed", request_id: "request", payment_id: "payment", receipt_number: "receipt" };
+    const journal = { id: "journal", journal_number: "J-01", source_document_id: "bill", source_document_type: "pos_order:revenue", total_debit: 1750, total_credit: 1750 };
+    const stock = [
+      { id: "k-movement", reference_id: "food", stock_item_id: "chicken", location_id: "k-store", quantity: -0.25 },
+      { id: "b-movement", reference_id: "beer", stock_item_id: "bottle", location_id: "b-store", quantity: -1 },
+      { id: "c-movement", reference_id: "coffee", stock_item_id: "brew", location_id: "c-store", quantity: -1 },
+    ];
+    if (scenario === "duplicate stock") stock.push({ ...stock[1]!, id: "unexpected" });
+
+    const waiter = { rpc: vi.fn(async () => ({ data: { status: "pending", request_id: "request", assigned_cashier_id: "cashier" } })) };
+    const cashier = {
+      rpc: vi.fn(async (name: string) => {
+        if (name === "neo_cash_confirm_receipt") {
+          paid = true;
+          return { data: receipt };
+        }
+        if (name === "neo_cash_shift_reconciliation") return { data: {
+          expected_cash: paid ? 1850 : 100,
+          pos_receipts: paid ? [{ order_id: "bill", payment_id: "payment", receipt_number: "receipt", amount: 1750 }] : [],
+        } };
+        throw new Error(`Unexpected cashier RPC: ${name}`);
+      }),
+      from: (table: string) => {
+        const row = table === "cash_payment_requests"
+          ? { id: "request", source_record_id: "bill", assigned_shift_id: "till", amount: 1750 }
+          : { grand_total: 1750, paid_total: paid ? 1750 : 0, payment_status: paid ? "paid" : "unpaid", status: "served" };
+        const query = { select: () => query, eq: () => query, single: async () => ({ data: row }) };
+        return query;
+      },
+    };
+    const accountant = { rpc: vi.fn(async () => ({ data: scenario === "hidden journal" ? [] : [journal] })) };
+    const ctx = {
+      rec: recorder, runRef: "case-run",
+      a: { orgId: "qa", branchId: "property", accounts: [{ key: "cashier", userId: "cashier" }], seed: {
+        stockItemId: "chicken", storeLocationId: "k-store", barMenuItemId: "beer-menu", barStockItemId: "bottle", barStoreId: "b-store",
+        coffeeMenuItemId: "coffee-menu", coffeeStockItemId: "brew", coffeeStoreId: "c-store",
+      } },
+      clientsA: new Map<string, unknown>([["waiter", waiter], ["chef", {}], ["cashier", cashier], ["accountant", accountant]]),
+      state: { posOrderId: "bill", kitchenServiceCompleted: "true", mixedServiceCompleted: "true",
+        ticketIdOrderLineId: "food", barTicketIdOrderLineId: "beer", coffeeTicketIdOrderLineId: "coffee",
+        stockAfterSale: "39.75", barStockAfterSale: "39", coffeeStockAfterSale: "39" },
+      admin: { from: (table: string) => {
+        const filters = new Map<string, string>();
+        const query = {
+          select: () => query, eq: (column: string, value: string) => { filters.set(column, value); return query; },
+          maybeSingle: async () => ({ data: table === "pos_shifts" ? { id: "till" }
+            : { quantity_on_hand: filters.get("stock_item_id") === "chicken" ? 39.75 : 39 } }),
+          in: async () => ({ data: stock }),
+          then: (resolve: (value: unknown) => void) => resolve({ data: [journal] }),
+        };
+        return query;
+      } },
+    } as unknown as SuiteContext;
+
+    await suiteRestaurantKitchen(ctx);
+    expect(waiter.rpc).toHaveBeenCalledTimes(2);
+    expect(waiter.rpc).toHaveBeenCalledWith("neo_cash_request_pos_payment", expect.objectContaining({ _order: "bill" }));
+    expect(cashier.rpc.mock.calls.filter(([name]) => name === "neo_cash_confirm_receipt" )).toHaveLength(2);
+    expect(accountant.rpc).toHaveBeenCalledWith("neo_journal_register", { _branch: "property", _status: "posted" });
+    expect(recorder.cases[0]?.status, recorder.cases[0]?.detail ?? undefined).toBe(scenario === "complete" ? "pass" : "fail");
+    expect(ctx.state["linkedPosReceiptId"]).toBe(scenario === "complete" ? "payment" : undefined);
+  });
+});
 
 function fixture(expected: unknown = 150, eventReceiptCount = 1, hasEvent = true) {
   const shift = {

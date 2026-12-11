@@ -13,6 +13,7 @@ import { guardPreview } from "@/lib/preview-mode";
 import { requireGuestOrderResult } from "@/lib/guest-order-result";
 import { resolvePublicWorkspace } from "@/lib/public-apps.functions";
 import { isPublicMenuChannel, publicMenuImageUrl } from "@/lib/public-menu-media";
+import { useGuestProfileRecord } from "@/lib/guest-app";
 
 type Row = Record<string, unknown>;
 
@@ -113,21 +114,21 @@ export function usePublicZones(organizationId: string, branchId: string | null) 
 /**
  * Live POS menu for public surfaces.
  *
- * Reads the single canonical contract `neo_public_menu` — the same routine the
- * guest ordering screen uses — so the Guest and Delivery apps can never drift
- * apart on publish status, availability windows or fulfilment eligibility.
- * Never exposes recipe or cost data.
+ * Dining and Delivery share cached results per property and fulfilment.
+ * Only browsing screens request periodic stock refreshes.
  */
-export function usePublicMenu(
+export function publicMenuQueryOptions(
   organizationId: string,
   branchId: string | null,
   fulfilment: "delivery" | "pickup" | "room-service" = "delivery",
   enabled = true,
+  refreshStock = true,
 ) {
-  return useQuery({
+  return {
     queryKey: [...keys(organizationId), "menu", branchId ?? "all", fulfilment],
-    enabled,
-    refetchInterval: 15_000,
+    enabled: enabled && Boolean(organizationId && branchId),
+    staleTime: 30_000,
+    refetchInterval: refreshStock ? 60_000 : false as const,
     queryFn: async () => {
       // Preserve the embedded-category shape the public screens already read.
       return (await loadPublicMenu(organizationId, branchId, fulfilment)).map((row) => ({
@@ -135,7 +136,11 @@ export function usePublicMenu(
         menu_categories: row["category_name"] ? { name: row["category_name"] } : null,
       })) as Row[];
     },
-  });
+  };
+}
+
+export function usePublicMenu(...args: Parameters<typeof publicMenuQueryOptions>) {
+  return useQuery(publicMenuQueryOptions(...args));
 }
 
 export async function loadPublicMenu(organizationId: string, branchId: string | null, fulfilment: string) {
@@ -158,20 +163,7 @@ export async function loadPublicMenu(organizationId: string, branchId: string | 
 
 /** The signed-in person's customer record inside THIS organisation. */
 export function useMyPublicCustomer(organizationId: string, userId?: string | null) {
-  return useQuery({
-    queryKey: [...keys(organizationId), "me", userId ?? "anon"],
-    enabled: Boolean(userId),
-    queryFn: async () => {
-      const { data, error } = await sb
-        .from("customers")
-        .select("id, organization_id, primary_branch_id, full_name, phone, email, customer_number")
-        .eq("auth_user_id", userId)
-        .eq("organization_id", organizationId)
-        .maybeSingle();
-      if (error) throw new Error(error.message);
-      return (data as Row | null) ?? null;
-    },
-  });
+  return useGuestProfileRecord(organizationId, userId);
 }
 
 export function useMyPublicCart(organizationId: string, customerId?: string | null) {

@@ -40,6 +40,9 @@ namespace NeoPrintAgent {
    int checks=0; Action<bool,string> check=(ok,name)=>{if(!ok)throw new Exception("Self-test failed: "+name);checks++;};
    PrinterDiscovery.SelfTest(check);
    var config=AgentConfig.Parse("{\"apiBase\":\"https://neo.example/api/public/print-agent\",\"token\":\"neopc_"+new string('a',64)+"\"}");check(config.ApiBase=="https://neo.example/api/public/print-agent","API path");
+   check(config.Property==""&&config.Appearance.Count==0,"Existing pairing accepts default appearance");
+   var themed=AgentConfig.Parse(Json.Serialize(new{apiBase=config.ApiBase,token=config.Token,appearance=new{property="Sample Property",accent="#156B55",accentText="invalid"}}));
+   check(themed.Property=="Sample Property"&&Program.Text(themed.Appearance["accent"])=="#156B55"&&!themed.Appearance.ContainsKey("accentText"),"Pairing accepts only valid workspace colours");
    foreach(var bad in new[]{"http://neo.example/api/public/print-agent","https://user:secret@neo.example/api/public/print-agent","https://neo.example/other"}) {bool denied=false;try{AgentConfig.Parse(Json.Serialize(new{apiBase=bad,token=config.Token}));}catch{denied=true;}check(denied,"Reject unsafe API base");}
    check(Clean("A\u001bB\u0000C")=="ABC","Printer control injection removed");
    var payload=new Dictionary<string,object>{{"document",new Dictionary<string,object>{{"number","SAMPLE-ONLY"}}},{"property",new Dictionary<string,object>{{"name","Sample Property"},{"currency","KES"}}},{"lines",new object[]{new Dictionary<string,object>{{"description","Sample meal"},{"quantity",1},{"unit_price",1854},{"total",1854}}}},{"totals",new object[]{new Dictionary<string,object>{{"label","Tendered"},{"amount",2000}},new Dictionary<string,object>{{"label","Change"},{"amount",146}}}}};
@@ -77,14 +80,24 @@ namespace NeoPrintAgent {
  }
  public sealed class AgentConfig {
   public string ApiBase; public string Token;
+  public string Property { get { return Program.Text(Program.Get(Appearance,"property")); } }
+  public Dictionary<string,object> Appearance=new Dictionary<string,object>();
   public static AgentConfig Parse(string input) {
    var obj=Program.Obj(Program.Json.DeserializeObject(input));var api=Program.Text(Program.Get(obj,"apiBase")).Trim().TrimEnd('/');var token=Program.Text(Program.Get(obj,"token")).Trim();Uri uri;
    if(!Uri.TryCreate(api,UriKind.Absolute,out uri)||uri.Scheme!="https"||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||!uri.AbsolutePath.EndsWith("/api/public/print-agent",StringComparison.Ordinal))throw new Exception("Choose a configuration downloaded from NEO with its secure print-agent address.");
    if(!Regex.IsMatch(token,"^neopc_[0-9a-f]{64}$"))throw new Exception("The pairing secret is invalid. Download a new agent configuration from NEO.");
-   return new AgentConfig{ApiBase=api,Token=token};
+   var config=new AgentConfig{ApiBase=api,Token=token};
+   var appearance=Program.Obj(Program.Get(obj,"appearance"));
+   var property=Regex.Replace(Program.Text(Program.Get(appearance,"property")),@"\s+"," ").Trim();
+   if(property.Length>0)config.Appearance["property"]=property.Substring(0,Math.Min(100,property.Length));
+   foreach(var name in new[]{"accent","accentText","background","foreground"}) {
+    var colour=Program.Text(Program.Get(appearance,name));
+    if(Regex.IsMatch(colour,"\\A#[0-9a-fA-F]{6}\\z"))config.Appearance[name]=colour;
+   }
+   return config;
   }
-  public void Save() {Directory.CreateDirectory(Program.Home);var protectedToken=ProtectedData.Protect(Encoding.UTF8.GetBytes(Token),null,DataProtectionScope.CurrentUser);File.WriteAllText(Path.Combine(Program.Home,"connection.json"),Program.Json.Serialize(new{apiBase=ApiBase,protectedToken=Convert.ToBase64String(protectedToken)}));}
-  public static AgentConfig Load() {var p=Path.Combine(Program.Home,"connection.json");if(!File.Exists(p))return null;var obj=Program.Obj(Program.Json.DeserializeObject(File.ReadAllText(p)));var token=Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Program.Text(Program.Get(obj,"protectedToken"))),null,DataProtectionScope.CurrentUser));return Parse(Program.Json.Serialize(new{apiBase=Program.Get(obj,"apiBase"),token=token}));}
+  public void Save() {Directory.CreateDirectory(Program.Home);var protectedToken=ProtectedData.Protect(Encoding.UTF8.GetBytes(Token),null,DataProtectionScope.CurrentUser);File.WriteAllText(Path.Combine(Program.Home,"connection.json"),Program.Json.Serialize(new{apiBase=ApiBase,protectedToken=Convert.ToBase64String(protectedToken),appearance=Appearance}));}
+  public static AgentConfig Load() {var p=Path.Combine(Program.Home,"connection.json");if(!File.Exists(p))return null;var obj=Program.Obj(Program.Json.DeserializeObject(File.ReadAllText(p)));var token=Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Program.Text(Program.Get(obj,"protectedToken"))),null,DataProtectionScope.CurrentUser));return Parse(Program.Json.Serialize(new{apiBase=Program.Get(obj,"apiBase"),token=token,appearance=Program.Get(obj,"appearance")}));}
  }
  internal static class ReceiptRenderer {
   internal static Dictionary<string,object> Payload(Dictionary<string,object> job) {
@@ -245,10 +258,13 @@ namespace NeoPrintAgent {
  }
  internal sealed class AgentForm:Form {
   readonly Label status=new Label();readonly NotifyIcon tray=new NotifyIcon();readonly Button connect=new Button();CancellationTokenSource cancel;AgentConfig config;
+  readonly Label heading=new Label();
   public AgentForm() {
    Text="NEO Print Agent";Size=new Size(560,255);FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;
-   var heading=new Label{Text="NEO property print connection",Left=20,Top=20,Width=500,Height=26,Font=new Font("Segoe UI",13,FontStyle.Bold)};
-   var help=new Label{Text="In NEO > Printers, pair this computer and download its configuration.\nImport that file here. Keep this agent running in the notification area.",Left=20,Top=57,Width=500,Height=43};
+   Font=new Font("Segoe UI",9);
+   heading.Text="NEO Print Agent";heading.SetBounds(20,16,500,34);heading.Font=new Font("Segoe UI",13,FontStyle.Bold);
+   heading.Padding=new Padding(10,0,10,0);heading.TextAlign=ContentAlignment.MiddleLeft;heading.AutoEllipsis=true;heading.UseMnemonic=false;
+   var help=new Label{Text="Pair this computer in NEØ → Printers, then import its configuration here.\nThe agent can stay running in the notification area.",Left=20,Top=62,Width=500,Height=43};
    status.SetBounds(20,108,500,40);connect.SetBounds(20,158,240,32);connect.Text="Import pairing configuration";connect.Click+=(s,e)=>Import();
    var hide=new Button{Text="Keep running in background",Left=275,Top=158,Width=245,Height=32};hide.Click+=(s,e)=>Hide();Controls.AddRange(new Control[]{heading,help,status,connect,hide});
    var menu=new ContextMenuStrip();menu.Items.Add("Open status",null,(s,e)=>{Show();WindowState=FormWindowState.Normal;Activate();});
@@ -257,13 +273,27 @@ namespace NeoPrintAgent {
    FormClosing+=(s,e)=>{if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}};
    Shown+=(s,e)=>{try{config=AgentConfig.Load();if(config==null)Status("Not paired. Import the configuration from NEO.");else Start();}catch{Status("Saved pairing could not be opened. Import a fresh configuration.");}};
   }
+  Color AppearanceColour(string name,Color fallback){
+   if(config==null||SystemInformation.HighContrast)return fallback;
+   var value=Program.Text(Program.Get(config.Appearance,name));
+   return value.Length==7?ColorTranslator.FromHtml(value):fallback;
+  }
+  void ApplyAppearance(){
+   heading.Text=String.IsNullOrEmpty(config.Property)?"NEO Print Agent":config.Property+" · Print Agent";
+   var surface=config.Appearance.ContainsKey("background")&&config.Appearance.ContainsKey("foreground");
+   var accent=config.Appearance.ContainsKey("accent")&&config.Appearance.ContainsKey("accentText");
+   BackColor=surface?AppearanceColour("background",SystemColors.Window):SystemColors.Window;
+   ForeColor=surface?AppearanceColour("foreground",SystemColors.WindowText):SystemColors.WindowText;
+   heading.BackColor=accent?AppearanceColour("accent",SystemColors.Highlight):SystemColors.Highlight;
+   heading.ForeColor=accent?AppearanceColour("accentText",SystemColors.HighlightText):SystemColors.HighlightText;
+  }
   bool StartupConfigured(){using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")){return key!=null&&key.GetValue("NEOPrintAgent")!=null;}}
   void SetStartup(bool enabled){try{using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Run",true)){if(enabled)key.SetValue("NEOPrintAgent","\""+Application.ExecutablePath+"\"");else key.DeleteValue("NEOPrintAgent",false);}}catch(Exception e){MessageBox.Show(e.Message,"Windows startup setting");}}
   void Import(){using(var picker=new OpenFileDialog{Filter="NEO pairing configuration (*.json)|*.json",Title="Choose the configuration downloaded from NEO"}){if(picker.ShowDialog()!=DialogResult.OK)return;try{var next=AgentConfig.Parse(File.ReadAllText(picker.FileName));if(MessageBox.Show("Connect this computer to "+new Uri(next.ApiBase).Host+"?\nIts assigned printer jobs can then reach this computer.","Connect NEO printer agent",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;if(cancel!=null)cancel.Cancel();next.Save();config=next;Start();}catch(Exception e){MessageBox.Show(e.Message,"Pairing configuration",MessageBoxButtons.OK,MessageBoxIcon.Error);}}}
   void Status(string text){if(IsDisposed)return;if(InvokeRequired){try{BeginInvoke(new Action<string>(Status),text);}catch{}return;}status.Text=text;var caption="NEO: "+text;tray.Text=caption.Substring(0,Math.Min(63,caption.Length));}
   void Log(string message){try{Directory.CreateDirectory(Program.Home);File.AppendAllText(Path.Combine(Program.Home,"agent.log"),DateTimeOffset.UtcNow.ToString("o")+" "+message+Environment.NewLine);}catch{}}
   async Task<Dictionary<string,object>> Call(HttpClient http,AgentConfig current,string action,object body,CancellationToken ct){using(var request=new HttpRequestMessage(HttpMethod.Post,current.ApiBase+"/"+action)){request.Headers.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",current.Token);request.Content=new StringContent(Program.Json.Serialize(body),Encoding.UTF8,"application/json");using(var response=await http.SendAsync(request,ct)){if(!response.IsSuccessStatusCode)throw new Exception("NEO connection returned "+(int)response.StatusCode+" for "+action);return Program.Obj(Program.Json.DeserializeObject(await response.Content.ReadAsStringAsync()));}}}
-  void Start(){cancel=new CancellationTokenSource();var ct=cancel.Token;var current=config;Status("Connecting to NEO…");Task.Run(async()=>{using(var http=new HttpClient{Timeout=TimeSpan.FromSeconds(25)}){while(!ct.IsCancellationRequested){try{
+  void Start(){ApplyAppearance();cancel=new CancellationTokenSource();var ct=cancel.Token;var current=config;Status("Connecting to NEO…");Task.Run(async()=>{using(var http=new HttpClient{Timeout=TimeSpan.FromSeconds(25)}){while(!ct.IsCancellationRequested){try{
    var reply=await Call(http,current,"printers",new{},ct);var printers=Program.Array(Program.Get(reply,"printers")).Select(Program.Obj).ToArray();Status(printers.Length==0?"Connected. No printer is assigned in NEO.":"Connected. Waiting for assigned printer jobs.");
    try{var discovery=await Call(http,current,"discovery",new{},ct);var dr=Program.Obj(Program.Get(discovery,"request"));if(dr.Count>0){var kind=Program.Text(Program.Get(dr,"kind"));var result=PrinterDiscovery.Find(kind);await Call(http,current,"discovered",new{request_id=Program.Get(dr,"request_id"),result=result},ct);}}catch(Exception e){Log("Discovery: "+e.Message);}
    var savedDirectory=Path.Combine(Program.Home,"deliveries");if(Directory.Exists(savedDirectory))foreach(var saved in Directory.GetFiles(savedDirectory,"*.json")){var savedAck=Program.Obj(Program.Json.DeserializeObject(File.ReadAllText(saved)));if(savedAck.Count>0){try{await Call(http,current,"finish",savedAck,ct);File.Delete(saved);}catch(Exception e){if(e.Message.Contains("409")){File.Move(saved,saved+".review-"+DateTime.UtcNow.Ticks);Log("Expired claim retained for manual review: "+Path.GetFileName(saved));}else throw;}}}

@@ -105,9 +105,7 @@ function OrderPage() {
     ws.branch_id ?? null,
   );
 
-  const menuItemIds = (menu.data ?? []).map((item) => item.id);
-  const modifiers = useGuestMenuModifiers(ws.organization_id, menuItemIds);
-  const [customising, setCustomising] = useState<string | null>(null);
+  const [customising, setCustomising] = useState<string | null>();
 
   const favourites = useGuestFavourites(ws.organization_id, customerId);
   const toggleFavourite = useToggleFavourite(ws.organization_id, customerId);
@@ -126,7 +124,8 @@ function OrderPage() {
     requestedItem && menu.data?.some((entry) => entry.id === requestedItem)
       ? requestedItem
       : null;
-  const activeCustomiser = customising ?? selectedItem;
+  const activeCustomiser = customising === undefined ? selectedItem : customising;
+  const modifiers = useGuestMenuModifiers(ws.organization_id, activeCustomiser ? [activeCustomiser] : []);
 
   const [paymentIntent, setPaymentIntent] = useState<
     "room-charge" | "pay-at-property"
@@ -464,7 +463,14 @@ function OrderPage() {
                               </button>
                             </span>
 
-                            {!soldOut && activeCustomiser === item.id ? (
+                            {!soldOut && activeCustomiser === item.id && modifiers.isError ? (
+                              <button type="button" className="mt-3 min-h-11 text-sm font-semibold underline"
+                                onClick={() => void modifiers.refetch()}>Options couldn’t load. Retry</button>
+                            ) : null}
+                            {!soldOut && activeCustomiser === item.id && modifiers.isPending ? (
+                              <p role="status" className="mt-3 text-sm">Loading options…</p>
+                            ) : null}
+                            {!soldOut && activeCustomiser === item.id && modifiers.isSuccess ? (
                               <ItemCustomiser
                                 groups={
                                   (modifiers.data ?? {})[item.id] ?? []

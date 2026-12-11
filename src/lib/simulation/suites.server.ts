@@ -345,6 +345,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
       const orderLine = (line as unknown as { pos_order_items: { menu_item_id: string } | null }).pos_order_items;
       t.must("the station received its own menu item", orderLine?.menu_item_id === menuItemId);
       ctx.state[key!] = ticket!.id;
+      ctx.state[`${key}OrderLineId`] = String(line!.order_item_id);
       t.note(key!, ticket!.id);
     }
   });
@@ -491,17 +492,38 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     if (!shiftId) throw new Error("The cashier has no open till at this property.");
     const reconcile = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
     const before = await reconcile();
-    const pay = async () => (await expectOk(cashier, "neo_cash_request_pos_payment", {
+    const requestPayment = async () => (await expectOk(waiter, "neo_cash_request_pos_payment", {
       _order: orderId, _amount: total, _tendered: total,
       _reference: `TEST-${ctx.runRef}-POS-CASH`, _notes: "Simulation cash",
       _idempotency_key: `${ctx.runRef}-same-pos-bill`,
-    })) as { status?: string; payment_id?: string; receipt_number?: string };
-    const receipt = await pay();
+    })) as { status?: string; request_id?: string; assigned_cashier_id?: string };
+    const request = await requestPayment();
+    if (request.status !== "pending" || !request.request_id || request.assigned_cashier_id !== cashierId) {
+      throw new Error("The waiter's bill did not route to the assigned cashier's open till.");
+    }
+    t.note("cash_request_id", request.request_id);
+    const { data: inboxRequest, error: inboxError } = await cashier.from("cash_payment_requests")
+      .select("id,source_record_id,assigned_shift_id,amount")
+      .eq("organization_id", ctx.a.orgId).eq("assigned_cashier_id", cashierId).eq("status", "pending")
+      .eq("id", request.request_id).single();
+    if (inboxError) throw new Error(`The cashier could not read the request in their till inbox: ${inboxError.message}`);
+    t.must("the cashier's inbox shows this bill on the same till", inboxRequest?.source_record_id === orderId &&
+      inboxRequest.assigned_shift_id === shiftId && Number(inboxRequest.amount) === total);
+    const pendingReplay = await requestPayment();
+    t.must("the waiter retries the same pending request", pendingReplay.status === "pending" && pendingReplay.request_id === request.request_id);
+    const pendingShift = await reconcile();
+    t.must("a pending request does not collect cash", Number(pendingShift.expected_cash) === Number(before.expected_cash) &&
+      !pendingShift.pos_receipts.some((entry) => entry.order_id === orderId));
+    const confirm = async () => (await expectOk(cashier, "neo_cash_confirm_receipt", {
+      _request: request.request_id,
+    })) as { status?: string; request_id?: string; payment_id?: string; receipt_number?: string };
+    const receipt = await confirm();
     if (receipt.status !== "confirmed" || !receipt.payment_id || !receipt.receipt_number) {
       throw new Error("The cashier did not receive a confirmed POS receipt.");
     }
-    const replay = await pay();
-    t.must("the same cash attempt replays the same receipt", replay.payment_id === receipt.payment_id && replay.receipt_number === receipt.receipt_number);
+    const replay = await confirm();
+    t.must("the cashier retries the same request and receives the same receipt", receipt.request_id === request.request_id &&
+      replay.request_id === request.request_id && replay.payment_id === receipt.payment_id && replay.receipt_number === receipt.receipt_number);
     const { data: paid, error: paidError } = await cashier.from("pos_orders")
       .select("paid_total,payment_status").eq("id", orderId).single();
     if (paidError) throw new Error(paidError.message);
@@ -522,13 +544,38 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     const journal = journals?.[0];
     t.must("a unique posted sales journal balances to the bill",
       journals?.length === 1 && Number(journal?.total_debit) === total && Number(journal?.total_credit) === total);
+    const register = await expectOk(client(ctx, "accountant"), "neo_journal_register", {
+      _branch: ctx.a.branchId, _status: "posted",
+    }) as { id: string; source_document_id: string; source_document_type: string }[];
+    t.must("Finance can see the same posted journal on its register", register.some((entry) =>
+      entry.id === journal?.id && entry.source_document_id === orderId && entry.source_document_type === "pos_order:revenue"));
+
+    const stockLines = [{ ticket: "ticketId", item: ctx.a.seed["stockItemId"], store: ctx.a.seed["storeLocationId"], quantity: TEST_CHICKEN_KG_PER_PORTION },
+      ...drinks.map((outlet) => ({ ticket: `${outlet}TicketId`, item: ctx.a.seed[`${outlet}StockItemId`],
+        store: ctx.a.seed[`${outlet}StoreId`], quantity: 1 }))];
+    const lineIds = stockLines.map(({ ticket }) => ctx.state[`${ticket}OrderLineId`]!);
+    const { data: movements, error: movementError } = await ctx.admin.from("stock_movements")
+      .select("id,reference_id,stock_item_id,location_id,quantity")
+      .eq("organization_id", ctx.a.orgId).eq("reference_type", "pos_order_item")
+      .in("reference_id", lineIds);
+    if (movementError) throw new Error(`Could not verify this bill's stock movements: ${movementError.message}`);
+    for (const [index, stock] of stockLines.entries()) {
+      const linked = movements?.filter((movement) => movement.reference_id === lineIds[index]) ?? [];
+      const movement = linked[0];
+      t.must(`${stock.ticket} has one stock movement for its bill line and configured store`,
+        linked.length === 1 && movement !== undefined && movement.stock_item_id === stock.item && movement.location_id === stock.store &&
+        Number(movement.quantity) === -stock.quantity);
+      t.note(`${stock.ticket}_stock_movement`, movement?.id);
+    }
     t.must("payment replay did not deduct kitchen stock again", await stockOnHand(ctx) === Number(ctx.state["stockAfterSale"]));
     for (const outlet of drinks) {
       t.must(`payment replay did not deduct ${outlet} stock again`,
         await stockOnHand(ctx, ctx.a.seed[`${outlet}StockItemId`], ctx.a.seed[`${outlet}StoreId`]) === Number(ctx.state[`${outlet}StockAfterSale`]));
     }
     t.note("order_id", orderId);
+    t.note("payment_id", receipt.payment_id);
     t.note("receipt_number", receipt.receipt_number);
+    t.note("journal_id", journal?.id);
     t.note("journal_number", journal?.journal_number);
     t.note("shift_id", shiftId);
     ctx.state["linkedCollectionShiftId"] = shiftId;
