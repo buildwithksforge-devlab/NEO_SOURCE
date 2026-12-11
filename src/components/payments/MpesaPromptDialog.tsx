@@ -27,6 +27,7 @@ import { chargeWithMpesa, reconcileMpesaTransaction } from "@/lib/mpesa.function
 import { useMpesaCollectionStatus } from "@/lib/payment-methods";
 import { mpesaChargePlan, mpesaMaxAmount } from "@/lib/mpesa-amount";
 import { mpesaObservationInterval, shouldCheckDelayedMpesa } from "@/lib/mpesa-application-result";
+import { invalidatePaymentViews } from "@/lib/payment-view-refresh";
 
 type Props = {
   sourceModule: "pos_order" | "folio";
@@ -88,6 +89,7 @@ export function MpesaPromptDialog({
   const [message, setMessage] = useState<string | null>(null);
   const [lookupPending, setLookupPending] = useState(true);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookupRetry, setLookupRetry] = useState(0);
   const sendLock = useRef(false);
   const checkedAttempt = useRef<string | null>(null);
 
@@ -102,8 +104,13 @@ export function MpesaPromptDialog({
 
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
+    const controller = new AbortController();
     setLookupPending(true); setLookupError(null); setTransactionId(null);
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setLookupError("Checking for an existing M-Pesa attempt took too long. Retry the check before sending a prompt.");
+      setLookupPending(false);
+    }, 4500);
     void (async () => {
       try {
         let query = supabase.from("mpesa_transactions").select("id, amount")
@@ -111,18 +118,21 @@ export function MpesaPromptDialog({
           .in("source_module", sourceModule === "folio" ? ["folio", "guest_folio"] : ["pos_order"]);
         query = paymentId ? query.eq("payment_id", paymentId)
           : query.in("status", ["initiated", "pending", "unknown", "success"]).is("applied_at", null);
-        const result = await query.order("created_at", { ascending: false }).limit(1).maybeSingle();
+        const result = await query.order("created_at", { ascending: false }).limit(1).abortSignal(controller.signal).maybeSingle();
         if (result.error) throw result.error;
-        if (!cancelled && result.data) {
+        if (!controller.signal.aborted && result.data) {
           setTransactionId(result.data.id); setAmount(Number(result.data.amount).toFixed(2));
           setMessage("Existing M-Pesa attempt found. Check its Safaricom status; no new prompt was sent.");
         }
       } catch {
-        if (!cancelled) setLookupError("The existing payment attempt could not be checked. Close and reopen this dialog; do not send another prompt.");
-      } finally { if (!cancelled) setLookupPending(false); }
+        if (!controller.signal.aborted) setLookupError("The existing payment attempt could not be checked. Retry the check before sending a prompt.");
+      } finally {
+        window.clearTimeout(timer);
+        if (!controller.signal.aborted) setLookupPending(false);
+      }
     })();
-    return () => { cancelled = true; };
-  }, [open, sourceModule, sourceRecordId, paymentId]);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [open, sourceModule, sourceRecordId, paymentId, lookupRetry]);
 
   const status = useQuery({
     queryKey: ["mpesa-transaction", transactionId],
@@ -162,7 +172,8 @@ export function MpesaPromptDialog({
             "The customer did not complete the payment.",
         );
       }
-      void queryClient.invalidateQueries();
+      if (sourceModule === "pos_order") void queryClient.invalidateQueries({ queryKey: ["pos"] });
+      if (currentStatus === "success") void invalidatePaymentViews(queryClient);
       onSettled?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,7 +285,10 @@ export function MpesaPromptDialog({
         </DialogHeader>
         <div className="grid gap-3">
           {lookupPending ? <p role="status" className="text-sm text-muted-foreground">Checking for an existing M-Pesa attempt…</p> : null}
-          {lookupError ? <p role="alert" className="text-sm text-destructive">{lookupError}</p> : null}
+          {lookupError ? <div className="space-y-2">
+            <p role="alert" className="text-sm text-destructive">{lookupError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setLookupRetry((value) => value + 1)}>Retry payment check</Button>
+          </div> : null}
           {recoveryOnly && !lookupPending && !lookupError && !transactionId ? <p role="status" className="text-sm">No STK collection is linked to this payment. No prompt was sent.</p> : null}
           {!setupReady ? (
             <p role="alert" className="text-sm text-destructive">
@@ -317,6 +331,11 @@ export function MpesaPromptDialog({
           </div>
           {message ? (
             <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs">{message}</p>
+          ) : null}
+          {send.isPending || check.isPending ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {send.isPending ? "Sending the prompt request to Safaricom. Wait for its response before trying again." : "Checking this payment with Safaricom…"}
+            </p>
           ) : null}
           {transactionId ? (
             <div className="rounded-lg border border-border p-3 text-xs">

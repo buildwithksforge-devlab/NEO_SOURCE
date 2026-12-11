@@ -31,6 +31,13 @@ Work through the stages in order. Before moving to the next stage, reconcile eve
 
 Record the workspace and property, acting roles, release revision and relevant migration, Simulation run or transaction IDs, expected and actual result, and any defect or blocker for each acceptance case. For a workflow with external or physical steps, capture those outcomes alongside the application evidence.
 
+### Loading, supplier input and Front Office balances — 11 December 2026
+
+- **Five-second target.** Measure time until the relevant controls are usable on cold and repeat opens, with the property and device recorded. The public Cloudflare HTML sample took 0.13–1.39 seconds across six entry routes. Signed-in screen readiness, image loading on target devices and provider response still need their own timings.
+- **App reads and images.** Guest and Delivery reuse fresh property publication data for 30 seconds during navigation. Guest Explore only requests account data for tabs that use it. The Supplier quote tab opens without fetching orders, deliveries and invoices. Supplier RFQ data is keyed by user, property and relationship. Public images keep their reserved dimensions and try the original source if a resized image fails.
+- **STK.** Existing-attempt lookup offers a retry after 4.5 seconds and keeps the send action blocked while the result is unknown. Successful posting refreshes POS and financial views. A provider confirmation still needs a posted payment before clearing the balance.
+- **Regression checks.** 185 database checks passed for the quotation and receiving gates, supplier payable and settlement, nightly pricing, property scope, deposits, room-charge transfer, multi-folio checkout and night audit. Another 73 focused UI and contract checks passed. These results support the workflow cases in the stage table. Deployed operational acceptance and the final staff walkthrough remain open.
+
 ### Linked selling and Guest handoff verification — 11 December 2026
 
 - **Mawimbi mixed bill.** The local runner now records a configuration finding if Bar or Coffee is missing and stops before requesting cash. Complete evidence must link one bill to all three station tickets, the exact store movements, the assigned cashier's receipt, the paid balance and the visible posted sales journal. Save the fresh signed-in run against a release containing this guard.

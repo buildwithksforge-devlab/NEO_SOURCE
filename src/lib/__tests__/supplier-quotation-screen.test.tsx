@@ -45,7 +45,7 @@ function show() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <SupplierRfqs branchId="branch" relationshipId="relationship" />
+      <SupplierRfqs branchId="branch" relationshipId="relationship" userId="supplier-user" />
     </QueryClientProvider>,
   );
 }

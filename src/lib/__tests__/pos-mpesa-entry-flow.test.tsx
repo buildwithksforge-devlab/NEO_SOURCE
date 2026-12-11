@@ -24,6 +24,7 @@ const mock = vi.hoisted(() => ({
   existingAttempt: null as null | { id: string; amount: number },
   transaction: { id: "txn", status: "pending", applied_at: null as string | null },
   lookupError: null as null | { message: string },
+  lookupStalls: false,
   readiness: {
     isError: false,
     isPending: false,
@@ -72,10 +73,13 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: () => {
       let lookup = false;
-      const query: any = { select: () => query, eq: () => query, in: () => query, is: () => query,
+      const query: any = { select: () => query, eq: () => query, in: () => query, is: () => query, abortSignal: () => query,
         order: () => { lookup = true; return query; }, limit: () => query,
-        maybeSingle: async () => lookup ? { data: mock.existingAttempt, error: mock.lookupError }
-          : { data: mock.transaction, error: null } };
+        maybeSingle: async () => {
+          if (lookup && mock.lookupStalls) return new Promise(() => {});
+          return lookup ? { data: mock.existingAttempt, error: mock.lookupError }
+            : { data: mock.transaction, error: null };
+        } };
       return query;
     },
   },
@@ -116,6 +120,7 @@ const clients: QueryClient[] = [];
 beforeEach(() => {
   vi.clearAllMocks();
   mock.existingAttempt = null; mock.lookupError = null;
+  mock.lookupStalls = false;
   mock.transaction = { id: "txn", status: "pending", applied_at: null };
   mock.reconcile.mockResolvedValue({ ok: true, status: "success", detail: "Verified with Safaricom" });
   mock.readiness.isError = false;
@@ -183,6 +188,10 @@ describe("POS payment entry dispatch and readiness", () => {
     const onSettled = vi.fn();
     const { client } = mount(<MpesaPromptDialog open onOpenChange={vi.fn()} sourceModule="pos_order"
       sourceRecordId="order-1" balance={100} onSettled={onSettled} recoveryOnly />);
+    client.setQueryDefaults(["inventory"], { gcTime: 60_000 });
+    client.setQueryDefaults(["finance"], { gcTime: 60_000 });
+    client.setQueryData(["inventory", "unrelated"], []);
+    client.setQueryData(["finance", "receipts"], []);
     await screen.findByText("Safaricom confirmed the payment. The bill is awaiting posting.");
     expect(onSettled).not.toHaveBeenCalled();
     await act(async () => {
@@ -191,6 +200,8 @@ describe("POS payment entry dispatch and readiness", () => {
     });
     await waitFor(() => expect(onSettled).toHaveBeenCalledOnce());
     expect(mock.success).toHaveBeenCalledWith("M-Pesa payment received");
+    expect(client.getQueryState(["finance", "receipts"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["inventory", "unrelated"])?.isInvalidated).toBe(false);
   });
 
   it("submits only one terminal attempt for rapid clicks and preserves the property's context", () => {
@@ -509,5 +520,21 @@ describe("POS payment entry dispatch and readiness", () => {
     mount(<MpesaPromptDialog open sourceModule="pos_order" sourceRecordId="order-1" balance={51} defaultPhone="0712345678" />);
     expect(await screen.findByText(/existing payment attempt could not be checked/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send prompt" }) as HTMLButtonElement).disabled).toBe(true); expect(mock.charge).not.toHaveBeenCalled();
+  });
+  it("shows a retry within five seconds without sending another prompt", async () => {
+    vi.useFakeTimers();
+    try {
+      mock.lookupStalls = true;
+      mount(<MpesaPromptDialog open sourceModule="pos_order" sourceRecordId="order-1" balance={51} defaultPhone="0712345678" />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+      expect(screen.getByRole("alert").textContent).toContain("took too long");
+      expect((screen.getByRole("button", { name: "Send prompt" }) as HTMLButtonElement).disabled).toBe(true);
+      mock.lookupStalls = false;
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry payment check" })); });
+      expect((screen.getByRole("button", { name: "Send prompt" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(mock.charge).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

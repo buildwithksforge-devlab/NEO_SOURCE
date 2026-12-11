@@ -39,9 +39,10 @@ export function GuestImage({
   /** Shown, at the identical size, when the property published no artwork. */
   fallback?: ReactNode;
 }) {
-  const [failedSource, setFailedSource] = useState<string | null>(null);
-  const renderSource = src && src !== failedSource ? src : null;
-  const srcSet = responsiveSrcSet(renderSource, widths);
+  const [imageError, setImageError] = useState<{ source: string; originalFailed: boolean } | null>(null);
+  const failed = imageError?.source === src ? imageError : null;
+  const renderSource = failed?.originalFailed ? null : src;
+  const srcSet = failed ? null : responsiveSrcSet(renderSource, widths);
   return (
     <span
       className={`relative block shrink-0 overflow-hidden bg-black/5 ${rounded} ${className}`}
@@ -49,14 +50,18 @@ export function GuestImage({
     >
       {renderSource ? (
         <img
+          key={`${renderSource}:${srcSet ? "responsive" : "original"}`}
           src={renderSource}
-          onError={() => setFailedSource(renderSource)}
+          onError={(event) => {
+            const image = event.currentTarget;
+            setImageError({ source: renderSource, originalFailed: !srcSet || image.currentSrc === image.src });
+          }}
           {...(srcSet ? { srcSet, sizes: sizes ?? `${width}px` } : {})}
           alt={alt}
           width={width}
           height={height}
           loading={priority ? "eager" : "lazy"}
-          decoding={priority ? "sync" : "async"}
+          decoding="async"
           {...(priority ? { fetchPriority: "high" as const } : {})}
           className={`absolute inset-0 size-full object-cover ${imageClassName}`}
         />

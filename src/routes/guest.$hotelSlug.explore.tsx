@@ -109,11 +109,11 @@ function ExplorePage() {
   const { section } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { user, loading } = useCustomerSession();
-  const profile = useGuestProfile(ws.organization_id, user?.id, ws.branch_id);
-  const activeStay = useGuestActiveStay(ws.organization_id, ws.branch_id, user?.id);
+  const tab = section ?? "rooms";
+  const profile = useGuestProfile(ws.organization_id, tab === "dining" || tab === "services" ? user?.id : undefined, ws.branch_id);
+  const activeStay = useGuestActiveStay(ws.organization_id, ws.branch_id, tab === "dining" ? user?.id : undefined);
   const customerId = profile.data?.["id"] as string | undefined;
 
-  const tab = section ?? "rooms";
   const delivery = usePublishedDeliveryForGuest(ws.organization_id, ws.branch_id, hotelSlug, tab === "dining");
   const [category, setCategory] = useState<string | null>(null);
   const [dishSearch, setDishSearch] = useState("");
@@ -121,7 +121,7 @@ function ExplorePage() {
   const publicRooms = useQuery({
     queryKey: ["public-rooms", hotelSlug],
     queryFn: () => fetchPublicPropertyRooms(hotelSlug),
-    enabled: tab === "rooms",
+    enabled: tab === "rooms" && !user,
     staleTime: 60_000,
   });
   const primary = ws.primary_color || brandFallback.primary;
@@ -156,7 +156,7 @@ function ExplorePage() {
   const deliveryAvailable = sellable(deliveryMenu.data);
   const collectionAvailable = sellable(collectionMenu.data);
   const roomAvailable = sellable(roomMenu.data);
-  const favourites = useGuestFavourites(ws.organization_id, customerId);
+  const favourites = useGuestFavourites(ws.organization_id, tab === "dining" ? customerId : undefined);
   const toggleFavourite = useToggleFavourite(ws.organization_id, customerId);
   const favouriteByItem = new Map(
     (favourites.data ?? []).map((row) => [String(row["menu_item_id"]), String(row["id"])]),
