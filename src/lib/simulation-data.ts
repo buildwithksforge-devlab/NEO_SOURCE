@@ -119,9 +119,10 @@ export function useTestResults(runId: string | null) {
 
 export function useCreateTestEnvironment() {
   const client = useQueryClient();
+  const { organizationId } = useAuth();
   const fn = useServerFn(createTestEnvironment);
   return useMutation({
-    mutationFn: async () => fn({}),
+    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
     // Provisioning can save one workspace before the second fails.
     onSettled: () => client.invalidateQueries({ queryKey: ["simulation-environments"] }),
   });
@@ -141,9 +142,10 @@ export function useSimulationServiceHealth() {
 
 export function useRunSystemTest() {
   const client = useQueryClient();
+  const { organizationId } = useAuth();
   const fn = useServerFn(runSystemTest);
   return useMutation({
-    mutationFn: async () => fn({}),
+    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["simulation-runs"] });
       void client.invalidateQueries({ queryKey: ["simulation-results"] });
@@ -153,9 +155,10 @@ export function useRunSystemTest() {
 
 export function useCleanTestEnvironment() {
   const client = useQueryClient();
+  const { organizationId } = useAuth();
   const fn = useServerFn(cleanTestEnvironment);
   return useMutation({
-    mutationFn: async () => fn({}),
+    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["simulation-environments"] });
       void client.invalidateQueries({ queryKey: ["simulation-runs"] });

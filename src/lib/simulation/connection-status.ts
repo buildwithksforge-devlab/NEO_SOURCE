@@ -52,3 +52,8 @@ export function simulationRegistryIssue(status: number, code?: string | null): S
   if (status === 403 || code === "42501") return "registry_denied";
   return "unreachable";
 }
+export function assertSimulationWorkspace(actualWorkspace: string, expectedWorkspace?: string) {
+  if (expectedWorkspace && actualWorkspace !== expectedWorkspace) {
+    throw new Error("The signed-in workspace differs from the workspace shown in Simulation Centre. Select the property again and reload before continuing.");
+  }
+}

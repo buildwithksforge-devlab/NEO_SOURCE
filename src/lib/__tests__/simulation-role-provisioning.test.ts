@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { provisionEnvironment, TEST_ROLES } from "@/lib/simulation/environment.server";
+import { assertSimulationWorkspace } from "@/lib/simulation/connection-status";
 
 const { ownerRpc } = vi.hoisted(() => ({ ownerRpc: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => ({
@@ -8,10 +9,27 @@ vi.mock("@supabase/supabase-js", () => ({
     rpc: ownerRpc,
   }),
 }));
+vi.mock("@/tanstack/react-start", () => ({
+  createServerFn: () => {
+    const builder = {
+      middleware: () => builder,
+      inputValidator: () => builder,
+      handler: (handler: unknown) => handler,
+    };
+    return builder;
+  },
+}));
+vi.mock("@tanstack/react-start/server", () => ({ setResponseHeader: vi.fn() }));
+vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Simulation staff provisioning", () => {
+  it("rejects a mismatch between the displayed and authenticated workspaces", () => {
+    expect(() => assertSimulationWorkspace("previous-workspace", "selected-workspace"))
+      .toThrow("The signed-in workspace differs from the workspace shown in Simulation Centre.");
+    expect(() => assertSimulationWorkspace("selected-workspace", "selected-workspace")).not.toThrow();
+  });
   it("assigns the active catalogue role and its department when the display name changed", async () => {
     vi.stubEnv("SUPABASE_URL", "https://simulation.example.com");
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "test-only");
@@ -27,8 +45,11 @@ describe("Simulation staff provisioning", () => {
     }));
     const roleQuery = {
       eq: vi.fn().mockReturnThis(),
-      in: vi.fn().mockReturnThis(),
       then: (resolve: (value: unknown) => unknown) => resolve({ data: roles, error: null }),
+    };
+    const stations = {
+      eq: vi.fn().mockReturnThis(),
+      then: (resolve: (value: unknown) => unknown) => resolve({ data: ["hot-kitchen", "main-bar", "coffee-station", "restaurant-floor"].map((code) => ({ id: code, code })) }),
     };
     const stopAfterStaffSetup = new Error("Staff assignments captured");
     const insertProfile = vi.fn();
@@ -48,7 +69,13 @@ describe("Simulation staff provisioning", () => {
       from: (table: string) => ({
         select: () => {
           if (table === "roles") return roleQuery;
-          if (table === "departments") return { eq: async () => ({ data: [] }) };
+          if (table === "operational_stations") return stations;
+          if (table === "departments") return { eq: async () => ({ data: [
+            { id: "main-kitchen", name: "Kitchen", branch_id: "qa-property" },
+            { id: "other-food", name: "Food and Beverage", catalogue_key: "food-and-beverage", branch_id: "other-property" },
+            { id: "legacy-bar", name: "Bar", branch_id: "qa-property" },
+            { id: "property-food", name: "Food and Beverage", catalogue_key: "food-and-beverage", branch_id: "qa-property" },
+          ] }) };
           return { eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: "qa-property" } }) }) }) };
         },
         insert: (record: Record<string, string>) => {
@@ -63,7 +90,8 @@ describe("Simulation staff provisioning", () => {
     })).rejects.toThrow(stopAfterStaffSetup);
     expect(roleQuery.eq).toHaveBeenCalledWith("organization_id", "qa-org");
     expect(roleQuery.eq).toHaveBeenCalledWith("active", true);
-    expect(roleQuery.in).toHaveBeenCalledWith("role_status", ["active", "custom"]);
+    expect(roleQuery.eq).toHaveBeenCalledWith("role_status", "active");
+    expect(stations.eq).toHaveBeenCalledWith("branch_id", "qa-property");
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["chef"], _user: expect.stringContaining("-chef@"), _department: "main-kitchen",
     }));
@@ -72,6 +100,12 @@ describe("Simulation staff provisioning", () => {
     }));
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["events"], _job_title: "Sales & Events Manager",
+    }));
+    expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
+      _role_ids: ["bar_attendant"], _branch: "qa-property", _department: "property-food", _station: "main-bar",
+    }));
+    expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
+      _role_ids: ["barista"], _branch: "qa-property", _department: "property-food", _station: "coffee-station",
     }));
     expect(insertProfile).toHaveBeenCalledWith(expect.objectContaining({
       job_title: "Hot-Kitchen Chef", department_id: "main-kitchen", branch_id: "qa-property",

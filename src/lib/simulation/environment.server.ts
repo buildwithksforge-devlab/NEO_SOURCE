@@ -54,7 +54,7 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "waiter", roleName: "Waiter / Waitress", department: "Restaurant", name: "TEST Waitress" },
   { key: "chef", catalogueKey: "hot-kitchen-chef", roleName: "Chef", department: "Kitchen", name: "TEST Chef" },
   { key: "head_chef", catalogueKey: "head-chef", roleName: "Head Chef", department: "Kitchen", name: "TEST Head Chef" },
-  { key: "bar_attendant", catalogueKey: "bar-attendant", roleName: "Bar Attendant", department: "Bar", name: "TEST Bar Attendant" },
+  { key: "bar_attendant", catalogueKey: "bar-attendant", roleName: "Bar Attendant", department: "Food & Beverage", name: "TEST Bar Attendant" },
   { key: "barista", roleName: "Barista", department: "Food & Beverage", name: "TEST Barista" },
   { key: "housekeeper", roleName: "Housekeeper", department: "Housekeeping", name: "TEST Housekeeper" },
   { key: "housekeeping_manager", catalogueKey: "housekeeping-manager", roleName: "Housekeeping Manager", department: "Housekeeping", name: "TEST Housekeeping Manager" },
@@ -68,6 +68,14 @@ export const TEST_ROLES: { key: string; catalogueKey?: string; catalogueName?: s
   { key: "rider", roleName: "Rider", department: "Delivery", name: "TEST Rider" },
   { key: "delivery_manager", catalogueKey: "delivery-manager", roleName: "Delivery Manager", department: "Delivery", name: "TEST Delivery Manager" },
 ];
+
+const STAFF_STATION_CODES: Record<string, string> = {
+  chef: "hot-kitchen", waiter: "restaurant-floor", bar_attendant: "main-bar", barista: "coffee-station",
+};
+
+function departmentKey(value: string) {
+  return value.toLowerCase().trim().replace(/&/g, "and").replace(/[\s-]+/g, "-");
+}
 
 function password() {
   return `Test-${crypto.randomUUID().replace(/-/g, "").slice(0, 18)}!9`;
@@ -168,11 +176,24 @@ export async function provisionEnvironment(
   const branchId = (branch as { id: string } | null)?.id;
   if (!branchId) throw new Error("The test workspace has no property.");
 
-  const { data: deptRows } = await admin
+  const { data: deptRows, error: departmentError } = await admin
     .from("departments")
-    .select("id, name")
+    .select("id, name, catalogue_key, branch_id, active, department_status")
     .eq("organization_id", org);
-  const departments = new Map((deptRows ?? []).map((d) => [(d as { name: string }).name, (d as { id: string }).id]));
+  if (departmentError) throw new Error(`The test workspace departments could not be read: ${departmentError.message}`);
+  const departments = (deptRows ?? []).filter((d) => d.active !== false &&
+    (!d.department_status || d.department_status === "active") && (!d.branch_id || d.branch_id === branchId));
+  const departmentFor = (name: string | null) => {
+    if (!name) return null;
+    const matches = departments.filter((d) => departmentKey(d.catalogue_key || d.name) === departmentKey(name));
+    return (matches.find((d) => d.branch_id === branchId) ?? matches[0])?.id ?? null;
+  };
+  const { data: stationRows, error: stationError } = await admin.from("operational_stations")
+    .select("id, code").eq("organization_id", org).eq("branch_id", branchId).eq("active", true).eq("status", "active");
+  if (stationError) throw new Error(`Test workspace stations could not be read: ${stationError.message}`);
+  const stations = new Map<string, string>((stationRows ?? []).map((station) => [station.code?.trim().toLowerCase(), station.id]));
+  const missingStations = Object.values(STAFF_STATION_CODES).filter((code) => !stations.has(code));
+  if (missingStations.length) throw new Error(`The test property is missing active stations: ${missingStations.join(", ")}.`);
 
   // Make sure the workspace carries the full standard role list (and its
   // permission templates) before staff are attached to it.
@@ -182,7 +203,7 @@ export async function provisionEnvironment(
 
   const { data: roleRows, error: roleError } = await admin.from("roles")
     .select("id, name, normalized_role_key, template_key, department_id").eq("organization_id", org)
-    .eq("active", true).in("role_status", ["active", "custom"]);
+    .eq("active", true).eq("role_status", "active");
   if (roleError) throw new Error(`The test workspace roles could not be read: ${roleError.message}`);
   const staff = staffSpecs.flatMap((spec) => {
     const key = spec.catalogueKey ?? spec.key;
@@ -202,7 +223,9 @@ export async function provisionEnvironment(
   for (const { spec, role } of staff) {
     const account = (await createAccount(admin, input.tag, spec)).account;
     account.roleName = role.name;
-    const deptId = role.department_id ?? (spec.department ? departments.get(spec.department) ?? null : null);
+    const deptId = departments.some((department) => department.id === role.department_id)
+      ? role.department_id : departmentFor(spec.department);
+    const stationId = stations.get(STAFF_STATION_CODES[spec.key] ?? "") ?? null;
 
     const { error: profileError } = await admin.from("profiles").insert({
       id: account.userId,
@@ -228,6 +251,7 @@ export async function provisionEnvironment(
       work_email: account.email,
       branch_id: branchId,
       department_id: deptId,
+      station_id: stationId,
       job_title: account.roleName,
       employment_type: "full-time",
       employment_status: "active",
@@ -243,7 +267,7 @@ export async function provisionEnvironment(
       _branch: branchId,
       _department: deptId,
       _role_ids: [role.id],
-      _station: null,
+      _station: stationId,
     });
     if (assignmentError) throw new Error(`Could not assign the ${spec.key} test role: ${assignmentError.message}`);
     accounts.push(account);
@@ -262,7 +286,7 @@ export async function provisionEnvironment(
   // Link each staff role to its department, the way an administrator does in Settings;
   // department-scoped assignment rules require it.
   for (const { spec, role } of staff) {
-    const deptId = spec.department ? (departments.get(spec.department) ?? null) : null;
+    const deptId = departmentFor(spec.department);
     if (!role.department_id && deptId) await admin.from("roles").update({ department_id: deptId } as never).eq("id", role.id);
   }
 
@@ -274,7 +298,7 @@ export async function provisionEnvironment(
   );
   if (templateError) throw new Error(`Test workspace role templates could not be applied: ${templateError.message}`);
 
-  const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId);
+  const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId, stations);
   const { account: supplierContact } = await createAccount(admin, input.tag, {
     key: "supplier_contact", roleName: "Supplier", department: null, name: "TEST Supplier Contact",
   });
@@ -288,29 +312,6 @@ export async function provisionEnvironment(
   }
   accounts.push(supplierContact);
 
-  // Kitchen and service staff work a station, exactly as they are set up in the
-  // product; without it the chef's queue is empty and tickets cannot be worked.
-  const stationFor: Record<string, string | undefined> = {
-    chef: seed["hotKitchenStationId"],
-    waiter: seed["restaurantStationId"],
-    bar_attendant: seed["barStationId"],
-    barista: seed["coffeeStationId"],
-  };
-  for (const account of accounts) {
-    const stationId = stationFor[account.key];
-    if (!stationId) continue;
-    const { error: stationAssignmentError } = await admin.from("user_stations").insert({
-      organization_id: org,
-      branch_id: branchId,
-      user_id: account.userId,
-      station_id: stationId,
-      is_primary: true,
-      created_by: owner.userId,
-    } as never);
-    if (stationAssignmentError) throw new Error(`The ${account.key} station could not be assigned: ${stationAssignmentError.message}`);
-    await admin.from("employees").update({ station_id: stationId } as never).eq("profile_id", account.userId);
-  }
-
   return { label: input.label, kind: input.kind, orgId: org, branchId, ownerUserId: owner.userId, accounts, seed };
 
 }
@@ -322,6 +323,7 @@ async function seedMasterData(
   org: string,
   branch: string,
   createdBy: string,
+  stations: ReadonlyMap<string, string>,
 ): Promise<Record<string, string>> {
   const one = async <T>(table: string, row: Record<string, unknown>): Promise<T> => {
     const { data, error } = await admin.from(table).insert(row as never).select("*").single();
@@ -333,19 +335,10 @@ async function seedMasterData(
   const dept = (name: string) =>
     ((deptRows ?? []).find((d) => (d as { name: string }).name === name) as { id: string } | undefined)?.id ?? null;
 
-  const { data: stationRows, error: stationError } = await admin
-    .from("operational_stations")
-    .select("id, code")
-    .eq("organization_id", org)
-    .eq("branch_id", branch)
-    .eq("active", true);
-  if (stationError) throw new Error(`Test workspace stations could not be read: ${stationError.message}`);
-  const station = (code: string) =>
-    (stationRows ?? []).find((s) => s.code?.trim().toLowerCase() === code)?.id ?? null;
-  const hotKitchen = station("hot-kitchen");
-  const restaurantFloor = station("restaurant-floor");
-  const barStation = station("main-bar");
-  const coffeeStation = station("coffee-station");
+  const hotKitchen = stations.get("hot-kitchen");
+  const restaurantFloor = stations.get("restaurant-floor");
+  const barStation = stations.get("main-bar");
+  const coffeeStation = stations.get("coffee-station");
   if (!hotKitchen || !restaurantFloor) {
     throw new Error("The test property is missing its Hot Kitchen or Restaurant Floor station.");
   }
