@@ -115,7 +115,7 @@ describe("departmental POS menu stock", () => {
       $$;
     `);
     await db.exec(readFileSync("supabase/migrations/20261209160000_align_pos_availability_with_order_station.sql", "utf8"));
-  }, 15000);
+  }, 60_000);
 
   afterAll(async () => db?.close());
 

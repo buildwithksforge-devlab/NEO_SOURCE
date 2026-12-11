@@ -102,6 +102,30 @@ describe.each(["checked-in", "CRLF", "restored"])(
         expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
         await db.exec(restore);
         expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
+        await db.exec(sql("20261129123000_operational_record_prerequisite.sql"));
+        const portalCommands = [
+          "neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)",
+          "neo_procurement_record_rfq_dispatch(uuid,text,text)",
+          "neo_partner_supplier_rfqs(uuid,uuid)",
+          "neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)",
+        ].map((name) => "public." + name);
+        const installedPortal = () => db.query<{ definition: string; anon: boolean; signed_in: boolean }>(
+          `SELECT pg_get_functiondef(signature::regprocedure) AS definition,
+                  has_function_privilege('anon',signature,'EXECUTE') AS anon,
+                  has_function_privilege('authenticated',signature,'EXECUTE') AS signed_in
+             FROM unnest($1::text[]) AS signatures(signature)`,
+          [portalCommands],
+        );
+        const originalPortal = (await installedPortal()).rows;
+        for (const signature of portalCommands) await db.exec("DROP FUNCTION " + signature);
+        const restorePortal = sql("20261211170000_restore_supplier_rfq_portal_commands.sql");
+        const normalizePortal = (rows: typeof originalPortal) => rows.map((row) => ({
+          ...row, definition: row.definition.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n"),
+        }));
+        await db.exec(restorePortal);
+        expect(normalizePortal((await installedPortal()).rows)).toEqual(normalizePortal(originalPortal));
+        await db.exec(restorePortal);
+        expect(normalizePortal((await installedPortal()).rows)).toEqual(normalizePortal(originalPortal));
       }
     }, 60000);
     afterAll(async () => {
@@ -227,6 +251,25 @@ describe.each(["checked-in", "CRLF", "restored"])(
           )
         ).rows[0]!.result,
       ).toMatchObject({ selected: true });
+    });
+    it("carries a supplier portal quote into one LPO and unlocks the same order for receiving", async () => {
+      await db.exec(sql("20261129123000_operational_record_prerequisite.sql"));
+      const rfq = await create();
+      const quote = await submit(rfq.id);
+      const attempt = crypto.randomUUID();
+      const raiseOrder = () => db.query<{ result: { order_id: string; quotation_id: string; replayed?: boolean } }>(
+        "SELECT neo_procurement_order_from_request($1,$2,current_date+2,$3,null) AS result",
+        [request, supplier, attempt],
+      );
+      await expect(raiseOrder()).rejects.toThrow(/select_an_itemized_supplier_quote_before_ordering/);
+      await db.query("SELECT neo_procurement_recommend_supplier_quote($1,$2,'Approved single source',true)", [request, quote.quotation_id]);
+      const order = (await raiseOrder()).rows[0]!.result;
+      expect(order).toMatchObject({ quotation_id: quote.quotation_id });
+      expect((await raiseOrder()).rows[0]!.result).toMatchObject({ order_id: order.order_id, replayed: true });
+      expect((await db.query("SELECT request_id, quotation_id, total_amount::int FROM purchase_orders")).rows)
+        .toEqual([{ request_id: request, quotation_id: quote.quotation_id, total_amount: 232 }]);
+      await db.query("UPDATE purchase_orders SET status='sent' WHERE id=$1", [order.order_id]);
+      await db.query("INSERT INTO neo_blind_receiving_counts VALUES ($1,$2,$3)", [org, branch, order.order_id]);
     });
     it("requires authenticated execution for both Simulation quotation commands", async () => {
       const { rows } = await db.query<{ anonymous: boolean; signed_in: boolean }>(`

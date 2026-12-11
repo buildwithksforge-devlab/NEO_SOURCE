@@ -15,6 +15,7 @@ import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
 import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
 import type { PaymentTrace, ShiftReconciliation } from "@/lib/cash-routing";
+import { assertQuotationSubmitted, assertRfqCreated } from "@/lib/supplier-quotation-workflow";
 
 type Client = SupabaseClient;
 
@@ -713,8 +714,17 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     t.note("purchase_request_id", requestId);
   });
 
-  await rec.run("Shortage → Procurement", 3, "order.raised", "A purchase order is created and approved", async (t) => {
+  await rec.run("Shortage → Procurement", 3, "order.raised", "A supplier portal quotation unlocks the linked purchase order", async (t) => {
     if (!ctx.state["purchaseRequestId"]) throw new Skipped("The linked purchase request is required.");
+    const supplier = ctx.clientsA.get("supplier_contact");
+    const otherSupplier = ctx.clientsB.get("supplier_contact");
+    const account = ctx.a.accounts.find((entry) => entry.key === "supplier_contact");
+    if (!supplier || !otherSupplier || !account) throw new NotConfigured("Create a fresh isolated pair to test supplier quotations.");
+    const { data: relationship, error: relationshipError } = await ctx.admin.from("neo_access_relationships")
+      .select("id").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("auth_user_id", account.userId)
+      .eq("door", "partner").eq("status", "active").single();
+    if (relationshipError || !relationship) throw new Error(relationshipError?.message ?? "Test supplier access is missing.");
     const approvals: string[] = [];
     let approvedBy: string | null = null;
     for (const key of ["operations_manager", "owner"]) {
@@ -737,17 +747,48 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     if (linesError) throw new Error(`Could not read requested items: ${linesError.message}`);
     const pricedLines = (requestLines ?? []) as { id: string; estimated_unit_price: number }[];
     t.must("requested items can be quoted", pricedLines.length > 0);
-    const quote = (await expectOk(procurement, "neo_procurement_record_supplier_quote", {
+    const rfq = assertRfqCreated(await expectOk(procurement, "neo_procurement_create_rfq", {
       _request: ctx.state["purchaseRequestId"],
-      _supplier: ctx.a.seed["supplierId"],
+      _suppliers: [ctx.a.seed["supplierId"]],
+      _closes_at: null,
+      _attempt: crypto.randomUUID(),
+      _title: `TEST ${ctx.runRef} shortage quotation`,
+      _notes: null,
+    }));
+    ctx.rec.artifact("rfqs", rfq.id);
+    const portalArgs = { _branch: ctx.a.branchId, _relationship: relationship.id };
+    const invitations = await expectOk(supplier, "neo_partner_supplier_rfqs", portalArgs) as {
+      id: string; response_state?: string; lines?: { id: string }[];
+    }[];
+    const invitation = invitations.find((entry) => entry.id === rfq.id);
+    t.must("the supplier sees the requested lines and can submit",
+      invitation?.response_state === "accepting-quotations" &&
+      invitation?.lines?.length === pricedLines.length &&
+      pricedLines.every((line) => invitation.lines?.some((entry) => entry.id === line.id)));
+    const otherInbox = await rpc(otherSupplier, "neo_partner_supplier_rfqs", portalArgs);
+    t.mustIsolate("another workspace cannot read the supplier invitation",
+      otherInbox.error?.code === "42501" ||
+      (!otherInbox.error && (otherInbox.data === null || (Array.isArray(otherInbox.data) && otherInbox.data.length === 0))));
+    const quoteArgs = {
+      ...portalArgs,
+      _rfq: rfq.id,
       _lines: pricedLines.map((line) => ({
         request_line_id: line.id,
         unit_price: line.estimated_unit_price,
         tax_rate: 0,
       })),
       _notes: "System test supplier price",
-    })) as { quotation_id: string };
-    t.must("supplier quotation recorded", Boolean(quote.quotation_id));
+      _attempt: crypto.randomUUID(),
+    };
+    const quote = assertQuotationSubmitted(await expectOk(supplier, "neo_partner_supplier_quote_submit", quoteArgs));
+    const replay = assertQuotationSubmitted(await expectOk(supplier, "neo_partner_supplier_quote_submit", quoteArgs));
+    t.must("retry returns the same supplier quotation and amount",
+      replay.quotation_id === quote.quotation_id && replay.total_amount === quote.total_amount);
+    ctx.rec.artifact("supplier_quotations", quote.quotation_id);
+    t.note("rfq_id", rfq.id);
+    t.note("rfq_number", rfq.rfq_number);
+    t.note("supplier_quotation_number", quote.quotation_number);
+    ctx.state["supplierRelationshipId"] = relationship.id;
     const orderArgs = {
       _request: ctx.state["purchaseRequestId"],
       _supplier: ctx.a.seed["supplierId"],
@@ -804,14 +845,9 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     if (!number) throw new Skipped("The approved LPO is required.");
     const supplier = ctx.clientsA.get("supplier_contact");
     const otherSupplier = ctx.clientsB.get("supplier_contact");
-    const account = ctx.a.accounts.find((entry) => entry.key === "supplier_contact");
-    if (!supplier || !otherSupplier || !account) throw new NotConfigured("Create a fresh isolated pair to test supplier access.");
-    const { data: relationship, error } = await ctx.admin.from("neo_access_relationships")
-      .select("id").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
-      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("auth_user_id", account.userId)
-      .eq("door", "partner").eq("status", "active").single();
-    if (error || !relationship) throw new Error(error?.message ?? "Supplier access is missing.");
-    const args = { _branch: ctx.a.branchId, _relationship: relationship.id, _number: number };
+    const relationshipId = ctx.state["supplierRelationshipId"];
+    if (!supplier || !otherSupplier || !relationshipId) throw new Skipped("The supplier quotation and its relationship are required.");
+    const args = { _branch: ctx.a.branchId, _relationship: relationshipId, _number: number };
     const order = (await expectOk(supplier, "neo_partner_lpo_payload", args)) as {
       document?: { number: string }; lines?: { quantity: number }[];
     } | null;

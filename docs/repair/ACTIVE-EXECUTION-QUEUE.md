@@ -31,6 +31,12 @@ Work through the stages in order. Before moving to the next stage, reconcile eve
 
 Record the workspace and property, acting roles, release revision and relevant migration, Simulation run or transaction IDs, expected and actual result, and any defect or blocker for each acceptance case. For a workflow with external or physical steps, capture those outcomes alongside the application evidence.
 
+### Supplier RFQ portal recovery — 11 December 2026
+
+- The deployed API returned `404 / PGRST202` for RFQ creation, manual dispatch recording, supplier inbox and supplier quote submission. The Lovable PostgreSQL inspection confirmed all four signatures and their overloads were missing, and all twelve required tables exist. Quotation recommendation remained callable under its existing authorization rules.
+- Migration `20261211170000` restores the four missing routines from the reviewed chain, preserves installed definitions and requires signed-in callers. The fixture rebuilt the missing routines, compared each body and grant with the original and checked that replay preserves them. The prepared managed rollback rehearsal and installation await confirmation. The protected Cloudflare release now checks these four calls before uploading.
+- Simulation now uses the invited supplier's portal to quote the approved requisition, proves quote retry identity and verifies that the issued LPO uses that quotation. The local route fixture exercised the portal quote, quotation selection, LPO retry, amounts and receiving gate together. The consolidated local run passed 853 workflow checks and 27 readiness checks. The signed-in supplier-to-Finance run remains open.
+
 ### Loading, supplier input and Front Office balances — 11 December 2026
 
 - **Five-second target.** Measure time until the relevant controls are usable on cold and repeat opens, with the property and device recorded. The protected deployment published source revision `700a78f`, build `67e87c900e978b32`, Worker version `d45b9eb2-f0cb-4f5c-928f-86ff71e81cc4`. TypeScript and built-server smoke passed. After deployment six routes served the expected build in 0.036–1.32 seconds across two HTTP samples. Signed-in screen readiness, image loading on target devices and provider response still need their own timings.
