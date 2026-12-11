@@ -82,6 +82,24 @@ describe("Simulation mixed bill settlement", () => {
     expect(recorder.cases[0]?.status, recorder.cases[0]?.detail ?? undefined).toBe(scenario === "complete" ? "pass" : "fail");
     expect(ctx.state["linkedPosReceiptId"]).toBe(scenario === "complete" ? "payment" : undefined);
   });
+
+  it("reports missing beverage fixtures before requesting cash", async () => {
+    const recorder = new Recorder();
+    const run = recorder.run.bind(recorder);
+    vi.spyOn(recorder, "run").mockImplementation(async (...args) =>
+      args[2] === "order.cash_reconciled" ? run(...args) : undefined as never);
+    const waiter = { rpc: vi.fn() };
+    const ctx = {
+      rec: recorder, a: { seed: {} },
+      clientsA: new Map([["waiter", waiter], ["chef", { rpc: vi.fn() }]]),
+      state: { posOrderId: "food-only", kitchenServiceCompleted: "true" },
+    } as unknown as SuiteContext;
+
+    await suiteRestaurantKitchen(ctx);
+    expect(recorder.cases[0]).toMatchObject({ status: "warn", detail: expect.stringContaining("Bar and Coffee") });
+    expect(waiter.rpc).not.toHaveBeenCalled();
+    expect(ctx.state["linkedPosReceiptId"]).toBeUndefined();
+  });
 });
 
 function fixture(expected: unknown = 150, eventReceiptCount = 1, hasEvent = true) {

@@ -467,8 +467,9 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.cash_reconciled", "The same restaurant bill settles once and reconciles", async (t) => {
+    if (drinks.length !== 2) throw new NotConfigured("The linked bill requires both Bar and Coffee fixtures. Use a fresh QA environment.");
     const orderId = ctx.state["posOrderId"];
-    if (!orderId || !ctx.state["kitchenServiceCompleted"] || (drinks.length && !ctx.state["mixedServiceCompleted"]))
+    if (!orderId || !ctx.state["kitchenServiceCompleted"] || !ctx.state["mixedServiceCompleted"])
       throw new Skipped("Complete service and verify the stock deduction before settling this bill.");
     const cashier = client(ctx, "cashier");
     const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")!.userId;
