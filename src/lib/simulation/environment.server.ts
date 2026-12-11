@@ -185,7 +185,9 @@ export async function provisionEnvironment(
     (!d.department_status || d.department_status === "active") && (!d.branch_id || d.branch_id === branchId));
   const departmentFor = (name: string | null) => {
     if (!name) return null;
-    const matches = departments.filter((d) => departmentKey(d.catalogue_key || d.name) === departmentKey(name));
+    const key = departmentKey(name);
+    const matches = departments.filter((d) =>
+      departmentKey(d.name) === key || (d.catalogue_key && departmentKey(d.catalogue_key) === key));
     return (matches.find((d) => d.branch_id === branchId) ?? matches[0])?.id ?? null;
   };
   const { data: stationRows, error: stationError } = await admin.from("operational_stations")

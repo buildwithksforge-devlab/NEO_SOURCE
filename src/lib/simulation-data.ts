@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { SIMULATION_WORKSPACE_CHANGED } from "@/lib/simulation/connection-status";
 import {
   checkSimulationService,
   cleanTestEnvironment,
@@ -117,12 +118,24 @@ export function useTestResults(runId: string | null) {
   });
 }
 
+function simulationWorkspaceData(organizationId: string | null) {
+  if (!organizationId) throw new Error("Select a workspace before using Simulation Centre.");
+  return { workspaceId: organizationId };
+}
+
+function refreshSimulationWorkspace(error: unknown, refresh: () => Promise<void>) {
+  if (error instanceof Error && error.message === SIMULATION_WORKSPACE_CHANGED) {
+    void refresh().catch(() => {});
+  }
+}
+
 export function useCreateTestEnvironment() {
   const client = useQueryClient();
-  const { organizationId } = useAuth();
+  const { organizationId, refresh } = useAuth();
   const fn = useServerFn(createTestEnvironment);
   return useMutation({
-    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
+    mutationFn: async () => fn({ data: simulationWorkspaceData(organizationId) }),
+    onError: (error) => refreshSimulationWorkspace(error, refresh),
     // Provisioning can save one workspace before the second fails.
     onSettled: () => client.invalidateQueries({ queryKey: ["simulation-environments"] }),
   });
@@ -142,10 +155,11 @@ export function useSimulationServiceHealth() {
 
 export function useRunSystemTest() {
   const client = useQueryClient();
-  const { organizationId } = useAuth();
+  const { organizationId, refresh } = useAuth();
   const fn = useServerFn(runSystemTest);
   return useMutation({
-    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
+    mutationFn: async () => fn({ data: simulationWorkspaceData(organizationId) }),
+    onError: (error) => refreshSimulationWorkspace(error, refresh),
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["simulation-runs"] });
       void client.invalidateQueries({ queryKey: ["simulation-results"] });
@@ -155,10 +169,11 @@ export function useRunSystemTest() {
 
 export function useCleanTestEnvironment() {
   const client = useQueryClient();
-  const { organizationId } = useAuth();
+  const { organizationId, refresh } = useAuth();
   const fn = useServerFn(cleanTestEnvironment);
   return useMutation({
-    mutationFn: async () => fn({ data: { workspaceId: organizationId ?? undefined } }),
+    mutationFn: async () => fn({ data: simulationWorkspaceData(organizationId) }),
+    onError: (error) => refreshSimulationWorkspace(error, refresh),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["simulation-environments"] });
       void client.invalidateQueries({ queryKey: ["simulation-runs"] });
