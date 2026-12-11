@@ -136,7 +136,9 @@ describe("guest operations and worker choices follow the selected property", () 
   it("charges the cart property even when the guest has a newer in-house booking elsewhere", async () => {
     const stay = await db.query("SELECT neo_guest_active_stay($1,$2) AS stay", [org, west]);
     expect(stay.rows).toEqual([{ stay: expect.objectContaining({ reservation_id: westStay, folio_id: westFolio, room_number: "W12" }) }]);
-    const place = () => db.query<{ saved: Record<string, unknown> }>("SELECT neo_guest_place_room_service($1,'room-charge') AS saved", [cart]);
+    const place = () => db.query<{ saved: { folio_line_id: string; pos_order_id: string } }>(
+      "SELECT neo_guest_place_room_service($1,'room-charge') AS saved", [cart],
+    );
     const first = (await place()).rows[0]!.saved;
     expect(first.folio_line_id).toEqual(expect.any(String));
     expect((await place()).rows[0]!.saved).toEqual({ ...first, duplicate_suppressed: true });
