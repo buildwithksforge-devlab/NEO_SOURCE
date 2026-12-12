@@ -298,6 +298,21 @@
       "local_evidence": ["A mocked provider that never responds is aborted after 20 seconds and returns an unavailable timeout detail. A successful response clears the deadline. Seven focused tests and typecheck passed without any live provider call."],
       "next_action": "Integrate this batch into the owner's latest source, rerun checks, and verify the installed and deployed version separately. Signed-in provider acceptance belongs to the owner; no real provider request was made by the local tests.",
       "live_acceptance": "OPEN"
+    },
+    {
+      "id": "WF10-T02",
+      "chains": ["WF10", "WF11"],
+      "title": "Cancel an unused POS draft and retain its history",
+      "status": "AWAITING_INSTALLATION",
+      "legacy_issue_id": "NEO-ADD-001",
+      "source_routes": ["src/routes/_shell.pos.orders.$id.tsx", "src/lib/pos-data.ts", "supabase/migrations/20261107150000_safe_draft_order_removal.sql"],
+      "roles": ["staff with existing POS void authority"],
+      "owning_function": ["neo_pos_remove_draft", "neo_pos_removed_draft_write_guard"],
+      "downstream_effects": ["cancellation", "audit entry", "blocked new work on cancelled draft"],
+      "confirmed_problem": "The request to remove an unused draft was recorded separately from the original 106 issues.",
+      "local_evidence": ["The POS hook checks matching cancellation evidence from the RPC. The migration retains the order and blocks removal when the draft already has downstream records."],
+      "next_action": "Verify the installed guard, then exercise removal, a repeat request, refusal after downstream activity and an out-of-scope draft.",
+      "live_acceptance": "OPEN"
     }
   ]
 }

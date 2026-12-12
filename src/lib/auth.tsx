@@ -394,9 +394,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!servedFromCache) setPhase("resolving-access");
       perfMark("access:fetch-start");
       const startedAt = Date.now();
-      const { data, error } = await guardedRpc({
-        rpc: () => supabase.rpc("my_effective_access").abortSignal(AbortSignal.timeout(8_000)),
-      }, "my_effective_access");
+      const { data, error } = await guardedRpc(
+        supabase, "my_effective_access", undefined, undefined, undefined, AbortSignal.timeout(8_000),
+      );
       if (!stillSignedIn()) return;
       recordRpcMetric({
         rpc: "my_effective_access",

@@ -52,6 +52,19 @@ describe("guardedRpc session guard", () => {
     expect(getRpcMetrics()[0]).toMatchObject({ outcome: "ok", role: "authenticated" });
   });
 
+  it("passes the caller's timeout signal to the authorized request", async () => {
+    session.value = { access_token: "token" };
+    const signal = new AbortController().signal;
+    const abortSignal = vi.fn(async () => ({ data: { ok: true }, error: null }));
+    const sb = { rpc: vi.fn(() => Object.assign(Promise.resolve({}), { abortSignal })) };
+
+    const { data } = await guardedRpc(sb, "my_effective_access", undefined, undefined, undefined, signal);
+
+    expect(abortSignal).toHaveBeenCalledOnce();
+    expect(abortSignal).toHaveBeenCalledWith(signal);
+    expect(data).toEqual({ ok: true });
+  });
+
   it("classifies a permission denial without throwing", async () => {
     session.value = { access_token: "token" };
     const sb = client({ error: { code: "42501", message: "permission denied for function x" } });
