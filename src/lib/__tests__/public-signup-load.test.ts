@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPublicSignupHandler, limitInteractiveRequests } from "../public-signup.server";
 import { NEO_PREVIEW_HOST, PUBLIC_SIGNUP_PATH, SIGNUP_READINESS_PATH } from "../public-signup-path";
+import { neoPaymentWorkerEvents } from "../../server";
 
 const site = `https://${NEO_PREVIEW_HOST}`;
 const signupBody = JSON.stringify({ email: "tester@example.test", password: "fixture-password", data: { full_name: "Fixture" } });
@@ -26,6 +27,14 @@ function runtime(limit: number) {
 }
 
 describe("signup admission", () => {
+  it("uses the binding on the native Cloudflare entry before passing traffic to SSR", async () => {
+    const env = runtime(1);
+    const first = await neoPaymentWorkerEvents.fetch(signup("192.0.2.1", "{}"), env);
+    const second = await neoPaymentWorkerEvents.fetch(signup("192.0.2.1", "{}"), env);
+    expect(first?.status).toBe(400);
+    expect(second?.status).toBe(429);
+  });
+
   it("returns 94 retryable responses for a same-IP batch of 100 and admits a different network", async () => {
     const upstream = vi.fn(async () => Response.json({ id: "fixture" }));
     const handle = createPublicSignupHandler(upstream);

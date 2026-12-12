@@ -14,12 +14,13 @@ flowchart LR
     S --> I[Stock consumption]
     C --> F[Receipt, Finance journal and shift close]
     I --> F
-    I --> R[Replenishment or department requisition]
+    I --> L[Store balance and reorder levels]
+    L --> R[Replenishment or department requisition]
     R --> T[Storekeeper review and issue]
     T --> Q[Supplier quote and approval]
     Q --> P[Purchase order]
     P --> G[Accepted GRN and stock receipt]
-    G --> I
+    G --> L
     G --> AP[Invoice match and supplier settlement]
     AP --> F
     W --> H[Reservation, room nights and folio]

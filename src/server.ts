@@ -210,7 +210,13 @@ export const neoPaymentWorkerEvents = {
     request: Request,
     env: Record<string, unknown>,
   ): Promise<Response | null> {
-
+    // The native Worker supplies binding objects. The SSR adapter does not.
+    const { pathname } = new URL(request.url);
+    if (pathname === PUBLIC_SIGNUP_PATH || pathname === SIGNUP_READINESS_PATH) {
+      return protectDynamicResponse(await handlePublicSignup(request, env));
+    }
+    const limited = await limitInteractiveRequests(request, env);
+    if (limited) return protectDynamicResponse(limited);
     return handlePaymentQueueIngress(
       request,
       env,
@@ -278,12 +284,6 @@ export default {
       return Response.redirect(url, 308);
     }
     try {
-      const runtime = env && typeof env === "object" ? env as Record<string, unknown> : {};
-      if (url.pathname === PUBLIC_SIGNUP_PATH || url.pathname === SIGNUP_READINESS_PATH) {
-        return protectDynamicResponse(await handlePublicSignup(request, runtime));
-      }
-      const limited = await limitInteractiveRequests(request, runtime);
-      if (limited) return protectDynamicResponse(limited);
       if (url.pathname.startsWith("/api/public/menu-image/")) {
         const { servePublicMenuImage } = await import("./lib/public-menu-media.server");
         return protectDynamicResponse(await servePublicMenuImage(
