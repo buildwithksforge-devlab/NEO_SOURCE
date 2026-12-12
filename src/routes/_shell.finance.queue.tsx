@@ -63,17 +63,14 @@ export const Route = createFileRoute("/_shell/finance/queue")({
 });
 
 
-/** The families a cashier's money passes through. */
-const CASHIER_MODULES = ["payment", "deposit", "pos", "folio", "laundry"] as const;
-
-const FILTERS = [
-  { value: "all", label: "All cashier sources" },
+const CASHIER_SOURCES = [
   { value: "payment", label: "Till & folio payments" },
   { value: "deposit", label: "Pre-arrival deposits" },
   { value: "pos", label: "Point-of-sale bills" },
   { value: "folio", label: "Room charges" },
   { value: "laundry", label: "Guest laundry" },
-];
+  { value: "events", label: "Event bills" },
+] as const;
 
 const MODULE_LABEL: Record<string, string> = {
   payment: "Till / folio payment",
@@ -81,12 +78,12 @@ const MODULE_LABEL: Record<string, string> = {
   pos: "Point-of-sale bill",
   folio: "Room charge",
   laundry: "Guest laundry",
+  events: "Event bill",
 };
 
 function PaymentQueuePage() {
   const { can } = useAuth();
   const scope = useFinanceFactScope();
-  const queue = usePostingQueue(scope);
   const postOne = usePostSource();
   const postBatch = usePostEligible();
   const [filter, setFilter] = useState("all");
@@ -94,13 +91,15 @@ function PaymentQueuePage() {
   /** Recognising money is a separate authority from collecting it. */
   const maySeePosting = can("finance", "reconciliation", "view") || can("finance", "gl", "view");
   const mayPost = can("finance", "reconciliation", "edit") || can("finance", "gl", "post");
+  const queue = usePostingQueue(scope, maySeePosting);
+  const postModule = CASHIER_SOURCES.find((source) => source.value === filter)?.value;
 
   const rows = useMemo(() => {
-    const all = (queue.data ?? []).filter((r) =>
-      (CASHIER_MODULES as readonly string[]).includes(r.source_module),
+    const all = (maySeePosting ? queue.data ?? [] : []).filter((r) =>
+      CASHIER_SOURCES.some((source) => source.value === r.source_module),
     );
     return filter === "all" ? all : all.filter((r) => r.source_module === filter);
-  }, [queue.data, filter]);
+  }, [queue.data, filter, maySeePosting]);
 
   const eligible = rows.filter((r) => r.eligible);
   const blocked = rows.filter((r) => !r.eligible);
@@ -140,25 +139,26 @@ function PaymentQueuePage() {
         title="Cashier queue"
         description="One queue, two stages: bills a department has raised and nobody has collected yet, then money taken but not yet recognised in the ledger. Nothing is posted twice, and End of Day reads the same queue."
         actions={
-          mayPost && stage === "post" ? (
+          maySeePosting && mayPost && stage === "post" ? (
             <Button
-              disabled={eligible.length === 0 || postBatch.isPending}
-              onClick={() =>
+              disabled={!postModule || eligible.length === 0 || postBatch.isPending}
+              onClick={() => {
+                if (!postModule) return;
                 postBatch.mutate({
                   scope,
-                  module: filter === "all" ? null : filter,
+                  module: postModule,
                   limit: 50,
-                })
-              }
+                });
+              }}
             >
               <RefreshCw className="mr-2 size-4" />
-              Post everything ready ({eligible.length})
+              {postModule ? `Post up to ${Math.min(eligible.length, 50)} ready` : "Select a source to post"}
             </Button>
           ) : null
         }
       />
 
-      <Tabs value={stage} onValueChange={setStage} className="space-y-4">
+      <Tabs value={maySeePosting ? stage : "collect"} onValueChange={setStage} className="space-y-4">
         <TabsList>
           <TabsTrigger value="collect">Awaiting collection</TabsTrigger>
           {maySeePosting ? (
@@ -184,7 +184,8 @@ function PaymentQueuePage() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {FILTERS.map((f) => (
+            <SelectItem value="all">All cashier sources</SelectItem>
+            {CASHIER_SOURCES.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
