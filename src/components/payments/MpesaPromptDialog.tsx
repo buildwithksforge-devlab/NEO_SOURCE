@@ -117,7 +117,8 @@ export function MpesaPromptDialog({
           .eq("source_record_id", sourceRecordId)
           .in("source_module", sourceModule === "folio" ? ["folio", "guest_folio"] : ["pos_order"]);
         query = paymentId ? query.eq("payment_id", paymentId)
-          : query.in("status", ["initiated", "pending", "unknown", "success"]).is("applied_at", null);
+          : query.in("status", ["initiated", "pending", "unknown", "success"]);
+        if (!paymentId && !recoveryOnly) query = query.is("applied_at", null);
         const result = await query.order("created_at", { ascending: false }).limit(1).abortSignal(controller.signal).maybeSingle();
         if (result.error) throw result.error;
         if (!controller.signal.aborted && result.data) {
@@ -132,7 +133,7 @@ export function MpesaPromptDialog({
       }
     })();
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [open, sourceModule, sourceRecordId, paymentId, lookupRetry]);
+  }, [open, sourceModule, sourceRecordId, paymentId, lookupRetry, recoveryOnly]);
 
   const status = useQuery({
     queryKey: ["mpesa-transaction", transactionId],
@@ -290,7 +291,7 @@ export function MpesaPromptDialog({
             <Button type="button" variant="outline" size="sm" onClick={() => setLookupRetry((value) => value + 1)}>Retry payment check</Button>
           </div> : null}
           {recoveryOnly && !lookupPending && !lookupError && !transactionId ? <p role="status" className="text-sm">No STK collection is linked to this payment. No prompt was sent.</p> : null}
-          {!setupReady ? (
+          {!recoveryOnly && !setupReady ? (
             <p role="alert" className="text-sm text-destructive">
               {setupMessage}
             </p>
@@ -347,6 +348,7 @@ export function MpesaPromptDialog({
                 <p>Receipt {status.data.mpesa_receipt_number}</p>
               ) : null}
               {awaitingApplication ? <p>Safaricom confirmed the payment. The bill is awaiting posting.</p> : null}
+              {currentStatus === "success" && status.data?.applied_at ? <p>Safaricom confirmed this payment and it was posted to the bill.</p> : null}
               {status.isError ? <p role="alert">NEØ could not refresh the saved payment status. Keep this attempt and check its status again.</p> : null}
               {status.data?.result_desc ? (
                 <p className="text-muted-foreground">{status.data.result_desc}</p>
@@ -362,7 +364,7 @@ export function MpesaPromptDialog({
                   Check Recent collections before sending another prompt.
                 </p>
               ) : null}
-                <Button variant="outline" disabled={check.isPending || lookupPending} onClick={() => {
+                <Button variant="outline" disabled={check.isPending || lookupPending || Boolean(status.data?.applied_at)} onClick={() => {
                   if (transactionId) {
                     checkedAttempt.current = transactionId;
                     reconcileAttempt(transactionId);

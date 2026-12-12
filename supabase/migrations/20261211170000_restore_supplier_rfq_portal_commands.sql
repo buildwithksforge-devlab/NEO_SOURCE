@@ -14,13 +14,21 @@ BEGIN
     'public.neo_branch_in_scope(uuid)',
     'public.neo_fact_timezone(uuid,uuid)',
     'public.neo_local_today(uuid)',
-    'public.neo_record_operationally_enabled(jsonb)',
-    'public.next_document_number(text,text,uuid)'
+    'public.neo_record_operationally_enabled(jsonb)'
   ] LOOP
     IF to_regprocedure(dependency) IS NULL THEN
       RAISE EXCEPTION 'Missing RFQ routine prerequisite: %', dependency;
     END IF;
   END LOOP;
+
+  IF to_regprocedure('public.next_document_number(text,text,uuid)') IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_proc
+       WHERE oid = to_regprocedure('public.next_document_number(text,text,uuid,uuid)')
+         AND pronargdefaults >= 1
+     ) THEN
+    RAISE EXCEPTION 'Missing property-scoped RFQ document numbering';
+  END IF;
 
   FOREACH dependency IN ARRAY ARRAY[
     'public.branches',

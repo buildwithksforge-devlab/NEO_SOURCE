@@ -118,6 +118,11 @@ describe.each(["checked-in", "CRLF", "restored"])(
         );
         const originalPortal = (await installedPortal()).rows;
         for (const signature of portalCommands) await db.exec("DROP FUNCTION " + signature);
+        await db.exec(`
+          DROP FUNCTION next_document_number(text,text,uuid);
+          CREATE FUNCTION next_document_number(text,text,uuid,uuid DEFAULT NULL) RETURNS text
+          LANGUAGE sql AS $$ SELECT $2||'-'||gen_random_uuid()::text $$;
+        `);
         const restorePortal = sql("20261211170000_restore_supplier_rfq_portal_commands.sql");
         const normalizePortal = (rows: typeof originalPortal) => rows.map((row) => ({
           ...row, definition: row.definition.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n"),
