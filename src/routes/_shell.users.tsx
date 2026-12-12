@@ -98,6 +98,7 @@ import {
   isDepartmentValidForBranch,
   pruneRoleIds,
   rolesForDepartment,
+  stationMatchesAssignment,
   type CatalogueScope,
   type ScopedDepartment,
   type ScopedRole,
@@ -227,8 +228,6 @@ function UsersPage() {
   });
 
   const deptQuery = useScopedDepartments();
-
-  const stationsQuery = useScopedStations();
 
   const userRolesQuery = useQuery({
     queryKey: ["user-roles", organizationId, filterKey],
@@ -854,7 +853,6 @@ function UsersPage() {
         roleScopes={roleScopeQuery.data ?? []}
         branches={(branchesQuery.data ?? []) as { id: string; name: string }[]}
         departments={deptQuery.data ?? []}
-        stations={(stationsQuery.data ?? []) as { id: string; name: string }[]}
 
         initial={(() => {
           const row = (usersQuery.data ?? []).find(
@@ -2140,7 +2138,6 @@ function EditAssignmentDialog({
   roleScopes,
   branches,
   departments,
-  stations,
   initial,
   onSave,
 }: {
@@ -2150,7 +2147,6 @@ function EditAssignmentDialog({
   roleScopes: CatalogueScope[];
   branches: { id: string; name: string }[];
   departments: ScopedDepartment[];
-  stations: { id: string; name: string }[];
   initial: AssignmentForm | null;
   onSave: (payload: {
     user_id: string;
@@ -2185,9 +2181,9 @@ function EditAssignmentDialog({
     current?.department_id || null,
     current?.branch_id || null,
   );
-  const stationOptions = (scopedStations.data ?? []).length
-    ? (scopedStations.data ?? []).map((s) => ({ id: s.id, name: s.name }))
-    : stations;
+  const stationOptions = (scopedStations.data ?? []).filter((station) =>
+    stationMatchesAssignment(station, current?.branch_id || null, current?.department_id || null),
+  );
 
   /**
    * The permanent assignment chain, recomputed live from the form, so the
@@ -2277,6 +2273,9 @@ function EditAssignmentDialog({
         next.department_id || null,
         roleScopes,
       );
+    }
+    if (next.branch_id !== current.branch_id || next.department_id !== current.department_id) {
+      next.station_id = "";
     }
     setForm(next);
   };
@@ -2399,6 +2398,7 @@ function EditAssignmentDialog({
             <Select
               value={current.station_id || "none"}
               onValueChange={(v) => set({ station_id: v === "none" ? "" : v })}
+              disabled={!current.branch_id || scopedStations.isPending || scopedStations.isError}
             >
               <SelectTrigger>
                 <SelectValue placeholder="No station" />
@@ -2412,6 +2412,7 @@ function EditAssignmentDialog({
                 ))}
               </SelectContent>
             </Select>
+            {scopedStations.isError ? <p role="alert" className="text-sm text-destructive">Stations could not be loaded for this assignment.</p> : null}
           </div>
           <div className="space-y-2 sm:col-span-2">
             <Label>Reports to</Label>
