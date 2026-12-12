@@ -93,6 +93,8 @@ import {
 import { useSetStaffPhoto } from "@/lib/staff-photos";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/StateSystem";
+import { NavigationAccessReview } from "@/components/admin/NavigationAccessReview";
+import { canFromPermissions } from "@/lib/permissions";
 import {
   departmentsForBranch,
   isDepartmentValidForBranch,
@@ -152,7 +154,8 @@ function UsersPage() {
   const canRequirePassword = allow("require_password_change");
   const canResendInvitation = allow("resend_invitation");
   const canOverride = allow("override_permission");
-  const canViewAccess = allow("view_access") || canView;
+  const canViewAccess = can("administration", "users", "view_access") ||
+    can("administration", "workspace", "edit");
   const canViewAudit = can("administration", "audit-logs", "view") || isAdmin;
   // One canonical capability decides Owner assignment — never a role name,
   // job title or email address.
@@ -384,7 +387,7 @@ function UsersPage() {
   function startAction(action: UserAction, target: UserActionTarget) {
     switch (action.id) {
       case "view_profile":
-        setAccessId(target.id);
+        if (canViewAccess) setAccessId(target.id);
         return;
       case "view_audit":
         setAuditId(target.id);
@@ -892,7 +895,7 @@ function UsersPage() {
         }}
       />
 
-      <EffectiveAccessDialog userId={accessId} onClose={() => setAccessId(null)} />
+      <EffectiveAccessDialog userId={canViewAccess ? accessId : null} onClose={() => setAccessId(null)} />
       <AuditHistoryDialog userId={auditId} onClose={() => setAuditId(null)} />
       <PermissionOverrideDialog
         userId={overrideId}
@@ -1380,9 +1383,7 @@ function EffectiveAccessDialog({
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Profile and effective access</DialogTitle>
-          <DialogDescription>
-            Exactly what this account can reach today — assignments, roles and granted capabilities.
-          </DialogDescription>
+          <DialogDescription>Review the roles and grants returned for this account.</DialogDescription>
         </DialogHeader>
         {query.isLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
@@ -1422,6 +1423,13 @@ function EffectiveAccessDialog({
                   : "No capabilities granted."}
               </div>
             </div>
+            {query.data.account_status === "active" ? (
+              <details className="space-y-2">
+                <summary className="cursor-pointer font-medium">Sidebar destinations matched by reported grants</summary>
+                <p className="text-muted-foreground">This preview uses the grants returned by the access check. Verify record visibility and actions with the staff account signed in.</p>
+                <NavigationAccessReview can={canFromPermissions(new Set(query.data.capabilities))} />
+              </details>
+            ) : null}
           </div>
         ) : null}
       </DialogContent>

@@ -50,6 +50,21 @@ The system register maps all 106 historical issue IDs to 34 workflows. Its embed
 - The independent retest passed 89 quotation, supplier settlement, cashier shift, room-move and checkout assertions, and 62 additional POS room-transfer assertions. Six room-service checks skipped because they read installed definitions from a direct PostgreSQL connection. Live room-service handoff remains open.
 - Cloudflare deployed station-scope revision `46634a0` as build `c7cd4ac111f603a1`, Worker `873e7e72-c3a6-4b10-a9a3-8dfb05a86814`. TypeScript, built-server smoke and the managed API preflight passed. `/`, `/auth` and `/users` returned the expected live build in signed-out HTTP checks. Staff-specific record visibility still requires the signed-in walkthrough.
 
+### Staff visibility and work boundaries
+
+Role Testing now lists sidebar destinations and the route capability behind each. Users shows the same review based on the selected account's reported grants and requires the access-review capability accepted by the backend. The first load limits the sidebar to shared pages and keeps Approvals hidden until authority is resolved. The review marks task visibility, notification visibility, restricted actions and direct URL denials as manual checks. It omits email addresses from the role roster. The focused role, navigation, Users, kitchen queue and personal-work checks passed 262 tests.
+
+| Staff duty | Required handoff | Signed-in denial to prove |
+| --- | --- | --- |
+| Waiter | Own property tables, ordering, production progress and service. | Unassigned orders, unrelated station work and Finance posting. |
+| Cook, bar attendant or barista | Assigned station tickets and the preparation actions needed to hand the item back for service. | Other station queues and their actions, including Coffee versus Bar. |
+| Cashier | Scoped restaurant, folio and event collections, receipt lookup and the assigned shift close. | Unrelated property collections and authority to post or change the general ledger. |
+| Storekeeper and Receiving Clerk | Requisition issue, goods receipt and stock custody within assigned property and stores. | Unrelated stores, quotation award and approval of one's own receiving count where independent review applies. |
+| Front Office and Housekeeping | Front Office handles assigned reservations and folios. Housekeeping receives room readiness and its own cleaning work. | Guest folio balances and Finance actions from the Housekeeping account. |
+| Mixed duties | Test one Waiter + Chef account on its explicitly assigned floor and kitchen station. | Secondary role must confer neither duty's wider data access on the other, nor cancel independent review. |
+
+Use the actual assigned accounts and one unrelated same-property record plus one sibling-property record for access denial checks. The configured grants and simulated sidebar do not certify database row visibility. No live staff assignment or grant was changed by this audit pass.
+
 ## Execution order and acceptance — 10 December 2026
 
 **Current stage is A.** Restore a complete, saved Simulation run in a fresh Mawimbi-controlled QA pair, then close the four current chains using the evidence below. Chains 1–4 have passing local tests. Chains 1–3 still need a signed-in administrator session and deployed run evidence. Chain 4 still needs a Savannah sandbox STK result and separate Paybill, Till and integrated card/QR connections. Record a provider hold against the affected method until its configuration and result are available. Keep the existing QA workspaces and saved reports.

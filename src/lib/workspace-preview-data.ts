@@ -102,7 +102,6 @@ export type RoleAccount = {
   role_id: string;
   is_primary: boolean;
   full_name: string | null;
-  email: string | null;
   account_status: string | null;
   last_login_at: string | null;
   staff_id: string | null;
@@ -130,7 +129,7 @@ export function useRoleAccounts(enabled = true) {
         supabase
           .from("profiles")
           .select(
-            "id, full_name, email, account_status, last_login_at, staff_id, job_title, department_id, branch_id",
+            "id, full_name, account_status, last_login_at, staff_id, job_title, department_id, branch_id",
           ),
         supabase.from("departments").select("id, name"),
         supabase.from("branches").select("id, name"),
@@ -149,7 +148,6 @@ export function useRoleAccounts(enabled = true) {
           (profiles.data ?? []) as unknown as {
             id: string;
             full_name: string | null;
-            email: string | null;
             account_status: string | null;
             last_login_at: string | null;
             staff_id: string | null;
@@ -173,7 +171,6 @@ export function useRoleAccounts(enabled = true) {
           role_id: row.role_id,
           is_primary: Boolean(row.is_primary),
           full_name: p.full_name,
-          email: p.email,
           account_status: p.account_status,
           last_login_at: p.last_login_at,
           staff_id: p.staff_id,
