@@ -54,6 +54,8 @@ The system register maps all 106 historical issue IDs to 34 workflows. Its embed
 
 Role Testing now lists sidebar destinations and the route capability behind each. Users shows the same review based on the selected account's reported grants and requires the access-review capability accepted by the backend. The first load limits the sidebar to shared pages and keeps Approvals hidden until authority is resolved. The review marks task visibility, notification visibility, restricted actions and direct URL denials as manual checks. It omits email addresses from the role roster. The focused role, navigation, Users, kitchen queue and personal-work checks passed 262 tests.
 
+Cloudflare deployed revision `07389fe` as build `825c91db5b40f02e`, Worker `2e44ca20-9459-416e-8ac3-fecbea65f1fc`. TypeScript, protected release checks and built-server smoke passed. The auth, Users and Role Testing entry routes served the new build in signed-out checks. A separate batch passed 114 worker-role, station and housekeeping isolation checks. The 26 live Finance-policy checks skipped without a direct database connection.
+
 | Staff duty | Required handoff | Signed-in denial to prove |
 | --- | --- | --- |
 | Waiter | Own property tables, ordering, production progress and service. | Unassigned orders, unrelated station work and Finance posting. |
