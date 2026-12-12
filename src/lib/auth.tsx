@@ -347,12 +347,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const loadAccess = useCallback(
     async (roleIdsFallback: string[], userId?: string | null) => {
+      const stillSignedIn = () => !userId || activeUserId.current === userId;
       // Session guard: `my_permission_version` and `my_effective_access` are
       // authenticated routines. Dispatching them anonymously produces a
       // "permission denied for function" in the database log and an empty
       // workspace in the browser, so the anonymous case is refused here and
       // reported as what it is — a session that must be re-established.
       const executingRole = await resolveExecutingRole();
+      if (!stillSignedIn()) return;
       if (executingRole !== "authenticated") {
         recordRpcMetric({
           rpc: "my_effective_access",
@@ -380,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           perfMark("access:cache-hit");
           // Revalidate cheaply; only re-resolve when authority actually changed.
           const { value: version, error: versionError } = await readPermissionFingerprint();
+          if (!stillSignedIn()) return;
           if (!versionError && version === cached.version) {
             perfMark("access:revalidated");
             return;
@@ -391,7 +394,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!servedFromCache) setPhase("resolving-access");
       perfMark("access:fetch-start");
       const startedAt = Date.now();
-      const { data, error } = await guardedRpc(supabase, "my_effective_access");
+      const { data, error } = await guardedRpc({
+        rpc: () => supabase.rpc("my_effective_access").abortSignal(AbortSignal.timeout(8_000)),
+      }, "my_effective_access");
+      if (!stillSignedIn()) return;
       recordRpcMetric({
         rpc: "my_effective_access",
         required: "authenticated",
@@ -421,7 +427,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const { data: perms } = await supabase
             .from("role_permissions")
             .select("permissions(module, feature, action)")
-            .in("role_id", roleIdsFallback);
+            .in("role_id", roleIdsFallback).abortSignal(AbortSignal.timeout(8_000));
+          if (!stillSignedIn()) return;
           const set = new Set<string>();
           for (const row of perms ?? []) {
             const p = (
@@ -462,15 +469,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       //
       // The profile read and the access contract are independent, so they are
       // resolved together rather than one after the other.
-      const [{ data: prof }] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", activeUser.id).maybeSingle(),
+      const [{ data: prof, error: profileError }] = await Promise.all([
+        supabase.from("profiles").select("*").eq("id", activeUser.id)
+          .abortSignal(AbortSignal.timeout(8_000)).maybeSingle(),
         loadAccess([], activeUser.id),
       ]);
+      if (activeUserId.current !== activeUser.id) return;
+      if (profileError) {
+        setPhase("error");
+        setPhaseDetail("Your staff profile could not be loaded. Try again to open your workspace.");
+        return;
+      }
       perfMark("login:profile-loaded");
 
       if (!prof && !bootstrapped.current) {
         bootstrapped.current = true;
         const { data: link } = await guardedRpc(supabase, "neo_workspace_link_status");
+        if (activeUserId.current !== activeUser.id) return;
         const status = (link ?? null) as {
           attempt_recorded?: boolean;
           recoverable?: boolean;
@@ -535,7 +550,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .select("*")
             .maybeSingle()
             .then(({ data: updated }) => {
-              if (updated) setProfile(updated as unknown as Profile);
+              if (updated && activeUserId.current === activeUser.id) setProfile(updated as unknown as Profile);
             });
         }
       } else {

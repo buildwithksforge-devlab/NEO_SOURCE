@@ -15,6 +15,8 @@ The stage table below retains the rest of the queue, including Front Office bala
 
 The [workflow handoff map](WORKFLOW-HANDOFFS.md) shows where evidence ends and records the signup burst checks, the auth-readiness monitor and the remaining alert delivery step.
 
+The catalogue was checked against the task ledger on 12 December. All 34 workflows have an owner-role list, a flow, a finish condition and a next action. All 106 historical issue IDs are mapped. The 23 task records and all workflow dependencies reference existing chains. These counts describe catalogue coverage. Each workflow stays open until its recorded handoff evidence is complete.
+
 ### Reconciliation with the earlier queue
 
 The system register maps all 106 historical issue IDs to 34 workflows. Its embedded task snapshot is from 19 November. The [task ledger](WORKFLOW-TASKS.json) contains later implementation evidence, and this checkpoint records newer live results. Use these alongside the original [master repair register](master-repair-register.md).
@@ -80,6 +82,12 @@ Use the actual assigned accounts and one unrelated same-property record plus one
 ## Execution order and acceptance — 10 December 2026
 
 **Current stage is A.** Restore a complete, saved Simulation run in a fresh Mawimbi-controlled QA pair, then close the four current chains using the evidence below. Chains 1–4 have passing local tests. Chains 1–3 still need a signed-in administrator session and deployed run evidence. Chain 4 still needs a Savannah sandbox STK result and separate Paybill, Till and integrated card/QR connections. Record a provider hold against the affected method until its configuration and result are available. Keep the existing QA workspaces and saved reports.
+
+**12 December A1 retest.** The runner now stops before starting another suite if its scoped progress update cannot confirm the run is still active. Starting a run also has a bounded registry write and requires a saved run row. The 49 bridge, Simulation and database-fixture checks passed, including the interrupted-run case. Cloudflare was confirmed on `2af57c459844338e` and Horizon's sign-in route returned HTTP 200. Neither check certifies the updated runner on Horizon. Release the runner correction there and save a complete Mawimbi QA run before closing A1.
+
+**12 December A2 retest.** The focused reruns passed 39 checks across production coverage, settlement, tax and measured stock. Five managed Bar checks skipped without a direct database connection. The wider run reported 125 passing assertions but exited with a Vitest worker communication timeout. The focused passes do not close the mixed bill or the original missing Mawimbi journals.
+
+**First login and load.** Profile and effective-access reads have eight-second request deadlines. A failed profile request gives a retry state instead of reporting that staff have no profile, and responses for an account that has since switched cannot update the current account. The isolated signup fixtures include 200 same-network and 200 distinct-client bursts. The pre-existing Cloudflare build is still live. Full sign-in timing, workspace creation, form submissions and user alert delivery under real provider and database load stay open.
 
 Work through the stages in order. Before moving to the next stage, reconcile every handoff in the current one using the same source records, verify the visible actions with the intended roles, and rerun any failed case after repair. A blocked or skipped case stays open. Unrelated cases in the same stage can continue while a prerequisite is resolved. Keep the final staff walkthrough last. The [34-chain register](SYSTEM-WORKFLOW-QUEUE.json) holds the detailed requirements and stable workflow IDs.
 

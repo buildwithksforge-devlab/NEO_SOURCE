@@ -219,9 +219,19 @@ export async function runFullSystemTest(
       created_by: input.createdBy,
     } as never)
     .select("id")
+    .abortSignal(AbortSignal.timeout(12_000))
     .single();
-  if (runError) throw new Error(`The run could not be started: ${runError.message}`);
+  if (runError || !runRow) throw new Error(`The run could not be started: ${runError?.message ?? "No run was saved."}`);
   const runId = (runRow as { id: string }).id;
+
+  async function saveProgress(fields: Record<string, unknown>, step: string) {
+    const { data, error } = await admin.from("neo_test_runs")
+      .update({ ...fields, heartbeat_at: new Date().toISOString() } as never)
+      .eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running")
+      .select("id").abortSignal(AbortSignal.timeout(12_000)).maybeSingle();
+    if (error) throw new SimulationCheckpointError(`Could not save Simulation progress for ${step}: ${error.message}`);
+    if (!data) throw new SimulationCheckpointError(`The Simulation run is no longer active. Stopped at ${step}.`);
+  }
 
   const rec = new Recorder(async (result) => {
     const { error } = await admin.from("neo_test_results").insert({
@@ -257,10 +267,7 @@ export async function runFullSystemTest(
     };
 
     for (const suite of SUITES) {
-      const { error: progressError } = await admin.from("neo_test_runs")
-        .update({ heartbeat_at: new Date().toISOString(), current_suite: suite.name } as never)
-        .eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
-      if (progressError) throw new Error(`Could not record progress for ${suite.name}: ${progressError.message}`);
+      await saveProgress({ current_suite: suite.name }, suite.name);
       try {
         await suite.run(ctx);
       } catch (error) {
@@ -269,10 +276,7 @@ export async function runFullSystemTest(
           throw error instanceof Error ? error : new Error(String(error));
         });
       }
-      const { error: totalsError } = await admin.from("neo_test_runs")
-        .update({ heartbeat_at: new Date().toISOString(), totals: rec.totals() } as never)
-        .eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
-      if (totalsError) throw new Error(`Could not save progress totals for ${suite.name}: ${totalsError.message}`);
+      await saveProgress({ totals: rec.totals() }, suite.name);
     }
 
     const totals = rec.totals();
@@ -292,7 +296,7 @@ export async function runFullSystemTest(
       failure_detail: detail,
       finished_at: new Date().toISOString(),
       duration_ms: Date.now() - started,
-    } as never).eq("id", runId).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
+    } as never).eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
     throw error;
   }
 }

@@ -4,10 +4,13 @@ import { cleanEnvironment, createEnvironment, runFullSystemTest, simulationRunSt
 import { readFileSync } from "node:fs";
 import { Recorder } from "@/lib/simulation/harness.server";
 
-vi.mock("@/lib/simulation/suites.server", () => ({ SUITES: [] }));
-const { issueSessions, provisionEnvironment } = vi.hoisted(() => ({
+const { issueSessions, provisionEnvironment, runSuite } = vi.hoisted(() => ({
   issueSessions: vi.fn().mockResolvedValue({}),
   provisionEnvironment: vi.fn(),
+  runSuite: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@/lib/simulation/suites.server", () => ({
+  SUITES: [{ key: "fixture", name: "Fixture suite", run: runSuite }],
 }));
 vi.mock("@/lib/simulation/environment.server", () => ({
   issueSessions,
@@ -131,7 +134,7 @@ describe("Simulation run evidence and isolation", () => {
     expect(admin.from).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("checks QA housekeeping reset before starting cases (write fails: %s)", async (fails) => {
+  it.each(["ready", "reset refused", "interrupted"])("checks Simulation setup and progress before starting cases (%s)", async (scenario) => {
     const primary: EnvironmentRow = {
       id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
       kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [], seed: {}, status: "active",
@@ -146,7 +149,7 @@ describe("Simulation run evidence and isolation", () => {
       update: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       abortSignal: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { id: "run-1" }, error: null }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: scenario === "interrupted" ? null : { id: "run-1" }, error: null }),
     };
     const result = { data: [{ id: "test-room" }], error: null };
     const query = {
@@ -158,7 +161,7 @@ describe("Simulation run evidence and isolation", () => {
     };
     const jobs = {
       ...query, eq: vi.fn(), in: vi.fn(), update: vi.fn(), abortSignal: vi.fn().mockResolvedValue({
-        error: fails ? { message: "write refused" } : null,
+        error: scenario === "reset refused" ? { message: "write refused" } : null,
       }),
     };
     jobs.eq.mockReturnValue(jobs);
@@ -168,18 +171,26 @@ describe("Simulation run evidence and isolation", () => {
       from: vi.fn((table: string) => table === "neo_test_runs" ? runs : table === "housekeeping_jobs" ? jobs : query),
     };
     issueSessions.mockClear();
+    runSuite.mockClear();
     const run = runFullSystemTest(admin as unknown as Parameters<typeof runFullSystemTest>[0], {
       controlOrg: "operator", createdBy: "admin", primary, secondary,
     });
 
-    if (fails) {
+    if (scenario === "reset refused") {
       await expect(run).rejects.toThrow("Simulation could not close leftover QA housekeeping jobs.");
       expect(issueSessions).not.toHaveBeenCalled();
       expect(runs.update).toHaveBeenCalledWith(expect.objectContaining({
         status: "failed", failure_detail: "Simulation could not close leftover QA housekeeping jobs.",
       }));
+      expect(runSuite).not.toHaveBeenCalled();
+    } else if (scenario === "interrupted") {
+      await expect(run).rejects.toThrow("The Simulation run is no longer active. Stopped at Fixture suite.");
+      expect(runSuite).not.toHaveBeenCalled();
+      expect(runs.eq).toHaveBeenCalledWith("control_org_id", "operator");
+      expect(runs.eq).toHaveBeenCalledWith("status", "running");
     } else {
       await expect(run).resolves.toMatchObject({ runId: "run-1" });
+      expect(runSuite).toHaveBeenCalledTimes(1);
       expect(issueSessions).toHaveBeenCalledTimes(2);
       expect(jobs.eq.mock.calls).toEqual([["organization_id", "test-a"], ["organization_id", "test-b"]]);
     }
