@@ -2,12 +2,14 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
+import { NEO_PREVIEW_HOST, PUBLIC_SIGNUP_PATH } from '@/lib/public-signup-path';
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
 }
 
-function createSupabaseFetch(supabaseKey: string): typeof fetch {
+function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof fetch {
+  const authOrigin = new URL(supabaseUrl).origin;
   return (input, init) => {
     const headers = new Headers(
       typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined,
@@ -15,6 +17,16 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 
     if (init?.headers) {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+    }
+
+    if (typeof window !== 'undefined' && window.location.hostname === NEO_PREVIEW_HOST
+      && init?.method?.toUpperCase() === 'POST' && !(input instanceof Request)) {
+      const target = new URL(input, window.location.origin);
+      if (target.origin === authOrigin && target.pathname === '/auth/v1/signup') {
+        headers.delete('Authorization');
+        headers.delete('apikey');
+        return fetch(`${PUBLIC_SIGNUP_PATH}${target.search}`, { ...init, headers });
+      }
     }
 
     // New Supabase API keys are opaque strings, not bearer JWTs.
@@ -46,7 +58,7 @@ function createSupabaseClient() {
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
-      fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+      fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
       storage: brokeredPreviewStorage(),

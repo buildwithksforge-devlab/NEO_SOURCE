@@ -426,6 +426,14 @@ export { neoPaymentWrappedWorker as default };
 // Validate configuration before changing the bundle.
 
   const preparedConfig=queueConfiguration(config);
+  const rateLimits = [
+    { name: "NEO_PUBLIC_SIGNUP_LIMIT", namespace_id: "83012001", simple: { limit: 6, period: 60 } },
+    { name: "NEO_INTERACTIVE_LIMIT", namespace_id: "83012002", simple: { limit: 300, period: 60 } },
+  ];
+  preparedConfig.ratelimits = [
+    ...(preparedConfig.ratelimits ?? []).filter((binding) => !rateLimits.some((limit) => limit.name === binding.name)),
+    ...rateLimits,
+  ];
 
   fs.writeFileSync(
 

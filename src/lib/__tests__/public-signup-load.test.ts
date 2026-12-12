@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from "vitest";
+import { createPublicSignupHandler, limitInteractiveRequests } from "../public-signup.server";
+import { NEO_PREVIEW_HOST, PUBLIC_SIGNUP_PATH, SIGNUP_READINESS_PATH } from "../public-signup-path";
+
+const site = `https://${NEO_PREVIEW_HOST}`;
+const signupBody = JSON.stringify({ email: "tester@example.test", password: "fixture-password", data: { full_name: "Fixture" } });
+
+function signup(ip: string, body = signupBody, search = "") {
+  return new Request(`${site}${PUBLIC_SIGNUP_PATH}${search}`, {
+    method: "POST", body,
+    headers: { origin: site, "Content-Type": "application/json", "CF-Connecting-IP": ip },
+  });
+}
+
+function runtime(limit: number) {
+  const counts = new Map<string, number>();
+  return {
+    SUPABASE_URL: "https://auth.example.test",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+    NEO_PUBLIC_SIGNUP_LIMIT: { async limit({ key }: { key: string }) {
+      const next = (counts.get(key) ?? 0) + 1;
+      counts.set(key, next);
+      return { success: next <= limit };
+    } },
+  };
+}
+
+describe("signup admission", () => {
+  it("returns 94 retryable responses for a same-IP batch of 100 and admits a different network", async () => {
+    const upstream = vi.fn(async () => Response.json({ id: "fixture" }));
+    const handle = createPublicSignupHandler(upstream);
+    const env = runtime(6);
+    const results = await Promise.all(Array.from({ length: 100 }, () => handle(signup("192.0.2.1"), env)));
+    expect(results.filter((result) => result.status === 429)).toHaveLength(94);
+    expect(results.find((result) => result.status === 429)?.headers.get("retry-after")).toBe("60");
+    expect(results.filter((result) => result.status === 200)).toHaveLength(6);
+    expect(upstream).toHaveBeenCalledTimes(6);
+    expect((await handle(signup("192.0.2.2"), env)).status).toBe(200);
+  });
+
+  it("admits 12 upstream requests and sheds 88 across 100 distinct clients while auth is slow", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const upstream = vi.fn(async () => { await held; return Response.json({ id: "fixture" }); });
+    const handle = createPublicSignupHandler(upstream);
+    const env = runtime(6);
+    const requests = Array.from({ length: 100 }, (_, index) => handle(signup(`192.0.2.${index + 1}`), env));
+    try {
+      await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(12));
+    } finally {
+      release();
+    }
+    const responses = await Promise.all(requests);
+    expect(responses.filter((result) => result.status === 200)).toHaveLength(12);
+    expect(responses.filter((result) => result.status === 429)).toHaveLength(88);
+    expect((await handle(signup("192.0.2.1"), env)).status).toBe(200);
+  });
+
+  it("passes the provider's session payload and approved return URL through without forwarding client headers", async () => {
+    const session = { access_token: "fixture-token", token_type: "bearer", user: { id: "fixture" } };
+    const upstream = vi.fn<typeof fetch>(async () => Response.json(session));
+    const request = signup("192.0.2.1", signupBody, `?redirect_to=${encodeURIComponent(`${site}/auth`)}`);
+    request.headers.set("Sb-Forwarded-For", "spoofed");
+    const response = await createPublicSignupHandler(upstream)(request, runtime(6));
+    expect(await response.json()).toEqual(session);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(String(url)).toContain("https://auth.example.test/auth/v1/signup?redirect_to=");
+    expect(init?.headers).toEqual({ apikey: "sb_publishable_fixture", "Content-Type": "application/json" });
+    expect(init?.body).toBe(signupBody);
+  });
+
+  it("rejects oversized, malformed, and cross-site requests before touching auth", async () => {
+    const upstream = vi.fn(async () => Response.json({}));
+    const handle = createPublicSignupHandler(upstream);
+    const env = runtime(6);
+    expect((await handle(signup("192.0.2.1", "a".repeat(16_385)), env)).status).toBe(413);
+    expect((await handle(signup("192.0.2.1", "{"), env)).status).toBe(400);
+    expect((await handle(signup("192.0.2.1", signupBody, "?redirect_to=https://elsewhere.test"), env)).status).toBe(400);
+    const crossSite = signup("192.0.2.1");
+    crossSite.headers.set("origin", "https://elsewhere.test");
+    expect((await handle(crossSite, env)).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("reports sanitized provider failures, leaves callbacks alone and keeps expected rejections out of error logs", async () => {
+    const upstream = vi.fn<typeof fetch>(async () => new Response(null, { status: 500 }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const handle = createPublicSignupHandler(upstream);
+      const env = runtime(1);
+      const readiness = new Request(`${site}${SIGNUP_READINESS_PATH}`, { headers: { "CF-Connecting-IP": "192.0.2.1" } });
+      expect((await handle(readiness, env)).status).toBe(503);
+      expect((await handle(signup("192.0.2.1"), env)).status).toBe(503);
+      expect((await handle(signup("192.0.2.1"), env)).status).toBe(429);
+      expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: "neo_signup_dependency_failure", kind: "provider_unhealthy" }));
+      expect(String(upstream.mock.calls[0]?.[0])).toBe("https://auth.example.test/auth/v1/health");
+      const interactiveEnv = { NEO_INTERACTIVE_LIMIT: { limit: async () => ({ success: false }) } };
+      const post = { method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1" } };
+      expect((await limitInteractiveRequests(new Request(`${site}/_serverFn/id`, post), interactiveEnv))?.status).toBe(429);
+      expect(await limitInteractiveRequests(new Request(`${site}/api/public/mpesa/c2b-confirmation/fixture`, post), interactiveEnv)).toBeNull();
+    } finally { log.mockRestore(); }
+  });
+});

@@ -17,6 +17,8 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handlePublicSignup, limitInteractiveRequests } from "./lib/public-signup.server";
+import { PUBLIC_SIGNUP_PATH, SIGNUP_READINESS_PATH } from "./lib/public-signup-path";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -276,6 +278,12 @@ export default {
       return Response.redirect(url, 308);
     }
     try {
+      const runtime = env && typeof env === "object" ? env as Record<string, unknown> : {};
+      if (url.pathname === PUBLIC_SIGNUP_PATH || url.pathname === SIGNUP_READINESS_PATH) {
+        return protectDynamicResponse(await handlePublicSignup(request, runtime));
+      }
+      const limited = await limitInteractiveRequests(request, runtime);
+      if (limited) return protectDynamicResponse(limited);
       if (url.pathname.startsWith("/api/public/menu-image/")) {
         const { servePublicMenuImage } = await import("./lib/public-menu-media.server");
         return protectDynamicResponse(await servePublicMenuImage(
