@@ -12,6 +12,7 @@
  * returns the same journal instead of writing a second one.
  */
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/common/DataDisplay";
@@ -41,6 +42,8 @@ import { money, shortDate, titleCase } from "@/lib/finance";
 import { useAuth } from "@/lib/auth";
 import { useFinanceFactScope } from "@/lib/finance-data";
 import { usePostEligible, usePostSource, usePostingQueue } from "@/lib/finance-posting";
+import { supabase } from "@/integrations/supabase/client";
+import { guardedRpc } from "@/lib/rpc-guard";
 
 type QueueSearch = { stage?: "collect" | "post" | undefined };
 
@@ -60,17 +63,14 @@ export const Route = createFileRoute("/_shell/finance/queue")({
 });
 
 
-/** The families a cashier's money passes through. */
-const CASHIER_MODULES = ["payment", "deposit", "pos", "folio", "laundry"] as const;
-
-const FILTERS = [
-  { value: "all", label: "All cashier sources" },
+const CASHIER_SOURCES = [
   { value: "payment", label: "Till & folio payments" },
   { value: "deposit", label: "Pre-arrival deposits" },
   { value: "pos", label: "Point-of-sale bills" },
   { value: "folio", label: "Room charges" },
   { value: "laundry", label: "Guest laundry" },
-];
+  { value: "events", label: "Event bills" },
+] as const;
 
 const MODULE_LABEL: Record<string, string> = {
   payment: "Till / folio payment",
@@ -78,12 +78,12 @@ const MODULE_LABEL: Record<string, string> = {
   pos: "Point-of-sale bill",
   folio: "Room charge",
   laundry: "Guest laundry",
+  events: "Event bill",
 };
 
 function PaymentQueuePage() {
   const { can } = useAuth();
   const scope = useFinanceFactScope();
-  const queue = usePostingQueue(scope);
   const postOne = usePostSource();
   const postBatch = usePostEligible();
   const [filter, setFilter] = useState("all");
@@ -91,13 +91,15 @@ function PaymentQueuePage() {
   /** Recognising money is a separate authority from collecting it. */
   const maySeePosting = can("finance", "reconciliation", "view") || can("finance", "gl", "view");
   const mayPost = can("finance", "reconciliation", "edit") || can("finance", "gl", "post");
+  const queue = usePostingQueue(scope, maySeePosting);
+  const postModule = CASHIER_SOURCES.find((source) => source.value === filter)?.value;
 
   const rows = useMemo(() => {
-    const all = (queue.data ?? []).filter((r) =>
-      (CASHIER_MODULES as readonly string[]).includes(r.source_module),
+    const all = (maySeePosting ? queue.data ?? [] : []).filter((r) =>
+      CASHIER_SOURCES.some((source) => source.value === r.source_module),
     );
     return filter === "all" ? all : all.filter((r) => r.source_module === filter);
-  }, [queue.data, filter]);
+  }, [queue.data, filter, maySeePosting]);
 
   const eligible = rows.filter((r) => r.eligible);
   const blocked = rows.filter((r) => !r.eligible);
@@ -137,25 +139,26 @@ function PaymentQueuePage() {
         title="Cashier queue"
         description="One queue, two stages: bills a department has raised and nobody has collected yet, then money taken but not yet recognised in the ledger. Nothing is posted twice, and End of Day reads the same queue."
         actions={
-          mayPost && stage === "post" ? (
+          maySeePosting && mayPost && stage === "post" ? (
             <Button
-              disabled={eligible.length === 0 || postBatch.isPending}
-              onClick={() =>
+              disabled={!postModule || eligible.length === 0 || postBatch.isPending}
+              onClick={() => {
+                if (!postModule) return;
                 postBatch.mutate({
                   scope,
-                  module: filter === "all" ? null : filter,
+                  module: postModule,
                   limit: 50,
-                })
-              }
+                });
+              }}
             >
               <RefreshCw className="mr-2 size-4" />
-              Post everything ready ({eligible.length})
+              {postModule ? `Post up to ${Math.min(eligible.length, 50)} ready` : "Select a source to post"}
             </Button>
           ) : null
         }
       />
 
-      <Tabs value={stage} onValueChange={setStage} className="space-y-4">
+      <Tabs value={maySeePosting ? stage : "collect"} onValueChange={setStage} className="space-y-4">
         <TabsList>
           <TabsTrigger value="collect">Awaiting collection</TabsTrigger>
           {maySeePosting ? (
@@ -181,7 +184,8 @@ function PaymentQueuePage() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {FILTERS.map((f) => (
+            <SelectItem value="all">All cashier sources</SelectItem>
+            {CASHIER_SOURCES.map((f) => (
               <SelectItem key={f.value} value={f.value}>
                 {f.label}
               </SelectItem>
@@ -277,9 +281,26 @@ function PaymentQueuePage() {
 function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
   const queue = useMpesaReceiptReviewQueue(branchId);
   const decide = useDecideMpesaReceiptReview();
+  const { organizationId, user } = useAuth();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const rows = (queue.data ?? []).filter((r) =>
     ["pending_approval", "execution_failed"].includes(r.status));
+  const notices = useQuery({
+    queryKey: ["mpesa-direct-matches", organizationId, user?.id, branchId],
+    enabled: Boolean(organizationId && user && rows.some((row) => row.can_approve)),
+    queryFn: async () => {
+      const { data, error } = await guardedRpc<{
+        request_id: string; channel_type: "paybill" | "till" | "legacy";
+        transaction_at: string | null; received_at: string;
+        payer_name: string | null; account_name: string | null;
+      }[]>(
+        supabase, "neo_mpesa_direct_notice_matches", { _branch: branchId },
+      );
+      if (error) throw error;
+      return data ?? [];
+    },
+    refetchInterval: 15_000,
+  });
 
   return (
     <section className="mb-6 space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
@@ -287,11 +308,14 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
         <div>
           <h2 className="text-base font-semibold">M-Pesa receipt reviews</h2>
           <p className="text-sm text-muted-foreground">
-            Check that the receipt, amount and receiving account agree before approving.
+            Match the code and amount against the actual Paybill or Till transaction for the receiving account. A typed receipt code is a claim. Reject it if you cannot match it to money received.
           </p>
         </div>
-        <Button size="sm" variant="outline" disabled={queue.isFetching}
-          onClick={() => void queue.refetch()}>Refresh reviews</Button>
+        <Button size="sm" variant="outline" disabled={queue.isFetching || notices.isFetching}
+          onClick={() => {
+            void queue.refetch();
+            if (rows.some((row) => row.can_approve)) void notices.refetch();
+          }}>Refresh reviews</Button>
       </div>
       {queue.isPending ? <p className="text-sm text-muted-foreground">Loading receipt reviews…</p> : null}
       {queue.isError ? (
@@ -299,10 +323,15 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
           Receipt reviews could not be loaded. Refresh before acting.
         </p>
       ) : null}
+      {notices.isError ? <p role="status" className="text-sm text-muted-foreground">
+        Automatic Paybill/Till matching is unavailable. Check the receiving account before deciding.
+      </p> : null}
       {!queue.isPending && !queue.isError && rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">No receipts awaiting review in your scope.</p>
       ) : null}
-      {!queue.isError ? rows.map((row) => (
+      {!queue.isError ? rows.map((row) => {
+        const notice = notices.data?.find((entry) => entry.request_id === row.request_id);
+        return (
         <article key={row.request_id} className="space-y-3 rounded-xl border border-border p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -314,6 +343,22 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
             </span>
           </div>
           <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{row.evidence}</p>
+          {notice ? (
+            <div className="space-y-1 text-sm">
+              <p>Safaricom status — {notice.channel_type === "paybill" ? "Paybill receipt and bill reference matched" :
+                notice.channel_type === "till" ? "Till receipt matched" : "Receipt matched to an unclassified channel"}</p>
+              {notice.account_name ? <p>Receiving account — {notice.account_name}</p> : null}
+              {notice.transaction_at || notice.received_at ? <p>
+                {notice.transaction_at ? "Safaricom transaction time" : "Notice received"} — {new Intl.DateTimeFormat("en-KE", {
+                  dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi",
+                }).format(new Date(notice.transaction_at ?? notice.received_at))}
+              </p> : null}
+              {notice.payer_name ? <p>Payer name from Safaricom — {notice.payer_name}</p> : null}
+              <p>NEØ posting — awaiting independent review.</p>
+            </div>
+          ) : !notices.isPending && !notices.isError && row.can_approve ? (
+            <p className="text-sm text-muted-foreground">No matching Safaricom confirmation. Check the receiving account evidence.</p>
+          ) : null}
           {row.execution_error ? (
             <p className="text-sm text-destructive">{row.execution_error}</p>
           ) : null}
@@ -348,7 +393,8 @@ function MpesaReceiptReviews({ branchId }: { branchId: string | null }) {
             <p className="text-xs text-muted-foreground">Awaiting cashier or authorized supervisor review.</p>
           )}
         </article>
-      )) : null}
+        );
+      }) : null}
     </section>
   );
 }

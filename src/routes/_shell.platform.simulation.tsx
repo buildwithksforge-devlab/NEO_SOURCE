@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { SectionCard, StatCard } from "@/components/common/DataDisplay";
+import { sanitizeErrorMessage } from "@/components/common/StateSystem";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { simulationConnectionActions } from "@/lib/simulation/connection-status";
+import { simulationConnectionActions, simulationRunIsActive } from "@/lib/simulation/connection-status";
 import {
   useCleanTestEnvironment,
   useCreateTestEnvironment,
@@ -70,9 +71,9 @@ const STATUS_LABEL: Record<string, string> = {
 /** What a reader should do about each outcome. */
 const STATUS_MEANING: Record<string, string> = {
   pass: "The workflow behaved exactly as designed.",
-  warn: "The product is fine — something outside it is not set up yet, so this could not be proven.",
+  warn: "Required setup or evidence is missing. This check remains unverified.",
   fail: "A workflow did not do what it promises. This is a product defect to fix.",
-  critical: "Data or authority crossed a boundary it must never cross. Fix before anything else.",
+  critical: "Review the evidence before release. It may show a boundary failure or an unresolved security finding.",
   skip: "A prerequisite was missing, so this area is unverified.",
 };
 
@@ -169,12 +170,24 @@ function SimulationCentre() {
   const cleanable = allEnvironments.filter((e) => e.status === "active" || e.status === "cleanup_failed");
   const shownEnvironments = showAllEnvironments ? allEnvironments : active;
   const current = (runs.data ?? []).find((r) => r.id === activeRun) ?? null;
-  const totals = current?.totals ?? {};
-  const running = current?.status === "running";
+  const running = (runs.data ?? []).some((entry) => simulationRunIsActive(entry));
+  const busy = create.isPending || run.isPending || clean.isPending || running;
+  const hasPair = active.some((entry) => entry.kind === "primary" && entry.test_org_id) &&
+    active.some((entry) => entry.kind === "secondary" && entry.test_org_id);
   const cannotReachRegistry = service.data?.available === false;
   const registryReady = service.isSuccess && service.data.available;
 
   const rows = results.data ?? [];
+  const totals = (current?.status === "running" || current?.status === "interrupted") && rows.length > 0
+    ? {
+        tests: rows.length,
+        passed: rows.filter((row) => row.status === "pass").length,
+        warnings: rows.filter((row) => row.status === "warn").length,
+        failed: rows.filter((row) => row.status === "fail").length,
+        critical: rows.filter((row) => row.status === "critical").length,
+        skipped: rows.filter((row) => row.status === "skip").length,
+      }
+    : current?.totals ?? {};
   const attention = useMemo(
     () =>
       rows
@@ -221,11 +234,11 @@ function SimulationCentre() {
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
-              disabled={create.isPending || !registryReady}
+              disabled={busy || !registryReady || !environments.isSuccess || hasPair}
               onClick={() =>
                 create.mutate(undefined, {
                   onSuccess: () => toast.success("Test environment created"),
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -233,7 +246,7 @@ function SimulationCentre() {
               {create.isPending ? "Creating…" : "Create test environment"}
             </Button>
             <Button
-              disabled={run.isPending || running || active.length < 2 || !registryReady || environments.isError}
+              disabled={busy || !hasPair || !registryReady || !environments.isSuccess}
               onClick={() =>
                 run.mutate(undefined, {
                   onSuccess: (r) => {
@@ -241,7 +254,7 @@ function SimulationCentre() {
                     setFilter("attention");
                     toast.success("System test finished");
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -254,7 +267,7 @@ function SimulationCentre() {
             </Button>
             <Button
               variant="ghost"
-              disabled={clean.isPending || running || cleanable.length === 0 || !registryReady || environments.isError}
+              disabled={busy || cleanable.length === 0 || !registryReady || !environments.isSuccess}
               onClick={() =>
                 clean.mutate(undefined, {
                   onSuccess: (r) => {
@@ -268,7 +281,7 @@ function SimulationCentre() {
                         `Cleanup incomplete: ${result.problems.slice(0, 2).join("; ") || "verification failed"}`,
                       );
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(sanitizeErrorMessage(e)),
                 })
               }
             >
@@ -278,19 +291,28 @@ function SimulationCentre() {
           </div>
         }
       >
+        {create.isError ? (
+          <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
+            <p className="font-medium">Test environment creation failed</p>
+            <p className="mt-1 text-muted-foreground">{sanitizeErrorMessage(create.error)}</p>
+          </div>
+        ) : null}
+        {run.isError ? (
+          <div className="mb-3 rounded-lg border border-destructive/40 p-3 text-sm" role="alert">
+            <p className="font-medium">Simulation could not return a final result</p>
+            <p className="mt-1 text-muted-foreground">{sanitizeErrorMessage(run.error)}</p>
+          </div>
+        ) : null}
         {service.isPending ? <p role="status" className="mb-3 text-sm text-muted-foreground">Checking the test registry…</p> : null}
         {service.data || service.isError ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
             <p role={cannotReachRegistry || service.isError ? "alert" : "status"}>
               {service.data?.issue ? simulationConnectionActions[service.data.issue]
-                : service.isError ? "The Simulation server connection could not be verified."
+                : service.isError ? sanitizeErrorMessage(service.error)
                 : "The server can read the isolated test registry."}
             </p>
             <Button size="sm" variant="outline" onClick={() => void service.refetch()} disabled={service.isFetching}>Recheck connection</Button>
           </div>
-        ) : null}
-        {cannotReachRegistry || service.isError ? (
-          <p className="mb-3 text-sm text-muted-foreground">On a development computer, run <code>npm run test:simulation:local</code> to check workflows with isolated fixtures.</p>
         ) : null}
         {environments.isPending ? <p className="text-sm text-muted-foreground" role="status">Loading test environments…</p>
         : environments.isError ? <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
@@ -303,7 +325,7 @@ function SimulationCentre() {
           </p>
         ) : (
           <div className="space-y-2">
-            {active.length < 2 ? (
+            {!hasPair ? (
               <p className="text-sm text-warning">
                 Two workspaces are needed to prove that one hotel can never see another. Create the
                 test environment before running.
@@ -355,17 +377,21 @@ function SimulationCentre() {
             <StatCard label="Not run" value={String(totals.skipped ?? 0)} />
           </div>
 
-          {running ? (
+          {simulationRunIsActive(current) ? (
             <div className="flex items-center gap-2 rounded-lg border border-info/40 bg-info/10 p-4 text-sm text-info">
               <Loader2 className="h-4 w-4 animate-spin" />
               Run {current.run_ref} is in progress
               {current.current_suite ? ` — now testing ${current.current_suite}` : ""}. Results appear
-              as each area finishes.
+              as each check finishes.
             </div>
+          ) : current.status === "running" ? (
+            <p role="status" className="rounded-lg border border-warning/40 p-4 text-sm">
+              This run stopped updating. Start a new run to record it as interrupted and keep its saved results.
+            </p>
           ) : (totals.critical ?? 0) > 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-4 text-sm text-destructive">
               <AlertTriangle className="h-4 w-4" />
-              Critical failures were found — data or authority crossed a boundary it must never cross.
+              Critical findings require review before release.
             </div>
           ) : (totals.failed ?? 0) > 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
@@ -381,11 +407,11 @@ function SimulationCentre() {
               <AlertTriangle className="h-4 w-4" /> Every exercised workflow behaved as expected.{" "}
               {totals.warnings} check(s) need outside setup before they can be proven.
             </div>
-          ) : (
+          ) : current.status === "passed" ? (
             <div className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 p-4 text-sm text-success">
               <CheckCircle2 className="h-4 w-4" /> Certified: every check ran and behaved as expected.
             </div>
-          )}
+          ) : null}
 
           {current.failure_detail ? (
             <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">

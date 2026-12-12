@@ -1,5 +1,5 @@
 import { navigation, type NavGroup } from "./navigation";
-import { capabilityForPath, isUniversalRoute, pathPermitted, type Capability } from "./capabilities";
+import { capabilitiesForPath, capabilityForPath, isUniversalRoute, pathPermitted, type Capability } from "./capabilities";
 
 /**
  * Navigation authorization.
@@ -143,11 +143,11 @@ export function filterNavigationByAccess(
   _isAdmin: boolean,
   permissionsLoaded: boolean,
 ): NavGroup[] {
-  if (!permissionsLoaded) return groups;
+  const check = permissionsLoaded ? can : () => false;
   return groups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => navItemVisible(can, item.to)),
+      items: group.items.filter((item) => navItemVisible(check, item.to)),
     }))
     .filter((group) => group.items.length > 0);
 }
@@ -164,15 +164,16 @@ export function navigationForAccess(
   isAdmin: boolean,
   permissionsLoaded: boolean,
 ): NavGroup[] {
-  // Until the resolver answers, show only the pages every member may open,
-  // so nothing unauthorized flashes and the shell still works.
-  if (!permissionsLoaded) {
-    return staffGroups(navigation)
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) => isUniversalRoute(item.to)),
-      }))
-      .filter((group) => group.items.length > 0);
-  }
-  return filterNavigationByAccess(staffGroups(navigation), can, isAdmin, true);
+  return filterNavigationByAccess(staffGroups(navigation), can, isAdmin, permissionsLoaded);
+}
+
+export function navigationAccessEvidence(can: CanFn, to: string) {
+  const routeCapabilities = capabilitiesForPath(to);
+  const matching = routeCapabilities.filter((cap) => can(cap.module, cap.feature, cap.action));
+  return {
+    routeCapabilities,
+    matching,
+    universal: isUniversalRoute(to),
+    sidebarVisible: navItemVisible(can, to),
+  };
 }

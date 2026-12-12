@@ -4,7 +4,7 @@ import { BrandButton, useWorkspace } from "@/components/public/PublicAppShell";
 import { useGuestMenuModifiers } from "@/lib/guest-ordering";
 import { money } from "@/lib/public-delivery";
 
-export function DeliveryItemSheet({ item, pending, available = true, disabled = false, onClose, onAdd, onSignIn }: {
+export function DeliveryItemSheet({ item, pending, available = true, disabled = false, onClose, onAdd, onSignIn, accountNotice }: {
   item: { id: string; name: string; description: string; image: string | null; price: number; currency: string };
   pending: boolean;
   available?: boolean;
@@ -12,6 +12,7 @@ export function DeliveryItemSheet({ item, pending, available = true, disabled = 
   onClose: () => void;
   onAdd: (options: { optionIds: string[]; quantity: number; specialInstructions?: string; allergyNote?: string }) => void;
   onSignIn?: (() => void) | undefined;
+  accountNotice?: React.ReactNode;
 }) {
   const workspace = useWorkspace();
   const modifiers = useGuestMenuModifiers(workspace.organization_id, [item.id], available && !disabled && !onSignIn);
@@ -43,6 +44,7 @@ export function DeliveryItemSheet({ item, pending, available = true, disabled = 
           <DialogTitle className="text-2xl">{item.name}</DialogTitle>
           <DialogDescription>{item.description || money(item.price, item.currency)}</DialogDescription>
         </DialogHeader>
+        {accountNotice}
         {available && onSignIn ? <p className="text-sm text-slate-600">Sign in to choose options for this dish.</p> : !available || disabled ? null : modifiers.isError ? (
           <button className="min-h-11 text-left text-sm font-semibold underline" onClick={() => void modifiers.refetch()}>Options couldn’t load. Retry</button>
         ) : modifiers.isPending ? <p role="status" className="text-sm">Loading options…</p> : groups.map((group) => (

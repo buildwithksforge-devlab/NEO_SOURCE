@@ -31,6 +31,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { managedRequestDeadline } from "@/lib/managed-request-deadline";
 
 export type GatewayDispatch = {
   ok: boolean;
@@ -187,8 +188,13 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
       };
     }
 
-    const base = callbackBase();
-    if (!base) {
+    const { forwardGatewayOutcome, gatewayCallbackMode, managedGatewayCallbackUrl } =
+      await import("@/lib/managed-gateway-callback.server");
+    const request = getRequest();
+    const requestSignal = request?.signal ?? new AbortController().signal;
+    const callbackMode = gatewayCallbackMode(request);
+    const base = callbackMode === "local" ? callbackBase() : null;
+    if (callbackMode === "disabled" || (callbackMode === "local" && !base)) {
       return {
         ok: false,
         reason: "callback_unavailable",
@@ -258,7 +264,9 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
       method: row.method,
       terminal_id: config["terminal_id"] ?? null,
       merchant_id: config["merchant_id"] ?? null,
-      callback_url: `${base}/api/public/payments/callback/${callbackToken}`,
+      callback_url: callbackMode === "managed"
+        ? managedGatewayCallbackUrl(callbackToken)
+        : `${base}/api/public/payments/callback/${callbackToken}`,
       environment: row.environment ?? connection.environment ?? "sandbox",
     };
 
@@ -270,8 +278,9 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
       qr_string?: string;
       qr_image_url?: string;
     } = {};
+    const deadline = managedRequestDeadline(requestSignal, 20_000);
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch.call(globalThis, endpoint, {
         method: "POST",
         redirect: "error",
         headers: {
@@ -279,26 +288,36 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
           ...(secret ? { authorization: `Bearer ${secret}` } : {}),
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20_000),
+        signal: deadline.signal,
       });
       const text = await res.text();
       try {
-        answer = text ? (JSON.parse(text) as typeof answer) : {};
+        const value: unknown = text ? JSON.parse(text) : null;
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          const fields = value as Record<string, unknown>;
+          answer = Object.fromEntries(
+            ["status", "reference", "message", "qr_payload", "qr_string", "qr_image_url"]
+              .filter((field) => typeof fields[field] === "string")
+              .map((field) => [field, fields[field]]),
+          );
+        }
       } catch {
         answer = {};
       }
       if (!res.ok) {
+        const unresolved = res.status >= 500 || [408, 429].includes(res.status);
         const recorded = await markSent(supabase, data.intentId, {
           reference: answer.reference,
-          detail: `The processor refused the request (${res.status}).`,
-          failed: true,
+          detail: unresolved ? "The processor did not confirm the outcome. Check the existing payment."
+            : `The processor refused the request (${res.status}).`,
+          failed: !unresolved,
         });
         if (!recorded) return unrecordedDispatch;
         return {
           ok: false,
-          reason: "provider_rejected",
-          detail: `Processor returned ${res.status}.`,
-          state: "failed",
+          reason: unresolved ? "provider_outcome_unknown" : "provider_rejected",
+          detail: unresolved ? "Check the existing payment before starting another request." : `Processor returned ${res.status}.`,
+          state: unresolved ? "pending" : "failed",
         };
       }
     } catch {
@@ -308,6 +327,8 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
         return unrecordedDispatch;
       }
       return { ok: false, reason: "provider_outcome_unknown", detail, state: "pending" };
+    } finally {
+      deadline.dispose();
     }
 
     const status = String(answer.status ?? "pending").toLowerCase();
@@ -315,20 +336,23 @@ export const dispatchPaymentIntent = createServerFn({ method: "POST" })
     // Some terminals answer on the spot. That answer is the processor's own, so
     // it settles the payment through the same path the webhook uses.
     if (TERMINAL_OUTCOMES.has(status)) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const admin = supabaseAdmin as unknown as {
-        rpc: (
-          fn: string,
-          args?: Record<string, unknown>,
-        ) => Promise<{ data: unknown; error: unknown }>;
-      };
-      const applied = await admin.rpc("neo_payment_intent_apply", {
-        _token: callbackToken,
-        _outcome: status,
-        _provider_reference: answer.reference ?? undefined,
-        _detail: answer.message ?? null,
-        _payload: answer as Record<string, unknown>,
-      });
+      let applied: { data: unknown; error: unknown };
+      if (callbackMode === "managed") {
+        const response = await forwardGatewayOutcome(callbackToken, {
+          outcome: status, reference: answer.reference ?? null, detail: answer.message ?? null,
+        }, requestSignal);
+        applied = { data: await response.json(), error: !response.ok };
+      } else {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const admin = supabaseAdmin as unknown as RpcClient;
+        applied = await admin.rpc("neo_payment_intent_apply", {
+          _token: callbackToken,
+          _outcome: status,
+          _provider_reference: answer.reference ?? undefined,
+          _detail: answer.message ?? null,
+          _payload: answer as Record<string, unknown>,
+        });
+      }
       const result = applied.data as {
         ok?: boolean;
         state?: string;

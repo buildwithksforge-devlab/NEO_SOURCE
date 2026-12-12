@@ -12,6 +12,8 @@ import { issueSessions, provisionEnvironment, purgeEnvironment, type TestAccount
 
 type Admin = SupabaseClient;
 
+class SimulationCheckpointError extends Error {}
+
 export type EnvironmentRow = {
   id: string;
   control_org_id: string;
@@ -64,15 +66,22 @@ export async function createEnvironment(
   controlOrg: string,
   createdBy: string,
 ): Promise<{ primary: EnvironmentRow; secondary: EnvironmentRow }> {
+  const { data: existing, error: readError } = await admin
+    .from("neo_test_environments")
+    .select("*")
+    .eq("control_org_id", controlOrg)
+    .eq("status", "active")
+    .order("created_at", { ascending: false });
+  if (readError) throw new Error(`The test registry could not be read: ${readError.message}`);
+  const rows = (existing ?? []) as EnvironmentRow[];
   const tag = crypto.randomUUID().slice(0, 6);
-  const rows: EnvironmentRow[] = [];
   const [primaryName, secondaryName] = pickTestHouseNames();
 
-  for (const spec of [
-    { kind: "primary", label: `NEØ QA — ${primaryName} (TEST ${tag})` },
-    { kind: "secondary", label: `NEØ QA — ${secondaryName} (TEST ${tag})` },
-  ]) {
-    const built = await provisionEnvironment(admin, { label: spec.label, kind: spec.kind, tag: `${tag}-${spec.kind}` });
+  async function createSlot(kind: "primary" | "secondary", name: string): Promise<EnvironmentRow> {
+    const ready = rows.find((row) => row.kind === kind && row.test_org_id && row.test_org_id !== controlOrg);
+    if (ready) return ready;
+    const label = `NEØ QA — ${name} (TEST ${tag})`;
+    const built = await provisionEnvironment(admin, { label, kind, tag: `${tag}-${kind}` });
     const { data, error } = await admin
       .from("neo_test_environments")
       .insert({
@@ -90,10 +99,18 @@ export async function createEnvironment(
       .select("*")
       .single();
     if (error) throw new Error(`The test environment could not be registered: ${error.message}`);
-    rows.push(data as unknown as EnvironmentRow);
+    return data as unknown as EnvironmentRow;
   }
 
-  return { primary: rows[0]!, secondary: rows[1]! };
+  // A published request has a fixed runtime. Each slot registers as soon as
+  // it finishes, so a retry can pick up a partially completed pair.
+  const [primary, secondary] = await Promise.allSettled([
+    createSlot("primary", primaryName),
+    createSlot("secondary", secondaryName),
+  ]);
+  if (primary.status === "rejected") throw primary.reason;
+  if (secondary.status === "rejected") throw secondary.reason;
+  return { primary: primary.value, secondary: secondary.value };
 }
 
 function toEnvironment(row: EnvironmentRow): TestEnvironment {
@@ -121,42 +138,56 @@ async function signInAll(admin: Admin, accounts: TestAccount[]) {
  * the test workspace only — no live property is ever touched.
  */
 async function releaseLeftoverTestStays(admin: Admin, orgId: string) {
-  await admin
+  const resetReservations = await admin
     .from("reservations")
     .update({ status: "cancelled", room_id: null } as never)
     .eq("organization_id", orgId)
-    .in("status", ["pending", "confirmed", "checked-in"]);
-  const { data: testRooms } = await admin.from("rooms").select("id").eq("organization_id", orgId);
+    .in("status", ["pending", "confirmed", "checked-in"])
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (resetReservations.error) throw new Error("Simulation could not release leftover QA reservations.");
+
+  const { data: testRooms, error: roomsError } = await admin.from("rooms").select("id")
+    .eq("organization_id", orgId).abortSignal(AbortSignal.timeout(12_000));
+  if (roomsError) throw new Error("Simulation could not read the QA rooms before resetting them.");
+
   const roomIds = ((testRooms ?? []) as { id: string }[]).map((r) => r.id);
   if (roomIds.length > 0) {
-    await admin
+    const assignments = await admin
       .from("room_assignments")
       .update({ status: "released" } as never)
       .in("room_id", roomIds)
-      .eq("status", "active");
-    await admin
+      .eq("status", "active")
+      .abortSignal(AbortSignal.timeout(12_000));
+    if (assignments.error) throw new Error("Simulation could not release leftover QA room assignments.");
+
+    const holds = await admin
       .from("reservation_holds")
       .update({ status: "released" } as never)
       .in("room_id", roomIds)
-      .eq("status", "active");
+      .eq("status", "active")
+      .abortSignal(AbortSignal.timeout(12_000));
+    if (holds.error) throw new Error("Simulation could not release leftover QA room holds.");
   }
-  await admin
+
+  // Awaiting inspection is still an open job in the checkout guard.
+  const jobs = await admin
+    .from("housekeeping_jobs")
+    .update({ status: "cancelled", notes: "Closed automatically before a new system test run." } as never)
+    .eq("organization_id", orgId)
+    .in("status", ["pending", "assigned", "in-progress", "awaiting-inspection", "rework"])
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (jobs.error) throw new Error("Simulation could not close leftover QA housekeeping jobs.");
+
+  const resetRooms = await admin
     .from("rooms")
     .update({
       occupancy_status: "vacant",
       room_condition: "vacant-clean",
       housekeeping_status: "clean",
     } as never)
-    .eq("organization_id", orgId);
-
-  // A cleaning task left open by an interrupted run blocks the next checkout,
-  // because a room may only carry one open task at a time. Closing it here is
-  // confined to the QA workspace and keeps the guard itself untouched.
-  await admin
-    .from("housekeeping_jobs")
-    .update({ status: "cancelled", notes: "Closed automatically before a new system test run." } as never)
     .eq("organization_id", orgId)
-    .in("status", ["pending", "assigned", "in-progress", "rework"]);
+    .abortSignal(AbortSignal.timeout(12_000));
+  if (resetRooms.error) throw new Error("Simulation could not reset the QA rooms.");
 }
 
 
@@ -166,11 +197,17 @@ export async function runFullSystemTest(
   admin: Admin,
   input: { controlOrg: string; createdBy: string; primary: EnvironmentRow; secondary: EnvironmentRow },
 ) {
+  const { primary, secondary, controlOrg } = input;
+  if (
+    primary.kind !== "primary" || secondary.kind !== "secondary" ||
+    [primary, secondary].some((row) => row.control_org_id !== controlOrg ||
+      row.status !== "active" || !row.test_org_id || row.test_org_id === controlOrg || !row.branch_id) ||
+    primary.test_org_id === secondary.test_org_id
+  ) {
+    throw new Error("Select two distinct, active test workspaces registered to this workspace.");
+  }
   const runRef = shortRef();
   const started = Date.now();
-
-  // A terminated request must not block every later certification attempt.
-  await admin.rpc("neo_test_run_recover_stale", { _older_than: "15 minutes" } as never);
 
   const { data: runRow, error: runError } = await admin
     .from("neo_test_runs")
@@ -182,11 +219,37 @@ export async function runFullSystemTest(
       created_by: input.createdBy,
     } as never)
     .select("id")
+    .abortSignal(AbortSignal.timeout(12_000))
     .single();
-  if (runError) throw new Error(`The run could not be started: ${runError.message}`);
+  if (runError || !runRow) throw new Error(`The run could not be started: ${runError?.message ?? "No run was saved."}`);
   const runId = (runRow as { id: string }).id;
 
-  const rec = new Recorder();
+  async function saveProgress(fields: Record<string, unknown>, step: string) {
+    const { data, error } = await admin.from("neo_test_runs")
+      .update({ ...fields, heartbeat_at: new Date().toISOString() } as never)
+      .eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running")
+      .select("id").abortSignal(AbortSignal.timeout(12_000)).maybeSingle();
+    if (error) throw new SimulationCheckpointError(`Could not save Simulation progress for ${step}: ${error.message}`);
+    if (!data) throw new SimulationCheckpointError(`The Simulation run is no longer active. Stopped at ${step}.`);
+  }
+
+  const rec = new Recorder(async (result) => {
+    const { error } = await admin.from("neo_test_results").insert({
+      run_id: runId,
+      control_org_id: controlOrg,
+      suite: result.suite,
+      suite_order: result.suiteOrder,
+      case_key: result.caseKey,
+      name: result.name,
+      status: result.status,
+      severity: result.severity,
+      duration_ms: result.durationMs,
+      assertions: result.assertions,
+      evidence: result.evidence,
+      detail: result.detail,
+    } as never).abortSignal(AbortSignal.timeout(12_000));
+    if (error) throw new SimulationCheckpointError(`Could not save ${result.caseKey}: ${error.message}`);
+  });
   try {
     const a = toEnvironment(input.primary);
     const b = toEnvironment(input.secondary);
@@ -204,41 +267,25 @@ export async function runFullSystemTest(
     };
 
     for (const suite of SUITES) {
-      await admin.from("neo_test_runs").update({ heartbeat_at: new Date().toISOString(), current_suite: suite.name } as never).eq("id", runId);
-      const before = rec.cases.length;
+      await saveProgress({ current_suite: suite.name }, suite.name);
       try {
         await suite.run(ctx);
       } catch (error) {
+        if (error instanceof SimulationCheckpointError) throw error;
         await rec.run(suite.name, 99, `${suite.key}.suite`, `${suite.name} suite`, async () => {
           throw error instanceof Error ? error : new Error(String(error));
         });
       }
-      const fresh = rec.cases.slice(before);
-      if (fresh.length > 0) {
-        const { error } = await admin.from("neo_test_results").insert(
-          fresh.map((c) => ({
-            run_id: runId,
-            control_org_id: input.controlOrg,
-            suite: c.suite,
-            suite_order: c.suiteOrder,
-            case_key: c.caseKey,
-            name: c.name,
-            status: c.status,
-            severity: c.severity,
-            duration_ms: c.durationMs,
-            assertions: c.assertions,
-            evidence: c.evidence,
-            detail: c.detail,
-          })) as never,
-        );
-        if (error) throw new Error(`Results could not be stored: ${error.message}`);
-      }
-      await admin.from("neo_test_runs").update({ heartbeat_at: new Date().toISOString(), totals: rec.totals() } as never).eq("id", runId);
+      await saveProgress({ totals: rec.totals() }, suite.name);
     }
 
     const totals = rec.totals();
-    const status = totals.critical > 0 ? "critical" : totals.failed > 0 ? "failed" : totals.warnings > 0 ? "warning" : "passed";
-    await admin.from("neo_test_runs").update({ status, totals, current_suite: null, finished_at: new Date().toISOString(), duration_ms: Date.now() - started } as never).eq("id", runId);
+    const status = simulationRunStatus(totals);
+    const { data: finished, error: finishError } = await admin.from("neo_test_runs")
+      .update({ status, totals, current_suite: null, finished_at: new Date().toISOString(), duration_ms: Date.now() - started } as never)
+      .eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running")
+      .select("id").abortSignal(AbortSignal.timeout(12_000)).maybeSingle();
+    if (finishError || !finished) throw new Error("The final Simulation result could not be saved.");
     return { runId, runRef, status, totals, cases: rec.cases };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -249,9 +296,16 @@ export async function runFullSystemTest(
       failure_detail: detail,
       finished_at: new Date().toISOString(),
       duration_ms: Date.now() - started,
-    } as never).eq("id", runId);
+    } as never).eq("id", runId).eq("control_org_id", controlOrg).eq("status", "running").abortSignal(AbortSignal.timeout(12_000));
     throw error;
   }
+}
+
+export function simulationRunStatus(totals: ReturnType<Recorder["totals"]>) {
+  if (totals.critical > 0) return "critical";
+  if (totals.failed > 0) return "failed";
+  if (totals.warnings > 0 || totals.skipped > 0 || totals.tests === 0) return "warning";
+  return "passed";
 }
 
 /**

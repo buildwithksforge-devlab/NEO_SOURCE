@@ -8,6 +8,7 @@ import {
   pruneRoleIds,
   roleDepartmentKey,
   rolesForDepartment,
+  stationMatchesAssignment,
   type CatalogueScope,
   type ScopedDepartment,
   type ScopedRole,
@@ -199,5 +200,30 @@ describe("server-side enforcement", () => {
 
   it("never authorises the assignment by role name", () => {
     expect(source).not.toMatch(/role\.name\s*===|name === "Housekeeper"/);
+  });
+});
+
+describe("station assignment scope", () => {
+  it("matches the selected property and department, including a property-level station", () => {
+    const kitchen = { branch_id: "property-a", department_id: "kitchen" };
+    const propertyLevel = { branch_id: "property-a", department_id: null };
+
+    expect(stationMatchesAssignment(kitchen, "property-a", "kitchen")).toBe(true);
+    expect(stationMatchesAssignment(kitchen, "property-b", "kitchen")).toBe(false);
+    expect(stationMatchesAssignment(kitchen, "property-a", "bar")).toBe(false);
+    expect(stationMatchesAssignment(kitchen, null, "kitchen")).toBe(false);
+    expect(stationMatchesAssignment(propertyLevel, "property-a", null)).toBe(true);
+    expect(stationMatchesAssignment(propertyLevel, "property-a", "kitchen")).toBe(false);
+    expect(stationMatchesAssignment({ ...kitchen, branch_id: null }, "property-a", "kitchen")).toBe(false);
+  });
+
+  it("uses the same scope for the editor and server and clears a stale station on scope changes", () => {
+    const route = readFileSync("src/routes/_shell.users.tsx", "utf8");
+    const server = readFileSync("src/lib/users.functions.ts", "utf8");
+    expect(route).toContain("(scopedStations.data ?? []).filter");
+    expect(route).not.toContain("stationsQuery.data");
+    expect(route).toMatch(/next.branch_id !== current.branch_id \|\| next.department_id !== current.department_id\) \{\s*next.station_id = ""/);
+    expect(server).toContain('supabase.rpc("neo_scoped_stations"');
+    expect(server).toContain("stationMatchesAssignment(station, branchId, departmentId)");
   });
 });

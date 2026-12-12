@@ -17,6 +17,8 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handlePublicSignup, limitInteractiveRequests } from "./lib/public-signup.server";
+import { PUBLIC_SIGNUP_PATH, SIGNUP_READINESS_PATH } from "./lib/public-signup-path";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -208,7 +210,13 @@ export const neoPaymentWorkerEvents = {
     request: Request,
     env: Record<string, unknown>,
   ): Promise<Response | null> {
-
+    // The native Worker supplies binding objects. The SSR adapter does not.
+    const { pathname } = new URL(request.url);
+    if (pathname === PUBLIC_SIGNUP_PATH || pathname === SIGNUP_READINESS_PATH) {
+      return protectDynamicResponse(await handlePublicSignup(request, env));
+    }
+    const limited = await limitInteractiveRequests(request, env);
+    if (limited) return protectDynamicResponse(limited);
     return handlePaymentQueueIngress(
       request,
       env,
@@ -276,6 +284,21 @@ export default {
       return Response.redirect(url, 308);
     }
     try {
+      if (url.pathname.startsWith("/api/public/menu-image/")) {
+        const { servePublicMenuImage } = await import("./lib/public-menu-media.server");
+        return protectDynamicResponse(await servePublicMenuImage(
+          request, env && typeof env === "object" ? env as Record<string, unknown> : {},
+        ));
+      }
+      const directMpesa = /^\/api\/public\/mpesa\/c2b-confirmation\/([^/]+)$/.exec(url.pathname);
+      if (directMpesa?.[1]) {
+        const backend = await forwardManagedMpesaCallback(
+          request, env && typeof env === "object" ? (env as Record<string, unknown>) : {},
+        );
+        if (backend) return backend;
+        const { receiveDirectMpesaConfirmation } = await import("./lib/mpesa-direct-confirmation.server");
+        return protectDynamicResponse(await receiveDirectMpesaConfirmation(request, directMpesa[1]));
+      }
       const managedService = await forwardManagedServiceRequest(request, env && typeof env === "object" ? (env as Record<string, unknown>) : {});
       if (managedService) return managedService;
       const print = await forwardManagedPrintRequest(

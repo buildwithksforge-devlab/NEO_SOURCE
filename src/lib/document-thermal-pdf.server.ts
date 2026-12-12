@@ -375,8 +375,8 @@ export async function buildThermalReceiptPdf(
   const noteLineHeight = Math.ceil(regular.heightAtSize(7)) + 1;
 
   const black = rgb(0.05, 0.05, 0.05);
-  const muted = rgb(0.35, 0.35, 0.35);
-  const rule = rgb(0.2, 0.2, 0.2);
+  const muted = rgb(0.12, 0.12, 0.12);
+  const rule = rgb(0.12, 0.12, 0.12);
 
   const pairLines = (label: string, value: string, labelFont: PDFFont, valueFont: PDFFont, labelSize: number, valueSize: number) => {
     const valueWidth = Math.min(contentWidth * 0.55, Math.max(60, valueFont.widthOfTextAtSize(value, valueSize)));
@@ -390,8 +390,10 @@ export async function buildThermalReceiptPdf(
     const pair = pairLines(label, value, labelFont, valueFont, labelSize, valueSize);
     return Math.max(1, pair.labels.length, pair.values.length) * pair.lineHeight;
   };
+  const metaLabelSize = 8.1;
+  const metaValueSize = 8.3;
   const estimateMetaHeight = (entries: readonly (readonly [string, string])[]) =>
-    entries.reduce((height, [label, value]) => height + pairHeight(label + ":", value, bold, regular, 7.3, 7.6), 0);
+    entries.reduce((height, [label, value]) => height + pairHeight(label + ":", value, bold, regular, metaLabelSize, metaValueSize), 0);
 
   const estimateLineHeight = (line: ReceiptLine) => {
     const description = clean(line.description) || "Item";
@@ -555,7 +557,7 @@ export async function buildThermalReceiptPdf(
     }
   };
   const drawMetaEntries = (entries: readonly (readonly [string, string])[]) => {
-    for (const [label, value] of entries) drawPair(label + ":", value, bold, regular, 7.3, 7.6, muted);
+    for (const [label, value] of entries) drawPair(label + ":", value, bold, regular, metaLabelSize, metaValueSize, muted);
   };
 
   // ----------------------------------------------------------------

@@ -10,6 +10,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CriticalFailure, NotConfigured, Skipped, denial } from "./harness.server";
 import type { SuiteContext } from "./suites.server";
+import { SIMULATION_OPENING_FLOAT } from "./environment.server";
+import { simulationBackendFetch } from "./backend-fetch.server";
 
 type Client = SupabaseClient;
 
@@ -32,34 +34,45 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   const { rec } = ctx;
   // Taking and reconciling cash is the cashier's duty; approving a refund is the
   // owner's. The suite drives each control through the role that really holds it.
-  const cashier = ctx.clientsA.get("cashier") ?? client(ctx, "accountant");
+  const cashier = client(ctx, "cashier");
   const refunder = ctx.clientsA.get("receptionist") ?? cashier;
   const waiter = client(ctx, "waiter");
   const owner = client(ctx, "owner");
   const accountant = client(ctx, "accountant");
 
   let shiftId: string | null = null;
+  let expectedCash: number | undefined;
 
   await rec.run("Finance controls", 12, "till.open", "A till opens for the shift", async (t) => {
+    const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")?.userId;
+    if (!cashierId) throw new Skipped("The test cashier has no saved account.");
+    const { data: prior, error: priorError } = await ctx.admin.from("pos_shifts")
+      .select("id, opening_float")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
+    if (priorError) throw new Error(`The existing test till could not be read: ${priorError.message}`);
     const { data, error } = await rpc(cashier, "cash_open_shift", {
       _branch: ctx.a.branchId,
       _station: null,
-      _float: 5000,
+      _float: SIMULATION_OPENING_FLOAT,
     });
-    if (error) throw new NotConfigured(`A till could not be opened in this workspace: ${error.message}`);
+    if (error) throw new Error(`The cashier could not open the till: ${error.message}`);
 
-    shiftId = typeof data === "string" ? data : ((data as { id?: string })?.id ?? null);
-    ctx.state["shiftId"] = shiftId ?? "";
-    t.must("the till has an identity", Boolean(shiftId));
-    const { data: row } = await ctx.admin
+    const openedId = typeof data === "string" ? data : ((data as { id?: string })?.id ?? null);
+    t.must("the till has an identity", Boolean(openedId));
+    const { data: row, error: readError } = await ctx.admin
       .from("pos_shifts")
-      .select("id, organization_id, opened_by, status, opening_float")
-      .eq("id", shiftId!)
+      .select("id, organization_id, branch_id, opened_by, status, opening_float")
+      .eq("id", openedId!)
       .maybeSingle();
-    const shift = row as { organization_id: string; opened_by: string | null; status: string; opening_float: number } | null;
-    t.must("the till belongs to the test workspace", shift?.organization_id === ctx.a.orgId);
-    t.check("the opening float is recorded", Number(shift?.opening_float ?? 0) === 5000, 5000, shift?.opening_float);
-    t.check("the till names who opened it", Boolean(shift?.opened_by));
+    if (readError) throw new Error(`The opened test till could not be read: ${readError.message}`);
+    t.must("the till belongs to the test property", row?.organization_id === ctx.a.orgId && row.branch_id === ctx.a.branchId);
+    t.must("the till is open and names the cashier", row?.status === "open" && row.opened_by === cashierId);
+    if (prior) t.must("the existing till is reused", openedId === prior.id, prior.id, openedId);
+    const expectedFloat = prior ? Number(prior.opening_float) : SIMULATION_OPENING_FLOAT;
+    t.must("the opening float is recorded", row?.opening_float != null && Number(row.opening_float) === expectedFloat, expectedFloat, row?.opening_float);
+    shiftId = openedId!;
+    ctx.state["shiftId"] = shiftId;
   });
 
   await rec.run("Finance controls", 12, "till.movement", "A till movement is recorded", async (t) => {
@@ -85,30 +98,32 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
     if (!shiftId) throw new Skipped("No till was opened.");
     const { data, error } = await rpc(cashier, "cash_shift_expected", { _shift: shiftId });
     if (error) throw new Error(`Expected cash could not be read: ${error.message}`);
-    t.note("expected_cash", data);
-    t.must("an expected figure is returned", data !== null && data !== undefined);
-    ctx.state["expectedCash"] = String(data ?? 0);
+    const amount = typeof data === "number" || (typeof data === "string" && data.trim()) ? Number(data) : NaN;
+    t.must("a valid expected cash amount is returned", Number.isFinite(amount) && amount >= 0);
+    expectedCash = amount;
+    t.note("expected_cash", amount);
   });
 
   await rec.run("Finance controls", 12, "till.close", "The till closes and is reconciled", async (t) => {
     if (!shiftId) throw new Skipped("No till was opened.");
-    const expected = Number(ctx.state["expectedCash"] ?? 0);
+    if (expectedCash === undefined) throw new Skipped("Expected cash must be verified before closing the till.");
     const { data, error } = await rpc(cashier, "cash_close_shift", {
       _shift: shiftId,
-      _counted: expected,
+      _counted: expectedCash,
       _reason: "System test close",
     });
     if (error) throw new Error(`Till close failed: ${error.message}`);
     t.note("close_result", JSON.stringify(data).slice(0, 300));
-    const { data: row } = await ctx.admin
+    const { data: row, error: readError } = await ctx.admin
       .from("pos_shifts")
       .select("status, counted_cash, variance, closed_at")
       .eq("id", shiftId)
       .maybeSingle();
-    const shift = row as { status: string; variance: number | null; closed_at: string | null } | null;
-    t.must("the till is closed", shift?.status !== "open", "closed", shift?.status);
-    t.check("closing is timestamped", Boolean(shift?.closed_at));
-    t.check("a counted variance is held", shift?.variance !== undefined);
+    if (readError) throw new Error(`The closed till could not be read: ${readError.message}`);
+    t.must("the till is closed and timestamped", row?.status === "closed" && Boolean(row.closed_at), "closed", row?.status);
+    t.must("counted cash matches expected cash with zero variance",
+      row?.counted_cash != null && Math.round(Number(row.counted_cash) * 100) === Math.round(expectedCash * 100) &&
+      row.variance != null && Number(row.variance) === 0, expectedCash, row?.counted_cash);
 
     const { data: recon, error: reconError } = await rpc(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId });
     if (reconError) throw new Error(`Reconciliation failed: ${reconError.message}`);
@@ -116,11 +131,43 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
     t.must("a reconciliation is produced", Boolean(recon));
   });
 
+  await rec.run("Finance controls", 12, "till.close.linked_receipts", "The balanced closed till retains all three bill receipts", async (t) => {
+    const { linkedCollectionShiftId, linkedPosReceiptId, routedPaymentId, linkedEventReceiptId } = ctx.state;
+    if (!linkedCollectionShiftId || !linkedPosReceiptId || !routedPaymentId || !linkedEventReceiptId) {
+      throw new Skipped("The POS, guest folio and event collections must all complete before verifying their shift close.");
+    }
+    if (!shiftId || expectedCash === undefined) throw new Skipped("A closed till with verified expected cash is required.");
+    const { data, error } = await rpc(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId });
+    if (error) throw new Error(`The three-bill reconciliation could not be read: ${error.message}`);
+    const evidence = data as {
+      shift_id?: string;
+      status?: string;
+      variance?: number | string | null;
+      pos_receipts?: { payment_id: string }[];
+      folio_receipts?: { payment_id: string }[];
+    } | null;
+    t.must("the same collection shift is closed with zero variance",
+      shiftId === linkedCollectionShiftId && evidence?.shift_id === shiftId &&
+      evidence.status === "closed" && evidence.variance != null && Number(evidence.variance) === 0);
+    t.must("the closed shift retains exactly one receipt per bill",
+      routedPaymentId !== linkedEventReceiptId &&
+      evidence?.pos_receipts?.filter((receipt) => receipt.payment_id === linkedPosReceiptId).length === 1 &&
+      evidence?.folio_receipts?.filter((receipt) => receipt.payment_id === routedPaymentId).length === 1 &&
+      evidence?.folio_receipts?.filter((receipt) => receipt.payment_id === linkedEventReceiptId).length === 1);
+    t.note("shift_id", shiftId);
+    t.note("payment_ids", [linkedPosReceiptId, routedPaymentId, linkedEventReceiptId]);
+  });
+
   await rec.run("Finance controls", 12, "till.close.repeat", "Closing the same till twice changes nothing", async (t) => {
     if (!shiftId) throw new Skipped("No till was opened.");
-    const { data: before } = await ctx.admin.from("pos_shifts").select("counted_cash, closed_at").eq("id", shiftId).maybeSingle();
+    const readTill = () => ctx.admin.from("pos_shifts").select("status, counted_cash, closed_at")
+      .eq("id", shiftId).maybeSingle();
+    const { data: before, error: beforeError } = await readTill();
+    if (beforeError) throw new Error(`The till could not be read before replay: ${beforeError.message}`);
+    if (before?.status !== "closed" || !before.closed_at) throw new Skipped("Verify the original till close before retrying it.");
     await rpc(cashier, "cash_close_shift", { _shift: shiftId, _counted: 999999, _reason: "Repeat close" });
-    const { data: after } = await ctx.admin.from("pos_shifts").select("counted_cash, closed_at").eq("id", shiftId).maybeSingle();
+    const { data: after, error: afterError } = await readTill();
+    if (afterError) throw new Error(`The till could not be read after replay: ${afterError.message}`);
     t.must(
       "the closed till is unchanged",
       JSON.stringify(before) === JSON.stringify(after),
@@ -160,32 +207,28 @@ export async function suiteFinanceControls(ctx: SuiteContext) {
   });
 
   await rec.run("Finance controls", 12, "refund.decision", "A refund only pays out after an authorised decision", async (t) => {
-    const { data: paymentRow } = await ctx.admin
-      .from("payments")
-      .select("id")
-      .eq("organization_id", ctx.a.orgId)
-      .limit(1)
-      .maybeSingle();
-    const paymentId = (paymentRow as { id: string } | null)?.id;
-    if (!paymentId) throw new Skipped("No payment exists to refund.");
+    const paymentId = ctx.state["routedPaymentId"];
+    if (!paymentId) throw new Skipped("Blocked by cash.routed.receipt.journal. No verified receipt from this run.");
 
     const { data, error } = await rpc(refunder, "neo_cash_refund_request", {
       _payment: paymentId,
-      _amount: 100,
+      _amount: 25,
       _reason: "System test refund request",
     });
-    if (error) throw new NotConfigured(`Refunds could not be exercised here: ${error.message}`);
-    const raw = JSON.stringify(data ?? {});
-    t.note("request", raw.slice(0, 300));
+    if (error) throw new Error(`The refund request for this run’s receipt failed: ${error.message}`);
+    const refundId = (data as { refund_id?: string } | null)?.refund_id;
+    t.must("the refund request has an identity", Boolean(refundId));
+    t.note("refund_id", refundId);
 
-    const { data: reqRow } = await ctx.admin
+    const { data: reqRow, error: requestError } = await ctx.admin
       .from("cash_refund_requests")
-      .select("id, status, organization_id")
+      .select("id, status, organization_id, payment_id")
+      .eq("id", refundId!)
       .eq("organization_id", ctx.a.orgId)
-      .order("created_at", { ascending: false })
-      .limit(1)
       .maybeSingle();
-    const request = reqRow as { id: string; status: string } | null;
+    if (requestError) throw new Error(`The refund could not be verified: ${requestError.message}`);
+    const request = reqRow as { id: string; status: string; payment_id: string | null } | null;
+    t.must("the refund links to this run’s receipt", request?.payment_id === paymentId);
     t.must("the refund is a request, not a payout", Boolean(request) && request!.status !== "paid", "pending", request?.status);
 
     // An unauthorised role must not be able to approve it.
@@ -609,11 +652,13 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
         const row: Record<string, string> = {};
         const wrongAllows: string[] = [];
         const wrongDenies: string[] = [];
+        const unverified: string[] = [];
 
         for (const role of ALL_ROLES) {
           const c = ctx.clientsA.get(role);
           if (!c) {
             row[role] = "no account";
+            unverified.push(`${role}: no account`);
             continue;
           }
           let outcome: { error: { message?: string; code?: string } | null; mutated?: boolean };
@@ -625,10 +670,16 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
           const d = denial(outcome.error ?? null);
           const succeeded = !outcome.error && outcome.mutated === true;
           const shouldAllow = check.allowed.includes(role);
+          if (outcome.error && !d.denied) {
+            row[role] = "unverified";
+            unverified.push(`${role}: ${d.message}`);
+            continue;
+          }
 
           if (shouldAllow) {
             row[role] = succeeded ? "allowed" : d.denied ? "REFUSED" : "no effect";
             if (d.denied) wrongDenies.push(`${role}: ${d.message}`);
+            else if (!succeeded) unverified.push(`${role}: no verified effect`);
           } else {
             row[role] = succeeded ? "ALLOWED" : "refused";
             if (succeeded) wrongAllows.push(role);
@@ -638,6 +689,7 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
         matrix[`${check.module} — ${check.action}`] = row;
         t.note("roles", row);
         t.note("refused_unexpectedly", wrongDenies);
+        t.note("unverified_roles", unverified);
         if (wrongAllows.length > 0)
           throw new CriticalFailure(
             `${check.action}: allowed for roles that should be refused — ${wrongAllows.join(", ")}`,
@@ -649,6 +701,7 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
           "none blocked",
           wrongDenies.join(" | ") || "none",
         );
+        t.check("every role returned a usable permission result", unverified.length === 0, [], unverified);
       });
   }
 
@@ -663,7 +716,10 @@ export async function suiteRbacMatrix(ctx: SuiteContext) {
     const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
     if (!url || !key) throw new NotConfigured("The backend connection details are not available.");
     const { createClient } = await import("@supabase/supabase-js");
-    const anon = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, storage: undefined } });
+    const anon = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false, storage: undefined },
+      global: { fetch: simulationBackendFetch },
+    });
     for (const table of ["employees", "journal_entries", "customers", "folios"]) {
       const { data } = await anon.from(table).select("id").limit(1);
       t.mustIsolate(`a signed-out visitor sees no ${table}`, ((data ?? []) as unknown[]).length === 0, 0, (data ?? []).length);
@@ -685,7 +741,7 @@ export async function suiteSecurityRoutines(ctx: SuiteContext) {
     const unguarded = summary?.unguarded ?? [];
     t.note("unguarded", unguarded.slice(0, 25));
     if (unguarded.length > 0)
-      throw new CriticalFailure(`Routines that write without a permission or ownership check: ${unguarded.slice(0, 10).join(", ")}`);
+      throw new CriticalFailure(`Source scan flagged writer routines for authorization review: ${unguarded.slice(0, 10).join(", ")}`);
     t.check("no writer routine is unguarded", unguarded.length === 0, 0, unguarded.length);
   });
 

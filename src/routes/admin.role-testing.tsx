@@ -25,6 +25,8 @@ import {
 } from "@/lib/workspace-preview-data";
 import { dashboardSpec } from "@/lib/dashboards";
 import { ErrorState } from "@/components/common/StateSystem";
+import { NavigationAccessReview } from "@/components/admin/NavigationAccessReview";
+import { canFromPermissions } from "@/lib/permissions";
 
 export const Route = createFileRoute("/admin/role-testing")({
   head: () => ({
@@ -71,10 +73,11 @@ function RoleTestingPage() {
   // Authority is a granted capability, never a role title.
   const { can, organizationId } = useAuth();
   const mayTestRoles = can("administration", "workspace", "edit");
-  const roles = useOrgRoles(Boolean(organizationId));
-  const assignments = useRoleDashboardAssignments(Boolean(organizationId));
-  const counts = useRolePermissionCounts(Boolean(organizationId));
-  const accounts = useRoleAccounts(Boolean(organizationId));
+  const mayLoadAudit = Boolean(organizationId) && mayTestRoles;
+  const roles = useOrgRoles(mayLoadAudit);
+  const assignments = useRoleDashboardAssignments(mayLoadAudit);
+  const counts = useRolePermissionCounts(mayLoadAudit);
+  const accounts = useRoleAccounts(mayLoadAudit);
   const [roleId, setRoleId] = useState<string>("");
 
   // Role Testing lists the organisation's real roles, matched by UUID — never a
@@ -85,7 +88,7 @@ function RoleTestingPage() {
   );
   const roleRow = configuredRoles.find((r) => r.id === roleId) ?? configuredRoles[0] ?? null;
   const roleName = roleRow?.name ?? "";
-  const perms = useRolePermissions(roleRow?.id ?? null);
+  const perms = useRolePermissions(mayLoadAudit ? roleRow?.id ?? null : null);
   const permissions = perms.data ?? new Set<string>();
 
   const key = dashboardKeyForRole(roleName);
@@ -190,7 +193,7 @@ function RoleTestingPage() {
           />
           <Check
             label="Correct sidebar"
-            tone={visiblePages > 0 ? "success" : "warning"}
+            tone="info"
             note={`${visiblePages} navigation destinations visible from ${permissions.size} permission grants`}
           />
           <Check
@@ -215,12 +218,12 @@ function RoleTestingPage() {
           />
           <Check
             label="Correct task visibility"
-            tone={permissions.size > 0 ? "success" : "info"}
+            tone="info"
             note="Personal tasks always visible; team tasks follow branch, department and station scope"
           />
           <Check
             label="Correct notification visibility"
-            tone="success"
+            tone="info"
             note="Notifications are limited to the signed-in user or organisation-wide broadcasts"
           />
           <Check
@@ -234,12 +237,12 @@ function RoleTestingPage() {
           />
           <Check
             label="Restricted actions blocked"
-            tone="success"
+            tone="info"
             note="Void, refund, override, delete and approve remain permission-gated and audited"
           />
           <Check
             label="Unauthorized URLs blocked"
-            tone="success"
+            tone="info"
             note="Direct navigation is re-checked on each route and unauthorised reads are rejected by the database"
           />
           <Check
@@ -248,8 +251,8 @@ function RoleTestingPage() {
             note="Row-level security cannot be simulated — sign in as a real account for this role to confirm"
           />
           <Check
-            label="Actual test-user login status"
-            tone={signedIn.length > 0 ? "success" : roleAccounts.length > 0 ? "warning" : "info"}
+            label="Staff sign-in history"
+            tone={roleAccounts.length > 0 && signedIn.length === 0 ? "warning" : "info"}
             note={
               roleAccounts.length === 0
                 ? "No staff account currently holds this role"
@@ -258,6 +261,13 @@ function RoleTestingPage() {
           />
         </ul>
       </SectionCard>
+
+      {perms.isSuccess ? (
+        <SectionCard className="mt-6" title="Sidebar access by role"
+          description="The capability beside each destination explains why the role can open it. Property, station and record access require a signed-in check.">
+          <NavigationAccessReview can={canFromPermissions(permissions)} />
+        </SectionCard>
+      ) : null}
 
       <SectionCard className="mt-6" title="Accounts holding this role" description="Use these real logins to complete verification">
         {roleAccounts.length === 0 ? (
@@ -281,7 +291,6 @@ function RoleTestingPage() {
                       </span>
                     ) : null}
                   </span>
-                  <span className="block truncate text-xs text-muted-foreground">{a.email}</span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {[a.staff_id, a.job_title, a.department, a.property].filter(Boolean).join(" · ") ||
                       "No department or property recorded"}

@@ -28,10 +28,13 @@ const setup = `
   CREATE TABLE neo_stay_verifications(organization_id uuid,branch_id uuid,reservation_id uuid,customer_id uuid,auth_user_id uuid,method text,
     revoked_at timestamptz,verified_at timestamptz DEFAULT now(),UNIQUE(reservation_id,auth_user_id));
   CREATE TABLE folios(id uuid PRIMARY KEY,organization_id uuid,branch_id uuid,customer_id uuid,reservation_id uuid,
-    status text,currency text,balance numeric,folio_number text,created_at timestamptz DEFAULT now(),opened_at timestamptz DEFAULT now(),closed_at timestamptz);
+    status text,currency text,balance numeric,folio_number text,created_at timestamptz DEFAULT now(),opened_at timestamptz DEFAULT now(),closed_at timestamptz,
+    corporate_account_id uuid,total_charges numeric DEFAULT 0,total_discounts numeric DEFAULT 0,total_taxes numeric DEFAULT 0,updated_at timestamptz);
   CREATE TABLE folio_lines(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,folio_id uuid,
     description text,category text,quantity numeric,unit_price numeric,tax_amount numeric,discount_amount numeric,net_amount numeric,
-    posting_date date DEFAULT current_date,status text DEFAULT 'posted',line_type text DEFAULT 'charge');
+    posting_date date DEFAULT current_date,status text DEFAULT 'posted',line_type text DEFAULT 'charge',
+    reservation_id uuid,customer_id uuid,revenue_centre text,reference text,source_module text,source_record_id text,source_record_uuid uuid,
+    idempotency_key text, gross_amount numeric,service_charge_amount numeric,posted_by uuid,actor_id uuid,correlation_id uuid);
   CREATE TABLE payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,customer_id uuid,folio_id uuid,
     receipt_number text,amount numeric,currency text,method text,paid_at timestamptz DEFAULT now(),status text DEFAULT 'completed');
   CREATE TABLE guest_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,reservation_id uuid,
@@ -72,9 +75,8 @@ const setup = `
   CREATE FUNCTION next_document_number(text,uuid,uuid,uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'QA-GUEST-0001' $$;
   CREATE FUNCTION neo_pos_route_tickets_internal(uuid,uuid) RETURNS void LANGUAGE sql AS $$ INSERT INTO production_routes VALUES ($1,$2) $$;
   CREATE FUNCTION neo_folio_financial_components(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$;
-  CREATE FUNCTION folio_post_charge(uuid,text,text,numeric,numeric,numeric,numeric,numeric,text,uuid,text,text,date) RETURNS uuid LANGUAGE sql AS $$
-    INSERT INTO folio_lines(organization_id,branch_id,folio_id,description,quantity,unit_price,tax_amount,net_amount)
-    SELECT organization_id,branch_id,id,$3,$4,$5,$6,$4*$5+$6+$7-$8 FROM folios WHERE folios.id=$1 RETURNING id $$;
+  CREATE FUNCTION neo_system_posting() RETURNS boolean LANGUAGE sql AS $$
+    SELECT current_setting('neo.system_posting', true) IS NOT DISTINCT FROM 'on' $$;
 
   INSERT INTO branches VALUES ('${west}','${org}',true,'KES','West'),('${east}','${org}',true,'USD','East');
   INSERT INTO neo_public_experience SELECT '${org}',id,true,'{"stay_dine":true}' FROM branches;
@@ -108,27 +110,54 @@ const setup = `
 describe("guest operations and worker choices follow the selected property", () => {
   let db: PGlite;
   const receiptEvidence = readFileSync("supabase/migrations/20261122163000_guest_receipt_scoped_property_evidence.sql", "utf8");
+  const replay = readFileSync("supabase/migrations/20261211130000_recover_guest_room_service_folio_link.sql", "utf8");
   beforeAll(async () => {
     db = new PGlite();
     await db.exec(setup);
+    const charge = readFileSync("supabase/migrations/20260924150000_cross_entry_guest_rider_guards.sql", "utf8")
+      .split("CREATE OR REPLACE FUNCTION public.neo_pos_guard_void_discount")[0]!;
+    await db.exec(charge);
     await db.exec(readFileSync("supabase/migrations/20261120080000_scope_guest_operations_property.sql", "utf8"));
     await db.exec(readFileSync("supabase/migrations/20261122160000_guest_transport_request_retry.sql", "utf8"));
     await db.exec(readFileSync("supabase/migrations/20261122161000_transport_staff_action_evidence.sql", "utf8"));
     await db.exec(receiptEvidence);
     await db.exec(receiptEvidence);
+    const routineSettings = () => db.query(`
+      SELECT proowner, proacl::text, prosecdef, provolatile, proconfig
+      FROM pg_proc WHERE oid = 'public.neo_guest_place_room_service(uuid,text)'::regprocedure
+    `);
+    const before = await routineSettings();
+    await db.exec(replay);
+    await db.exec(replay);
+    expect((await routineSettings()).rows).toEqual(before.rows);
   }, 90_000);
   afterAll(async () => { await db?.close(); });
 
   it("charges the cart property even when the guest has a newer in-house booking elsewhere", async () => {
     const stay = await db.query("SELECT neo_guest_active_stay($1,$2) AS stay", [org, west]);
     expect(stay.rows).toEqual([{ stay: expect.objectContaining({ reservation_id: westStay, folio_id: westFolio, room_number: "W12" }) }]);
-    await db.query("SELECT neo_guest_place_room_service($1,'room-charge')", [cart]);
-    await db.query("SELECT neo_guest_place_room_service($1,'room-charge')", [cart]);
+    const place = () => db.query<{ saved: { folio_line_id: string; pos_order_id: string } }>(
+      "SELECT neo_guest_place_room_service($1,'room-charge') AS saved", [cart],
+    );
+    const first = (await place()).rows[0]!.saved;
+    expect(first.folio_line_id).toEqual(expect.any(String));
+    expect((await place()).rows[0]!.saved).toEqual({ ...first, duplicate_suppressed: true });
     expect((await db.query("SELECT branch_id,folio_id,room_id FROM pos_orders")).rows)
       .toEqual([{ branch_id: west, folio_id: westFolio, room_id: westRoom }]);
     expect((await db.query("SELECT branch_id,folio_id,net_amount::int AS amount FROM folio_lines")).rows)
       .toEqual([{ branch_id: west, folio_id: westFolio, amount: 950 }]);
     expect((await db.query("SELECT count(*)::int AS tickets FROM production_routes")).rows).toEqual([{ tickets: 1 }]);
+    expect((await db.query("SELECT id, source_record_uuid FROM folio_lines")).rows)
+      .toEqual([{ id: first.folio_line_id, source_record_uuid: first.pos_order_id }]);
+    expect((await db.query("SELECT balance::int FROM folios WHERE id=$1", [westFolio])).rows).toEqual([{ balance: 1900 }]);
+    expect((await db.query("SELECT count(*)::int AS entries FROM audit_logs WHERE action='pms.folio.post_charge'")).rows).toEqual([{ entries: 1 }]);
+
+    await db.query("UPDATE folio_lines SET branch_id=$1 WHERE id=$2", [east, first.folio_line_id]);
+    try {
+      await expect(place()).rejects.toThrow("The saved order has no matching room-bill charge");
+    } finally {
+      await db.query("UPDATE folio_lines SET branch_id=$1 WHERE id=$2", [west, first.folio_line_id]);
+    }
   });
 
   it("leaves the basket intact when the selected property's folio currency disagrees with the quote", async () => {

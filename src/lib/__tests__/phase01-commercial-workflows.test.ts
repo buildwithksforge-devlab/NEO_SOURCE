@@ -57,7 +57,7 @@ describe("supplier quotation submission boundaries", () => {
         quotation_number: "SQ-001",
         total_amount: "0",
       }),
-      { quotation_number: "SQ-001", total_amount: 0 },
+      { quotation_id: id, quotation_number: "SQ-001", total_amount: 0 },
     );
     for (const total of [null, undefined, "", "NaN", Infinity, -1, false, {}])
       assert.throws(() =>

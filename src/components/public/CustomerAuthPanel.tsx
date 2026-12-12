@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { BrandButton, useWorkspace } from "@/components/public/PublicAppShell";
-import { ensureCustomerRecord, GENERIC_AUTH_ERROR } from "@/lib/public-session";
+import { ensureCustomerRecord, GENERIC_AUTH_ERROR, guestReturnPath } from "@/lib/public-session";
 import { brandFallback } from "@/lib/public-apps";
 import { buildCustomerSignupMetadata } from "@/lib/auth-email-metadata";
 
@@ -18,12 +19,15 @@ type Mode = "signin" | "register" | "forgot";
  */
 export function CustomerAuthPanel({
   onSignedIn,
+  onSubmitStart,
   initialMode = "signin",
 }: {
   onSignedIn?: () => void;
+  onSubmitStart?: () => void;
   initialMode?: Mode;
 }) {
   const ws = useWorkspace();
+  const cache = useQueryClient();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,9 +37,13 @@ export function CustomerAuthPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
+    onSubmitStart?.();
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -49,16 +57,20 @@ export function CustomerAuthPanel({
           fullName: fullName || "",
           phone: phone || "",
         });
+        await cache.invalidateQueries({ queryKey: ["guest-profile", ws.organization_id] });
         toast.success("Signed in");
         onSignedIn?.();
       } else if (mode === "register") {
         if (!fullName.trim()) throw new Error("Enter your full name.");
         if (password.length < 8) throw new Error("Use at least 8 characters for your password.");
+        const returnUrl = new URL(window.location.pathname, window.location.origin);
+        const next = guestReturnPath(new URLSearchParams(window.location.search).get("next"));
+        if (next) returnUrl.searchParams.set("next", next);
         const { data, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
           options: {
-            emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+            emailRedirectTo: returnUrl.href,
             // Guests receive the branded confirmation with their own name and
             // the public brand only — never staff placement or role metadata.
             data: buildCustomerSignupMetadata({
@@ -76,6 +88,7 @@ export function CustomerAuthPanel({
             fullName,
             phone,
           });
+          await cache.invalidateQueries({ queryKey: ["guest-profile", ws.organization_id] });
           toast.success("Account created");
           onSignedIn?.();
         } else {
@@ -93,6 +106,7 @@ export function CustomerAuthPanel({
     } catch (err) {
       setError(err instanceof Error ? err.message : GENERIC_AUTH_ERROR);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

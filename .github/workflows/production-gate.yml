@@ -31,6 +31,9 @@ jobs:
 
       - name: Production build and SSR smoke
         env:
+          # SSR initialises the public client. Use a local fixture address in CI.
+          SUPABASE_URL: http://127.0.0.1:54321
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_smoke_fixture
           SUPABASE_SERVICE_ROLE_KEY: NEO_SECRET_LEAK_SENTINEL_FOR_CI_ONLY
         run: bun run smoke
 

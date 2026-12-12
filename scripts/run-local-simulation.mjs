@@ -10,11 +10,31 @@ const fixtures = [
   "cross-entry-guest-rider-contract", "public-delivery-publication-postgres", "delivery-intake-postgres",
   "delivery-dispatch-contract", "guest-mpesa-deposit-idempotency", "guest-laundry-postgres",
   "pms-missing-accommodation-postgres", "pms-multi-folio-checkout-postgres", "pms-nightly-pricing-parity-postgres",
+  "pms-in-house-room-move-postgres", "pms-in-house-room-move-ui",
+  "group-master-deposit-postgres", "group-deposit-recovery-ui",
   "pms-night-audit-close-gate-postgres", "pos-room-transfer-postgres", "payment-gateway-dispatch-safety",
   "sales-tax-workflow-postgres", "thermal-receipt-layout", "print-agent-postgres-api",
   "inventory-batch-cost-postgres", "blind-receiving-review-workflow", "receiving-document-postgres", "supplier-payable-integration-postgres",
-  "housekeeping-execution-chain", "events-property-contract", "payroll-posting-release-guard",
-  "automatic-platform-checks-postgres", "platform-public-app-health", "simulation-release",
+  "rfq-quotation-postgres", "cashier-event-collection-postgres",
+  "housekeeping-execution-chain", "simulation-housekeeping-handoff", "events-property-contract", "payroll-posting-release-guard",
+  "automatic-platform-checks-postgres", "platform-public-app-health", "simulation-release", "simulation-cashier-chain", "managed-service-relay",
+  "pos-kds-contract", "pos-send-routing", "pos-send-idempotency", "menu-catalogue-audit",
+  "pos-department-menu-availability", "pos-stock-column-scope-postgres",
+  "department-requisition-family-contract", "service-chain-role-repair",
+  "partner-lpo-download-postgres", "supplier-evidence-current-postgres",
+  "guest-receipt-property-postgres", "ar-receipt-settlement-postgres", "business-day-close-postgres",
+  "maintenance-release-postgres", "courier-handoff-postgres",
+  "simulation-role-provisioning", "simulation-bootstrap-postgres", "simulation-stale-recovery-postgres",
+  "role-template-reconciliation-postgres", "navigation-access", "cashier-workspace-links",
+  "workspace-service-baseline-postgres", "mpesa-callback-integration",
+  "mpesa-receipt-approval-boundary-postgres", "supplier-settlement-current-postgres",
+  "pos-direct-mpesa-receipt-postgres",
+  "mpesa-direct-notice-matching-postgres",
+  "mpesa-direct-confirmation", "rpc-manifest",
+  "pos-mpesa-entry-flow", "pos-payment-tender", "mpesa-delayed-observation",
+  "payment-settlement-evidence-postgres", "payment-canonical-evidence-postgres",
+  "bank-reconciliation", "collection-rules", "pms-payment-dialog-recovery",
+  "manual-provider-payment-guard-postgres",
 ];
 
 function run(...args) {
@@ -25,7 +45,8 @@ function run(...args) {
 
 mkdirSync(new URL("../.output/", import.meta.url), { recursive: true });
 console.log("Running isolated PostgreSQL fixtures and workflow contracts.");
-run("node_modules/vitest/vitest.mjs", "run", "--maxWorkers", "2",
+run("node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--maxWorkers", "2",
+  "--hookTimeout", "30000", "--testTimeout", "15000",
   "--reporter=default", "--reporter=json", `--outputFile=${report}`,
   ...fixtures.map((name) => `src/lib/__tests__/${name}.test.ts`));
 run("scripts/test-readiness-queue-boundaries.mjs");

@@ -80,10 +80,18 @@ export function useStoresRequisitions(scope: "open" | "all" = "open") {
         .order("request_date", { ascending: false })
         .limit(200);
       if (branchId) q = q.eq("branch_id", branchId);
-      if (scope === "open") q = q.in("status", STORES_OPEN_STATUSES as unknown as string[]);
+      if (scope === "open") {
+        q = q.or(`status.in.(${STORES_OPEN_STATUSES.join(",")}),and(status.in.(issued,received),purchase_request_id.is.null)`);
+      }
       const { data, error } = await q;
       if (error) throw new Error(error.message);
-      return (data ?? []) as StoresRow[];
+      const rows = (data ?? []) as StoresRow[];
+      if (scope === "all") return rows;
+      return rows.filter((row) => {
+        if (row["status"] !== "issued" && row["status"] !== "received") return true;
+        const lines = (row["internal_requisition_lines"] ?? []) as StoresRow[];
+        return lines.some((line) => num(line["quantity_requested"]) > num(line["quantity_issued"]));
+      });
     },
   });
 }

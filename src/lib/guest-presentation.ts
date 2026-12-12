@@ -56,6 +56,22 @@ export function orderBucket(status: unknown, scheduledFor?: unknown, fulfilment?
 
 type GuestFulfilment = "room-service" | "pickup" | "delivery";
 
+export function guestSavedDishes(
+  ids: ReadonlySet<string>,
+  catalogues: readonly (readonly Record<string, unknown>[] | undefined)[],
+) {
+  const items = new Map<string, Record<string, unknown>>();
+  const rank = (item: Record<string, unknown>) => item["availability"] !== "available" ? 0 : item["stock_checked"] === false ? 1 : 2;
+  for (const catalogue of catalogues) {
+    for (const item of catalogue ?? []) {
+      const id = String(item["id"]);
+      const existing = items.get(id);
+      if (ids.has(id) && (!existing || rank(item) > rank(existing))) items.set(id, item);
+    }
+  }
+  return [...items.values()];
+}
+
 export function chooseGuestFulfilment(
   inHouse: boolean,
   published: Record<GuestFulfilment, readonly { id: string }[] | undefined>,

@@ -5,7 +5,7 @@ import { PaymentDialog } from "@/components/pos/PosPaymentDialog";
 import {PosRefundPanel} from "@/components/pos/PosRefundPanel";
 import {outstandingPaidBill} from '@/lib/pos-payment-display';
 import {posRoomTransferState} from '@/lib/pos-room-transfer';
-import { MENU_OUTLET_LABELS, outletForOrder, scopeCatalogueToOutlet } from "@/lib/menu-scoping";
+import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -51,9 +51,7 @@ import { COURSES, allowedTransitions, money, titleCase } from "@/lib/pos";
 import {
   useAddOrderItem,
   useCheckedInStays,
-  useMenuCategories,
   useMenuCatalogue,
-  useMyOpenShift,
   useOpenFolioForStay,
   explainPosStatusError,
   usePosOrder,
@@ -307,8 +305,6 @@ function OrderTerminal() {
   // rows carrying the station the ticket will actually be routed to.
   const items = useMenuCatalogue(false, order.data?.branch_id ?? null);
 
-  const categories = useMenuCategories();
-  const shift = useMyOpenShift();
 
   const addItem = useAddOrderItem();
   // Items are configured in a dialog first: quantity, catalogue choices,
@@ -382,26 +378,24 @@ function OrderTerminal() {
   const [confirmNote, setConfirmNote] = useState("");
   const [confirmReceipt, setConfirmReceipt] = useState("");
 
+  const [menu, setMenu] = useState("all");
   const q = search.trim().toLowerCase();
-  // A bar tab sells the bar's menus, not the whole hotel catalogue: the
-  // outlet comes from the order itself, so the same terminal serves each
-  // outlet correctly.
-  const outlet = outletForOrder(
-    order.data?.order_type ?? null,
-    (
-      order.data?.restaurant_tables as {
-        restaurant_areas?: { outlet?: string | null } | null;
-      } | null
-    )?.restaurant_areas?.outlet ?? null,
+  const catalogue = selectStaffPosCatalogue(items.data ?? [], order.data?.order_type);
+  const menus = new Map<string, string>();
+  const categories = new Map<string, string>();
+  const selectedMenuRows = catalogue.filter((item) => menu === "all" || item.menu_id === menu);
+  for (const item of catalogue) {
+    if (item.menu_id && item.menu_name) menus.set(item.menu_id, item.menu_name);
+  }
+  for (const item of selectedMenuRows) {
+    if (item.category_id && item.category_name) categories.set(item.category_id, item.category_name);
+  }
+  const menuRows = selectedMenuRows.filter((item) =>
+    (category === "all" || item.category_id === category) &&
+    (!q || [item.name, item.sku, item.menu_name, item.category_name].some(
+      (name) => name?.toLowerCase().includes(q),
+    )),
   );
-  const scoped = scopeCatalogueToOutlet(items.data ?? [], outlet);
-  const menuRows = scoped.rows.filter(
-    (m) =>
-      ["available", "out-of-stock"].includes(m.availability) && m.publish_status === "published" &&
-      (category === "all" || m.category_id === category) &&
-      (!q || m.name.toLowerCase().includes(q)),
-  );
-  const outletLabel = outlet ? MENU_OUTLET_LABELS[outlet] : null;
 
   const data = order.data;
   const lines = useMemo(
@@ -455,7 +449,7 @@ function OrderTerminal() {
               <DocumentPrintButton
                 type="pos_receipt"
                 id={data.id}
-                label={fiscalAccepted ? "Fiscal Receipt PDF" : "Receipt PDF"}
+                label={fiscalAccepted ? "Print fiscal receipt" : "Print receipt"}
                 size="default"
               />
 
@@ -528,18 +522,31 @@ function OrderTerminal() {
             <div className="space-y-4 lg:col-span-3">
               <SectionCard
                 title="Menu"
-                description="Only items marked available in the menu can be added."
               >
                 <div className="mb-3 flex flex-wrap gap-2">
+                  <Select value={menu} onValueChange={(value) => {
+                    setMenu(value);
+                    setCategory("all");
+                  }}>
+                    <SelectTrigger className="w-52" aria-label="Filter by menu">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All menus</SelectItem>
+                      {[...menus].map(([menuId, name]) => (
+                        <SelectItem key={menuId} value={menuId}>{name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Select value={category} onValueChange={setCategory}>
                     <SelectTrigger className="w-52" aria-label="Menu category">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">All categories</SelectItem>
-                      {(categories.data ?? []).map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.name}
+                      {[...categories].map(([categoryId, name]) => (
+                        <SelectItem key={categoryId} value={categoryId}>
+                          {name}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -570,15 +577,11 @@ function OrderTerminal() {
                   isEmpty={menuRows.length === 0}
                   empty={
                     <EmptyState
-                      title={
-                        outletLabel && !scoped.outletConfigured
-                          ? `No ${outletLabel.toLowerCase()} menu configured`
-                          : "No menu items"
-                      }
+                      title={catalogue.length ? "No matching menu items" : "No menu items"}
                       description={
-                        outletLabel && !scoped.outletConfigured
-                          ? `This terminal is trading as ${outletLabel}. Create a menu under Menu and set its outlet to ${outletLabel} — items from other outlets are deliberately not offered here.`
-                          : "Build your menu under Menu before taking orders."
+                        catalogue.length
+                          ? "Change your search or select All menus and All categories."
+                          : "Publish menu items for this property and order channel in Menu."
                       }
                     />
                   }
@@ -595,7 +598,7 @@ function OrderTerminal() {
                         }
                         unavailableReason={
                           m.station_missing
-                            ? "This item has no production station, so the kitchen would never receive it."
+                            ? "Assign a production station in Menu before taking orders for this item."
                             : m.availability !== "available" ? stockOut.data?.get(m.id) || "This item is marked out of stock for this property." : null
                         }
                         checkStock={async () => {
@@ -617,6 +620,11 @@ function OrderTerminal() {
                       >
                         <p className="text-sm font-semibold">{m.name}</p>
                         <p className="text-xs text-muted-foreground">{money(m.base_price)}</p>
+                        {m.menu_name || m.station_name ? (
+                          <p className="text-xs text-muted-foreground">
+                            {[m.menu_name, m.station_name].filter(Boolean).join(" · ")}
+                          </p>
+                        ) : null}
                         {m.availability !== "available" ? (
                           <StatusPill tone="warning">{titleCase(m.availability)}</StatusPill>
                         ) : null}
@@ -1047,9 +1055,9 @@ function OrderTerminal() {
             open={payOpen && roomTransfer.canCollect}
             onOpenChange={setPayOpen}
             orderId={data.id}
+            orderNumber={data.order_number}
             branchId={data.branch_id}
             balance={balance}
-            shiftId={shift.data?.id ?? null}
           />
           <RoomChargeDialog
             open={roomOpen && canTransferRoom}
@@ -1075,7 +1083,7 @@ function OrderTerminal() {
                 <DialogDescription>
                   {confirmPayment ? `${titleCase(confirmPayment.method)} · ${money(confirmPayment.amount)}. ` : ""}
                   {confirmPayment?.method === "mpesa"
-                    ? "Enter the actual receipt and evidence for the cashier or authorized supervisor to check. Submission does not confirm money or send another prompt."
+                    ? "Enter the Safaricom receipt and where the customer paid. An authorized reviewer matches it to the actual Paybill or Till transaction in Finance → Cashier Queue. The bill stays unpaid until the payment is verified."
                     : "Confirm only after verifying that the money was received. Your verification is recorded."}
                 </DialogDescription>
               </DialogHeader>

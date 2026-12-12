@@ -56,6 +56,12 @@ describe("staff PIN login user interface", () => {
     );
   });
 
+  it("keeps pairing removal out of the staff PIN screen", () => {
+    expect(pinForm).not.toContain("clearTrustedStaffDevice");
+    expect(pinForm).not.toContain("Forget this browser's PIN setup");
+    expect(pinForm).toContain('to="/device-authorisation"');
+  });
+
   it("pairs the selected property and signs the administrator out", () => {
     expect(workspace).toContain(
       "pairTrustedStaffDevice(",

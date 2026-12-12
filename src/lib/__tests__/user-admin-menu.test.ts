@@ -69,6 +69,8 @@ const SECURITY_ONLY = [
 ];
 
 const deny: CanFn = () => false;
+const accessReviewer: CanFn = (module, feature, action) =>
+  module === "administration" && feature === "workspace" && action === "edit";
 
 describe("account administration catalogue", () => {
   it("keeps the full administrative action set available", () => {
@@ -77,15 +79,15 @@ describe("account administration catalogue", () => {
   });
 
   it("gives superusers the complete catalogue", () => {
-    const ids = authorisedUserActionIds(deny, true);
+    const ids = authorisedUserActionIds(accessReviewer, true);
     expect(ids.sort()).toEqual(USER_ACTIONS.map((a) => a.id).sort());
   });
 
   it("groups every action under a heading the menu renders", () => {
-    const groups = buildUserActionMenu(deny, true, target({ must_change_password: true }));
+    const groups = buildUserActionMenu(accessReviewer, true, target({ must_change_password: true }));
     const rendered = [
       ...groups.flatMap((g) => g.actions.map((a) => a.id)),
-      ...buildUserActionMenu(deny, true, target()).flatMap((g) => g.actions.map((a) => a.id)),
+      ...buildUserActionMenu(accessReviewer, true, target()).flatMap((g) => g.actions.map((a) => a.id)),
     ];
     for (const required of REQUIRED_ACTIONS) expect(rendered).toContain(required);
     expect(groups.every((g) => g.label.length > 0)).toBe(true);
@@ -104,9 +106,17 @@ describe("account administration catalogue", () => {
     const ids = authorisedUserActionIds(hrCan, false);
     expect(ids).toContain("edit_assignment");
     expect(ids).toContain("manage_photo");
-    expect(ids).toContain("view_profile");
+    expect(ids).not.toContain("view_profile");
     expect(ids).toContain("offboard");
     for (const restricted of SECURITY_ONLY) expect(ids).not.toContain(restricted);
+  });
+
+  it("requires a capability accepted by the access review command", () => {
+    expect(authorisedUserActionIds(deny, true)).not.toContain("view_profile");
+    expect(authorisedUserActionIds(accessReviewer, false)).toContain("view_profile");
+    expect(authorisedUserActionIds((module, feature, action) =>
+      module === "administration" && feature === "users" && action === "view_access", false,
+    )).toContain("view_profile");
   });
 
   it("accepts the existing plural assignment capabilities HR already holds", () => {

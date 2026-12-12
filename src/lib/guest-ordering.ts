@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { guardPreview } from "@/lib/preview-mode";
 import { requireGuestOrderResult } from "@/lib/guest-order-result";
-import { loadPublicMenu } from "@/lib/public-delivery";
+import { publicMenuQueryOptions } from "@/lib/public-delivery";
 import { readFolioChargeComponents, type FolioChargeComponent } from "@/lib/folio-charge-components";
 
 type Row = Record<string, unknown>;
@@ -173,6 +173,7 @@ export type PublicMenuItem = {
   base_price: number;
   tax_rate: number;
   image_url: string | null;
+  stock_checked?: boolean;
   prep_minutes: number | null;
   category_id: string | null;
   category_name: string | null;
@@ -188,12 +189,8 @@ export function useGuestMenu(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: ["guest-menu", organizationId, branchId ?? "all", fulfilment],
-    enabled,
-    refetchInterval: 15_000,
-    queryFn: async () => {
-      return await loadPublicMenu(organizationId, branchId, fulfilment) as unknown as PublicMenuItem[];
-    },
+    ...publicMenuQueryOptions(organizationId, branchId, fulfilment, enabled),
+    select: (rows) => rows as unknown as PublicMenuItem[],
   });
 }
 

@@ -39,6 +39,7 @@ import { ReconciliationStatusPanel } from "@/components/finance/ReconciliationSt
 import { RevenueVariancePanel } from "@/components/finance/RevenueVariance";
 import { useFinanceFactScope } from "@/lib/finance-data";
 import { useAuth } from "@/lib/auth";
+import { formatMoneyExact as money } from "@/lib/money-format";
 import {
   downloadCsv,
   printHtml,
@@ -87,9 +88,6 @@ const MODULES = [
   { value: "supplier_invoice", label: "Supplier invoices" },
   { value: "supplier_payment", label: "Supplier payments" },
 ];
-
-const money = (v: unknown, currency: string) =>
-  `${currency} ${new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 }).format(Number(v ?? 0))}`;
 
 function FinancePosting() {
   const { can } = useAuth();

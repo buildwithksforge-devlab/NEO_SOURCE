@@ -26,7 +26,9 @@ describe("complete workspace service baseline migration", () => {
       "CREATE TABLE role_catalogue(role_key text PRIMARY KEY, role_name text, department text, retired boolean DEFAULT false)",
       "CREATE TABLE role_catalogue_aliases(alias_key text, role_key text, ambiguous boolean DEFAULT false)",
       "CREATE UNIQUE INDEX roles_org_key_active_uniq ON roles(organization_id,normalized_role_key) WHERE normalized_role_key IS NOT NULL AND coalesce(role_status,'active')='active'",
-      "CREATE TABLE departments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, branch_id uuid, name text, code text, catalogue_key text, department_status text DEFAULT 'active', created_at timestamptz DEFAULT now())",
+      "CREATE FUNCTION fill_catalogue_key() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.normalized_role_key IS NULL THEN SELECT a.role_key INTO NEW.normalized_role_key FROM role_catalogue_aliases a WHERE a.alias_key=lower(NEW.name); END IF; RETURN NEW; END $$",
+      "CREATE TRIGGER role_catalogue_key BEFORE UPDATE OF normalized_role_key ON roles FOR EACH ROW EXECUTE FUNCTION fill_catalogue_key()",
+      "CREATE TABLE departments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, branch_id uuid, name text, code text, catalogue_key text, department_status text DEFAULT 'active', active boolean DEFAULT true, created_at timestamptz DEFAULT now())",
       "CREATE TABLE operational_stations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, branch_id uuid, department_id uuid, code text, name text, description text, station_type text, color text, sort_order integer, active boolean DEFAULT true, created_by uuid)",
       "CREATE TABLE organization_memberships(user_id uuid, organization_id uuid, membership_type text, status text, note text, updated_at timestamptz DEFAULT now(), UNIQUE(user_id, organization_id))",
       "CREATE TABLE tenant_lifecycle_states(organization_id uuid PRIMARY KEY, state text, reason text)",
@@ -39,15 +41,22 @@ describe("complete workspace service baseline migration", () => {
       "CREATE FUNCTION bootstrap_tenant_for(_uid uuid, _org_name text, _full_name text) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER AS $$ DECLARE _org uuid; _branch uuid; BEGIN\n  RETURN _org;\nEND; $$",
       "CREATE FUNCTION neo_internal_ctx() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$",
       "CREATE FUNCTION neo_norm_key(text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(btrim($1)) $$",
-      "CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$",
+      "CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT p.active_organization_id FROM profiles p JOIN organization_memberships m ON m.user_id=p.id AND m.organization_id=p.active_organization_id WHERE p.id=nullif(current_setting('request.jwt.claim.sub', true),'')::uuid AND m.status='active' $$",
+      "CREATE FUNCTION neo_access_cache_bump() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END; $$",
       "CREATE FUNCTION is_org_admin_for(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$",
+      "CREATE FUNCTION is_org_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$",
+      "CREATE FUNCTION has_permission(text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$",
       "CREATE FUNCTION neo_adopt_modern_model(uuid,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$",
-      "CREATE FUNCTION neo_apply_feature_templates(uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb $$",
+      "CREATE FUNCTION neo_align_departments(_org uuid) RETURNS jsonb LANGUAGE plpgsql AS $$ BEGIN UPDATE operational_stations s SET department_id = (SELECT id FROM departments WHERE organization_id = _org AND catalogue_key = 'food-and-beverage' LIMIT 1) WHERE s.organization_id = _org AND s.code = 'MAIN-BAR'; UPDATE operational_stations s SET department_id = (SELECT id FROM departments WHERE organization_id = _org AND catalogue_key = 'pastry-and-bakery' LIMIT 1) WHERE s.organization_id = _org AND s.code = 'PASTRY'; RETURN '{}'::jsonb; END; $$",
+      "CREATE TABLE permissions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), module text, feature text, action text)",
+      "CREATE TABLE role_feature_templates(role_key text, module text, feature text, action text)",
+      "CREATE TABLE role_permissions(organization_id uuid, role_id uuid, permission_id uuid, source text, UNIQUE(role_id,permission_id))",
+      "CREATE FUNCTION neo_resolve_role_template_key(text,text) RETURNS text LANGUAGE sql AS $$ SELECT $1 $$",
       "CREATE TABLE baseline_approval_types(key text PRIMARY KEY)",
       "CREATE TABLE baseline_workflows(organization_id uuid, key text, PRIMARY KEY(organization_id,key))",
       "CREATE FUNCTION neo_approval_ensure_types() RETURNS integer LANGUAGE sql AS $$ WITH inserted AS (INSERT INTO baseline_approval_types(key) VALUES ('discount'),('purchase'),('payment') ON CONFLICT DO NOTHING RETURNING 1) SELECT count(*)::integer FROM inserted $$",
       "CREATE FUNCTION neo_install_default_workflows(uuid) RETURNS integer LANGUAGE sql AS $$ WITH inserted AS (INSERT INTO baseline_workflows(organization_id,key) VALUES ($1,'purchase-approval'),($1,'discount-approval'),($1,'payment-approval'),($1,'stock-adjustment') ON CONFLICT DO NOTHING RETURNING 1) SELECT count(*)::integer FROM inserted $$",
-      "CREATE FUNCTION fin_seed_finance_defaults() RETURNS jsonb LANGUAGE sql AS $$ SELECT '{\"ok\":true}'::jsonb $$",
+      "CREATE FUNCTION fin_seed_finance_defaults() RETURNS jsonb LANGUAGE plpgsql AS $$ DECLARE org uuid := current_org_id(); BEGIN\n  IF org IS NULL THEN RAISE EXCEPTION 'No organization'; END IF;\n  IF NOT (has_permission('finance','create') OR is_org_admin()) THEN RAISE EXCEPTION 'Not permitted'; END IF;\n  RETURN jsonb_build_object('ok',true,'organization_id',org); END; $$",
     ].join(";\n"));
   }, 30_000);
 
@@ -72,6 +81,10 @@ describe("complete workspace service baseline migration", () => {
         "neo_ensure_workspace_service_baseline",
       );
     }
+    const grants = await db.query(
+      "SELECT has_function_privilege('authenticated','neo_seed_workspace_finance_defaults(uuid)','EXECUTE') AS staff, has_function_privilege('service_role','neo_seed_workspace_finance_defaults(uuid)','EXECUTE') AS service",
+    );
+    expect(grants.rows).toEqual([{ staff: false, service: false }]);
   });
 
   it("materialises service data without overwriting workspace settings", async () => {
@@ -84,20 +97,28 @@ describe("complete workspace service baseline migration", () => {
       "INSERT INTO profiles(id,organization_id) VALUES ('" + creator + "','" + org + "')",
       "INSERT INTO role_catalogue VALUES ('fnb','F&B Manager','Food & Beverage',false),('kitchen','Kitchen Manager','Main Kitchen',false),('stores','Storekeeper','Inventory & Stores',false),('admin','Administrator','Administration',false),('bar-manager','Bar Manager','Bar',false)",
       "INSERT INTO role_catalogue_aliases VALUES ('bar manager','bar-manager',false),('bar supervisor','bar-manager',false)",
-      "INSERT INTO roles(id,organization_id,normalized_role_key,name,role_status,migration_status) VALUES ('00000000-0000-4000-8000-000000000010','" + org + "','bar-manager','Bar Manager','active','migrated'),('00000000-0000-4000-8000-000000000011','" + org + "','bar-supervisor','Bar Supervisor','legacy','migrated')",
+      "INSERT INTO permissions(module,feature,action) VALUES ('bar','orders','view')",
+      "INSERT INTO role_feature_templates VALUES ('bar-manager','bar','orders','view')",
+      "INSERT INTO departments(organization_id,branch_id,name,active) VALUES ('" + org + "','" + branch + "','Bar',false)",
+      "INSERT INTO roles(id,organization_id,normalized_role_key,name,role_status,migration_status) VALUES ('00000000-0000-4000-8000-000000000010','" + org + "','bar-manager','Bar Manager','active','migrated'),('00000000-0000-4000-8000-000000000011','" + org + "','bar-supervisor','Bar Supervisor','active','migrated')",
       "INSERT INTO system_settings VALUES ('" + org + "','{\"sessionTimeoutMinutes\":90}'::jsonb,now())",
     ].join(";"));
 
+    await db.query("SELECT set_config('request.jwt.claim.sub',$1,false)", [creator]);
     const result = await db.query<{ baseline: Record<string, unknown> }>(
       "SELECT neo_ensure_workspace_service_baseline($1,$2,$3) AS baseline",
       [org, branch, creator],
     );
     expect(result.rows[0]?.baseline).toMatchObject({
-      departments_created: 5,
+      departments_created: 4,
       stations_created: 6,
       approval_types_created: 3,
       workflows_created: 4,
+      feature_grants: { granted: 1 },
+      finance: { ok: true, organization_id: org },
     });
+    expect((await db.query("SELECT d.name FROM operational_stations s JOIN departments d ON d.id=s.department_id WHERE s.code='MAIN-BAR'")).rows)
+      .toEqual([{ name: "Food and Beverage" }]);
 
     const repeated = await db.query<{ baseline: Record<string, unknown> }>(
       "SELECT neo_ensure_workspace_service_baseline($1,$2,$3) AS baseline",
@@ -108,6 +129,7 @@ describe("complete workspace service baseline migration", () => {
       stations_created: 0,
       approval_types_created: 0,
       workflows_created: 0,
+      feature_grants: { granted: 0 },
     });
 
     const settings = await db.query<{ timeout: number; open: string }>(
@@ -131,7 +153,7 @@ describe("complete workspace service baseline migration", () => {
     ).toMatchObject({
       rows: [
         { name: "Bar Manager", role_status: "active", normalized_role_key: "bar-manager" },
-        { name: "Bar Supervisor", role_status: "legacy", normalized_role_key: null },
+        { name: "Bar Supervisor", role_status: "legacy", normalized_role_key: "bar-supervisor" },
       ],
     });
   });

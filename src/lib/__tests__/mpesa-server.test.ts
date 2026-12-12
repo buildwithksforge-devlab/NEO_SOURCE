@@ -159,6 +159,26 @@ describe("server-side Daraja requests", () => {
     expect(JSON.stringify(result)).not.toContain(credentials.consumerSecret);
   });
 
+  it("uses the configured Till destination separately from its business short code", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: "synthetic-access-token" }))
+      .mockResolvedValueOnce(Response.json({ ResponseCode: "0", CheckoutRequestID: "till-checkout" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = {
+      msisdn: "254712345678", amount: 125, accountReference: "POS-42",
+      description: "Test", callbackUrl: "https://example.invalid/callback/test",
+    };
+    const till = { ...credentials, transactionType: "CustomerBuyGoodsOnline", partyB: "678901" };
+    expect(await stkPush(till, input)).toMatchObject({ ok: true });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      BusinessShortCode: credentials.shortCode, PartyB: "678901", TransactionType: "CustomerBuyGoodsOnline",
+    });
+    fetchMock.mockClear();
+    expect(await stkPush({ ...till, partyB: "" }, input)).toMatchObject({ ok: false, status: "configuration" });
+    expect(await stkPush({ ...credentials, partyB: "678901" }, input)).toMatchObject({ ok: false, status: "configuration" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("uses the Daraja STK password but redacts password and callback bearer URL from stored request", async () => {
     const fetchMock = vi
       .fn()

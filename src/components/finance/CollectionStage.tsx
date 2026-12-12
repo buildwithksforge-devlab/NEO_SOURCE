@@ -13,8 +13,10 @@
  *  - a submitted collection cannot be submitted twice, by click or by refresh.
  */
 import { useMemo, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { SummaryStrip, type SummaryFigure } from "@/components/common/SummaryStrip";
 import { methodsFor, PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
+import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
 import {
   InspectorField,
   InspectorSection,
@@ -58,17 +60,15 @@ import {
   type PendingCollection,
 } from "@/lib/finance-controls";
 
-/** The cashier takes the same tenders as every other desk, from the one catalogue. */
 const METHODS = methodsFor([
   "cash",
   "card",
-  "card-terminal",
-  "mpesa",
-  "qr",
   "bank-transfer",
   "corporate-credit",
   "voucher",
 ]);
+const EVENT_METHODS = methodsFor(["cash", "card"]);
+const MPESA_METHODS = [...METHODS, ...methodsFor(["mpesa"])];
 
 export function CollectionStage() {
   const { can } = useAuth();
@@ -237,6 +237,8 @@ export function SettleDialog({
   const [tendered, setTendered] = useState("");
   const [method, setMethod] = useState("cash");
   const [reference, setReference] = useState("");
+  const [mpesaMode, setMpesaMode] = useState<"collect" | "recover" | null>(null);
+  const mpesaResolved = useRef(false);
   /** Guards a second submission of the same collection from a double click. */
   const submitted = useRef<string | null>(null);
   /**
@@ -248,8 +250,10 @@ export function SettleDialog({
   const intentNonce = useRef<string>(crypto.randomUUID());
 
   const balance = Number(row?.balance ?? 0);
+  const mpesaSource = row?.source === "restaurant" ? "pos_order" : row?.source === "front-office" ? "folio" : null;
   const openShift = (shift.data as { id?: string } | null) ?? null;
   const isCash = method === "cash";
+  const unsupportedEventTender = row?.source === "events" && method !== "cash" && method !== "card";
   const verdict = evaluateCollection({
     balance,
     amount,
@@ -263,11 +267,34 @@ export function SettleDialog({
   const reset = () => {
     setAmount("");
     setTendered("");
+    setMethod("cash");
     setReference("");
+    setMpesaMode(null);
+    mpesaResolved.current = false;
     submitted.current = null;
     // Closing the dialog ends this collection intent; the next one is new money.
     intentNonce.current = crypto.randomUUID();
   };
+
+  if (row && mpesaSource && mpesaMode) {
+    return <MpesaPromptDialog
+      key={row.source_id}
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        if (mpesaResolved.current) {
+          reset();
+          onClose();
+        } else setMpesaMode(null);
+      }}
+      sourceModule={mpesaSource}
+      sourceRecordId={row.source_id}
+      {...(row.reference ? { description: row.reference } : {})}
+      balance={balance}
+      recoveryOnly={mpesaMode === "recover"}
+      onSettled={() => { mpesaResolved.current = true; }}
+    />;
+  }
 
   return (
     <Dialog
@@ -297,7 +324,7 @@ export function SettleDialog({
               </p>
             </div>
 
-            <div className="grid gap-1.5">
+            {method !== "mpesa" && <div className="grid gap-1.5">
               <Label htmlFor="collect-amount">Amount received</Label>
               <Input
                 id="collect-amount"
@@ -314,10 +341,16 @@ export function SettleDialog({
                   adjustment instead.
                 </p>
               ) : null}
-            </div>
+            </div>}
 
             <div className="grid gap-1.5">
-              <PaymentMethodPicker methods={METHODS} value={method} onChange={setMethod} />
+              <PaymentMethodPicker methods={row.source === "events" ? EVENT_METHODS : mpesaSource ? MPESA_METHODS : METHODS} value={method} onChange={setMethod} />
+              {mpesaSource ? <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setMpesaMode("recover")}>
+                Check existing M-Pesa payment
+              </Button> : null}
+              {row.source === "restaurant" && method === "mpesa" ? <Button asChild variant="ghost" className="justify-self-start">
+                <Link to="/pos/orders/$id" params={{ id: row.source_id }}>Open bill for a Paybill or Till receipt</Link>
+              </Button> : null}
             </div>
 
             {isCash ? (
@@ -345,7 +378,7 @@ export function SettleDialog({
               </div>
             ) : null}
 
-            <div className="grid gap-1.5">
+            {method !== "mpesa" && <div className="grid gap-1.5">
               <Label htmlFor="collect-reference">
                 Reference (transaction code, card slip, cheque)
               </Label>
@@ -354,7 +387,7 @@ export function SettleDialog({
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
               />
-            </div>
+            </div>}
 
             {tillMissing ? (
               <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
@@ -363,8 +396,14 @@ export function SettleDialog({
               </p>
             ) : null}
 
-            <Button
-              disabled={blocked}
+            {unsupportedEventTender ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                The cashier queue accepts cash and card for event bills.
+              </p>
+            ) : null}
+
+            {method === "mpesa" && mpesaSource ? <Button type="button" onClick={() => setMpesaMode("collect")}>Open M-Pesa collection</Button> : <Button
+              disabled={blocked || unsupportedEventTender || method === "mpesa"}
               onClick={() => {
                 const key = collectionKey(row.source, row.source_id, value);
                 if (submitted.current === key) return;
@@ -394,7 +433,7 @@ export function SettleDialog({
               }}
             >
               {settle.isPending ? "Collecting…" : "Collect and issue receipt"}
-            </Button>
+            </Button>}
           </div>
         ) : null}
       </DialogContent>

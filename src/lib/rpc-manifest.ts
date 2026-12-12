@@ -57,6 +57,9 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_pos_my_order_history: "authenticated",
   neo_pos_consumption_exception_queue: "authenticated",
   neo_mpesa_receipt_review_request: "authenticated",
+  neo_pos_submit_direct_mpesa_receipt: "authenticated",
+  neo_mpesa_direct_notice_matches: "authenticated",
+  neo_simulation_recover_interrupted: "authenticated",
   neo_employee_pos_collection_evidence: "authenticated",
   neo_employee_pos_performance: "authenticated",
   neo_pos_finance_room_transfer_register: "authenticated",
@@ -205,8 +208,9 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_guest_request_transport: "authenticated",
   neo_transport_set_status: "authenticated",
   // Signed-out storefront browsing (published, available menu items only).
-  neo_public_menu: "anon",
   neo_public_menu_with_stock: "anon",
+  neo_public_menu_catalogue: "anon",
+  neo_app_property_brand: "anon",
   neo_partner_lpo_payload: "authenticated",
   neo_public_menu_modifiers: "authenticated",
   neo_guest_cart_add_item: "authenticated",
@@ -724,13 +728,13 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_ai_provider_record_check: "authenticated",
   neo_settings_presence: "authenticated",
   neo_mpesa_settings_get: "authenticated",
-  neo_pos_menu_availability: "authenticated",
   neo_pos_department_menu_availability: "authenticated",
   neo_mpesa_settings_save: "authenticated",
   neo_mpesa_record_check: "authenticated",
   neo_mpesa_collection_start: "authenticated",
   neo_mpesa_guest_deposit_start: "authenticated",
   neo_mpesa_claim_dispatch: "service_role",
+  neo_mpesa_record_direct_notice_v2: "service_role",
   neo_delivery_guest_mpesa_start: "authenticated",
   neo_mpesa_can_collect: "authenticated",
   neo_mpesa_collection_status: "authenticated",
@@ -826,7 +830,6 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_stores_adjustment_decide: "authenticated",
   neo_stores_count_reconcile: "authenticated",
   neo_procurement_queue_due_reminders: "service_role",
-  neo_test_run_recover_stale: "service_role",
 
   // Cashier shift, folio, group/waitlist, guest request, credit, role-migration
   // and end-of-day routines. These were called by staff screens but missing

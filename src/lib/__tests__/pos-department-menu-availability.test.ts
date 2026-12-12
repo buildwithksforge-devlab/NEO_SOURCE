@@ -43,6 +43,7 @@ describe("departmental POS menu stock", () => {
        tracking_method text,container_volume_ml numeric,average_cost numeric DEFAULT 1);
       CREATE TABLE stock_levels(organization_id uuid,stock_item_id uuid,location_id uuid,quantity_on_hand numeric);
       CREATE TABLE stock_open_containers(organization_id uuid,stock_item_id uuid,location_id uuid,open_volume_ml numeric);
+      CREATE TABLE test_commitments(location_id uuid, item_name text, on_hand numeric, committed numeric, unit text);
       CREATE TABLE pos_orders(id uuid,organization_id uuid,branch_id uuid,status text,order_type text,order_number text);
       CREATE TABLE pos_order_items(id uuid,organization_id uuid,order_id uuid,menu_item_id uuid,station_id uuid,status text,quantity numeric);
       CREATE TABLE inventory_posting_events(organization_id uuid,branch_id uuid,order_id uuid,order_item_id uuid,
@@ -91,7 +92,9 @@ describe("departmental POS menu stock", () => {
         ADD COLUMN available_room_service boolean DEFAULT true, ADD COLUMN available_takeaway boolean DEFAULT true,
         ADD COLUMN available_delivery boolean DEFAULT true, ADD COLUMN display_order integer;
       ALTER TABLE pos_orders ADD COLUMN order_source text;
-      CREATE TABLE menu_categories(id uuid,organization_id uuid,name text);
+      CREATE TABLE menu_categories(id uuid,organization_id uuid,name text,station_id uuid);
+      CREATE TABLE station_routing_rules(organization_id uuid,active boolean,menu_item_id uuid,
+        category_id uuid,branch_id uuid,order_type text,station_id uuid,priority integer,created_at timestamptz);
       CREATE TABLE neo_public_experience(branch_id uuid,organization_id uuid,public_slug text);
       CREATE TABLE public_workspaces(branch_id uuid,organization_id uuid,app_key text,published boolean);
       CREATE FUNCTION neo_platform_tenant_active(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
@@ -101,7 +104,18 @@ describe("departmental POS menu stock", () => {
       INSERT INTO neo_public_experience VALUES ('${branch}','${org}','test-hotel');
     `);
     await db.exec(readFileSync("supabase/migrations/20261121123000_public_menu_department_stock.sql", "utf8"));
-  }, 15000);
+    const resolver = readFileSync("supabase/migrations/20260822160912_183c11f0-e3d1-4690-a588-d42b7bc12977.sql", "utf8");
+    await db.exec(resolver.split("CREATE OR REPLACE FUNCTION public.neo_kitchen_route_order_item")[0]!);
+    await db.exec(readFileSync("supabase/migrations/20261209130000_pos_department_stock_station_fallback.sql", "utf8"));
+    await db.exec(`
+      CREATE FUNCTION public.neo_pos_stock_shortfalls(uuid,uuid,uuid,uuid,numeric,uuid,jsonb)
+      RETURNS SETOF test_commitments LANGUAGE sql AS $$
+        SELECT c.* FROM test_commitments c
+        WHERE $3='${direct}' AND c.location_id=public.neo_station_consumption_location($1,$4,$2)
+      $$;
+    `);
+    await db.exec(readFileSync("supabase/migrations/20261209160000_align_pos_availability_with_order_station.sql", "utf8"));
+  }, 60_000);
 
   afterAll(async () => db?.close());
 
@@ -116,6 +130,52 @@ describe("departmental POS menu stock", () => {
       { menu_item_id: direct, available: false, reason: expect.stringContaining("Bottle in Department Store") },
       { menu_item_id: dish, available: false, reason: expect.stringContaining("Flour in Department Store") },
     ]);
+  });
+
+  it("checks the category's routed store when the item has no explicit station", async () => {
+    const category = id(18);
+    await db.exec(`BEGIN;
+      INSERT INTO menu_categories VALUES ('${category}', '${org}', 'Drinks', '${bar}');
+      UPDATE menu_items SET station_id=NULL,category_id='${category}' WHERE id='${direct}';`);
+    try {
+      expect((await unavailable()).find((item) => item.menu_item_id === direct)?.reason)
+        .toContain("Bottle in Department Store");
+      await db.exec(`INSERT INTO stock_levels VALUES ('${org}', '${bottle}', '${department}', 2)`);
+      expect((await unavailable()).find((item) => item.menu_item_id === direct)).toBeUndefined();
+    } finally {
+      await db.exec("ROLLBACK");
+    }
+  });
+
+  it("uses the order's routed store for both availability and deduction even when the item has a different default station", async () => {
+    const alternateStation = id(21), alternateStore = id(22);
+    await db.exec(`BEGIN;
+      INSERT INTO operational_stations VALUES ('${alternateStation}','${org}','${branch}',true,'Kitchen');
+      INSERT INTO stock_locations VALUES ('${alternateStore}','${org}','${branch}','Service Pantry',true,false);
+      INSERT INTO station_consumption_stores VALUES ('${org}','${branch}','${alternateStation}','${alternateStore}');
+      INSERT INTO station_routing_rules VALUES ('${org}',true,'${direct}',NULL,'${branch}','dine-in','${alternateStation}',1,now());
+      INSERT INTO stock_levels VALUES ('${org}','${bottle}','${alternateStore}',2);
+      INSERT INTO test_commitments VALUES ('${department}','Bottle',0,0,'unit');`);
+    try {
+      const itemShortage = async () => (await unavailable()).find((item) => item.menu_item_id === direct);
+      expect(await itemShortage()).toBeUndefined();
+      const takeaway = await db.query("SELECT reason FROM neo_pos_department_menu_availability($1,'takeaway') WHERE menu_item_id=$2", [branch, direct]);
+      expect(takeaway.rows).toContainEqual({ reason: expect.stringContaining("in Department Store") });
+      await db.exec(`INSERT INTO test_commitments VALUES ('${alternateStore}','Bottle',2,2,'unit');`);
+      expect((await itemShortage())?.reason).toContain("in Service Pantry");
+      await db.exec(`
+        DELETE FROM test_commitments WHERE location_id='${alternateStore}';
+        INSERT INTO pos_orders VALUES ('${order}','${org}','${branch}','sent','dine-in','Routed bottle');
+        INSERT INTO pos_order_items
+        SELECT '${bottleLine}','${org}','${order}','${direct}',
+          (public.neo_kitchen_resolve_station('${org}','${branch}','${direct}',NULL,'dine-in',NULL)->>'station_id')::uuid,
+          'served',1;
+      `);
+      await db.query("SELECT inventory_consume_order_item_core($1)", [bottleLine]);
+      await db.query("SELECT inventory_consume_order_item_core($1)", [bottleLine]);
+      expect((await db.query("SELECT location_id,quantity_on_hand::float8 AS quantity FROM stock_levels WHERE stock_item_id=$1 ORDER BY location_id", [bottle])).rows)
+        .toEqual([{ location_id: main, quantity: 100 }, { location_id: alternateStore, quantity: 1 }]);
+    } finally { await db.exec("ROLLBACK"); }
   });
 
   it("exposes only public stock status and leaves unpublished and unrelated properties hidden", async () => {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Bike, Loader2, Plus, Search, Store } from "lucide-react";
+import { Bike, Loader2, Plus, Search, Store, UtensilsCrossed } from "lucide-react";
 import {
   BrandButton,
   PublicAppShell,
@@ -8,13 +8,14 @@ import {
   useWorkspace,
 } from "@/components/public/PublicAppShell";
 import { DeliveryItemSheet } from "@/components/public/DeliveryItemSheet";
+import { GuestImage } from "@/components/public/GuestImage";
 import { Input } from "@/components/ui/input";
 import { brandFallback } from "@/lib/public-apps";
 import { useCustomerSession } from "@/lib/public-session";
+import { useGuestProfile } from "@/lib/guest-app";
 import {
   money,
   useMyPublicCart,
-  useMyPublicCustomer,
   usePublicAddToCart,
   usePublicBranches,
   usePublicDeliverySettings,
@@ -37,12 +38,12 @@ function DeliveryHome() {
   const { item: selectedItemId, mode } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { user, loading } = useCustomerSession();
-  const customer = useMyPublicCustomer(ws.organization_id, user?.id);
-  const customerId = customer.data?.["id"] as string | undefined;
 
   const branches = usePublicBranches(ws.organization_id, ws.branch_id);
   const [branchId, setBranchId] = useState<string | null>(ws.branch_id);
   const activeBranch = branchId ?? (branches.data?.[0]?.["id"] as string | undefined) ?? null;
+  const customer = useGuestProfile(ws.organization_id, user?.id, activeBranch, Boolean(selectedItemId && activeBranch));
+  const customerId = customer.data?.["id"] as string | undefined;
 
   const cart = useMyPublicCart(ws.organization_id, customerId);
   const settings = usePublicDeliverySettings(ws.organization_id, activeBranch);
@@ -172,6 +173,9 @@ function DeliveryHome() {
       </div> : null}
 
       <section className="mt-6 space-y-6">
+        {menu.data?.some((item) => item["stock_checked"] === false) ? (
+          <p role="status" className="text-sm">Live stock is temporarily unavailable. Availability is checked when you place the order.</p>
+        ) : null}
         {settings.isError ? <PublicEmptyState title="Ordering options couldn’t load" description="Refresh to check whether delivery or collection is available." action={<BrandButton onClick={() => void settings.refetch()}>Retry</BrandButton>} /> : null}
         {settings.isSuccess && !modes.length ? <PublicEmptyState title="Ordering is closed" description="You can still browse the published menu." /> : null}
         {selectedItemId && menu.isSuccess && !selectedItem ? <PublicEmptyState title="This dish is unavailable for this menu" description="Choose another fulfilment option or browse the menu." action={<BrandButton onClick={() => changeSelectedItem()}>Browse menu</BrandButton>} /> : null}
@@ -225,11 +229,13 @@ function DeliveryHome() {
                         </span>
                       </span>
                       {item["image_url"] ? (
-                        <img
+                        <GuestImage
                           src={String(item["image_url"])}
                           alt=""
-                          loading="lazy"
+                          width={80}
+                          height={80}
                           className="neo-delivery-menu-photo"
+                          fallback={<UtensilsCrossed className="size-5" />}
                         />
                       ) : null}
                     </button>
@@ -250,6 +256,14 @@ function DeliveryHome() {
         }}
         pending={addToCart.isPending}
         disabled={cannotAdd}
+        accountNotice={user && !customerId ? (
+          <p role="status" className="text-sm text-slate-600">
+            {customer.isFetching ? "Checking your guest account…" : <>
+              Your guest account needs to be linked to this hotel. {" "}
+              <button type="button" className="font-semibold underline" onClick={() => void customer.refetch()}>Retry</button>
+            </>}
+          </p>
+        ) : undefined}
         available={String(selectedItem["availability"] ?? "available") === "available"}
         onSignIn={!user && !loading ? () => {
           const next = `/delivery/${encodeURIComponent(hotelSlug)}?${new URLSearchParams({ item: String(selectedItem["id"]), mode: fulfilment })}`;

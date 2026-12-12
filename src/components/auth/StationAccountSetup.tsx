@@ -88,11 +88,13 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
   const [confirmPin, setConfirmPin] = useState("");
   const stationId = stationIds[0]!;
   const args = { _branch: branchId, _station: stationId };
+  const singleStation = stationIds.length === 1;
   const accounts = useQuery({
     queryKey: ["station-entry-accounts", organizationId, user?.id, branchId, stationIds],
     queryFn: async () => {
-      const { data, error } = await guardedRpc<StationAccount[]>(supabase, "neo_station_group_login_admin",
-        { _branch: branchId, _stations: stationIds });
+      const { data, error } = singleStation
+        ? await guardedRpc<StationAccount[]>(supabase, "neo_station_display_pin_admin", args)
+        : await guardedRpc<StationAccount[]>(supabase, "neo_station_group_login_admin", { _branch: branchId, _stations: stationIds });
       if (error) throw error;
       return data;
     },
@@ -104,7 +106,9 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
       if (action === "pin" && (pin.length !== 6 || pin !== confirmPin)) throw new Error("Enter and confirm the same six-digit PIN.");
       const { data, error } = action === "pin" || action === "disable-pin"
         ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_display_pin_admin", { ...args, _user: account.id, _pin: action === "pin" ? pin : null })
-        : await guardedRpc<{ ok: boolean }>(supabase, "neo_station_group_login_admin",
+        : singleStation
+          ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_login_admin", { ...args, _user: account.id, _remove: action === "remove" })
+          : await guardedRpc<{ ok: boolean }>(supabase, "neo_station_group_login_admin",
           { _branch: branchId, _stations: stationIds, _user: account.id, _remove: action === "remove" });
       if (error || !data?.ok) throw new Error(error?.message ?? "The setting could not be saved.");
       return action;
@@ -121,7 +125,7 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
   if (accounts.isError) {
     const error = accounts.error as GuardedRpcError;
     const message = error.code === "PGRST202" || error.code === "42883"
-      ? "The assigned-staff service is unavailable. Ask your system administrator to check the display setup database update."
+      ? "Combined display setup is unavailable. Select one station to configure its staff display."
       : error.code === "42501" || error.code === "no_session"
         ? error.message
         : "Could not load assigned staff for this station.";

@@ -1,6 +1,7 @@
-param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [string]$VerifiedTypecheckRevision)
+param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [switch]$EnableManagedSimulation, [string]$VerifiedTypecheckRevision)
 $ErrorActionPreference = "Stop"
 if ($PrepareOnly -and $DeployPrepared) { throw 'Choose prepare or deploy, not both.' }
+if ($DeployPrepared -and $EnableManagedSimulation) { throw 'Enable managed Simulation when preparing the release.' }
 
 function Invoke-NeoNode {
     param([string]$Entry, [string[]]$Arguments)
@@ -118,12 +119,17 @@ $config.compatibility_date = "2026-11-13"
 # Runtime settings belong to the existing Worker. A generated build has no
 # vars; deploying it must not erase saved backend routing or provider settings.
 $config | Add-Member -NotePropertyName "keep_vars" -NotePropertyValue $true -Force
-if ($ManagedReadRouting) {
+if ($ManagedReadRouting -or $EnableManagedSimulation) {
     if (!($config.PSObject.Properties.Name -contains 'vars')) {
         $config | Add-Member -NotePropertyName 'vars' -NotePropertyValue ([pscustomobject]@{})
     }
+}
+if ($ManagedReadRouting) {
     $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_COMMS_ENABLED' -NotePropertyValue 'true' -Force
     $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_PRINT_ENABLED' -NotePropertyValue 'true' -Force
+}
+if ($EnableManagedSimulation) {
+    $config.vars | Add-Member -NotePropertyName 'NEO_MANAGED_SIMULATION_ENABLED' -NotePropertyValue 'true' -Force
 }
 
 # Set the account explicitly.
@@ -187,11 +193,46 @@ if ($PrepareOnly) { Write-Host 'Validated release prepared; live deployment wait
 
 
 # NEO_PAYMENT_INFRASTRUCTURE_RELEASE_GATE_V1
-# Deliberately block live deployment until queue
-# provisioning and managed settlement verification
-# are completed through the approved rollout.
+# An application release can preserve the installed, disabled payment queue.
+# Provisioning, changing its routing, or enabling processing needs its own rollout.
+$paymentGateError = 'Payment infrastructure rollout verification pending or installed settings differ. Prepared build only; live deployment blocked.'
+$previewConfig = Get-Content $configPath -Raw | ConvertFrom-Json
+$queueName = 'neo-preview-payment-callbacks'
+$deadLetter = "$queueName-dlq"
+$candidateProducer = @($previewConfig.queues.producers | Where-Object { $_.binding -eq 'NEO_PAYMENT_QUEUE' })
+$candidateConsumer = @($previewConfig.queues.consumers | Where-Object { $_.queue -eq $queueName })
+if ($candidateProducer.Count -ne 1 -or $candidateProducer[0].queue -cne $queueName -or
+    $candidateConsumer.Count -ne 1 -or $candidateConsumer[0].dead_letter_queue -cne $deadLetter -or
+    $previewConfig.vars.NEO_PAYMENT_QUEUE_ENABLED -cne 'false' -or
+    $previewConfig.vars.NEO_PAYMENT_QUEUE_DRAIN_ENABLED -cne 'false') { throw $paymentGateError }
 
-throw 'Payment infrastructure rollout verification pending. Prepared build only; live deployment blocked.'
+$active = (Invoke-NeoNode -Entry $wranglerEntry -Arguments @('deployments','status','--config',$configPath,'--json') | Out-String) | ConvertFrom-Json
+if (@($active.versions).Count -ne 1 -or $active.versions[0].percentage -ne 100) { throw $paymentGateError }
+$versionId = $active.versions[0].version_id
+$installed = (Invoke-NeoNode -Entry $wranglerEntry -Arguments @('versions','view',$versionId,'--config',$configPath,'--json') | Out-String) | ConvertFrom-Json
+$bindings = $installed.resources.bindings
+$producer = @($bindings | Where-Object { $_.name -eq 'NEO_PAYMENT_QUEUE' -and $_.type -eq 'queue' })
+if ($producer.Count -ne 1 -or $producer[0].queue_name -cne $queueName) { throw $paymentGateError }
+foreach ($flag in @('NEO_PAYMENT_QUEUE_ENABLED','NEO_PAYMENT_QUEUE_DRAIN_ENABLED')) {
+    $binding = @($bindings | Where-Object { $_.name -eq $flag -and $_.type -eq 'plain_text' })
+    if ($binding.Count -ne 1 -or $binding[0].text -cne 'false') { throw $paymentGateError }
+}
+
+$column = [char]0x2502
+$consumers = @(Invoke-NeoNode -Entry $wranglerEntry -Arguments @('queues','consumer','worker','list',$queueName,'--config',$configPath) |
+    Where-Object { $_ -match '^\s*\u2502\s*[0-9a-f]{32}\s*\u2502' })
+if ($consumers.Count -ne 1) { throw $paymentGateError }
+$fields = @($consumers[0].Trim().Trim($column).Split($column) | ForEach-Object { $_.Trim() })
+$consumer = $candidateConsumer[0]
+if ($fields.Count -ne 8 -or $fields[1] -cne $EXPECTED_WORKER -or $fields[2] -cne $deadLetter -or
+    $fields[3] -ne [string]$consumer.max_batch_size -or $fields[4] -ne [string]$consumer.max_retries -or
+    $fields[5] -ne [string]($consumer.max_batch_timeout * 1000) -or
+    $fields[6] -ne [string]$consumer.max_concurrency -or $fields[7] -ne [string][int]$consumer.retry_delay) {
+    throw $paymentGateError
+}
+$dlqState = Invoke-NeoNode -Entry $wranglerEntry -Arguments @('queues','info',$deadLetter,'--config',$configPath) | Out-String
+if ($dlqState -notmatch '(?m)^Number of Consumers: 0\s*$') { throw $paymentGateError }
+Write-Host 'Verified existing payment queue routing and disabled intake and drain.'
 
 Invoke-NeoNode -Entry 'scripts/check-required-rollout-rpcs.mjs'
 Invoke-NeoNode -Entry 'scripts/release-artifact-guard.mjs' -Arguments @('verify')

@@ -528,9 +528,13 @@ export function useSeedFinanceDefaults() {
         module: "finance",
         newValue: data,
       });
-      const refresh = invalidate();
-      toast.success("Finance defaults ready");
-      return refresh;
+      await invalidate();
+      const readiness = await guardedRpc(db, "neo_finance_readiness");
+      if (readiness.error || readiness.data?.ready !== true) {
+        toast.warning("Finance defaults were saved. Review the remaining setup before posting.");
+        return;
+      }
+      toast.success("Finance setup verified");
     },
     onError: (e: Error) => toast.error(e.message),
   });

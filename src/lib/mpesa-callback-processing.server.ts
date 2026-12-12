@@ -33,18 +33,20 @@ export async function processAuthenticatedMpesaCallback(
         const parsed = readStkCallback(payload);
 
         if (!parsed.checkoutRequestId) {
-          await admin.from("mpesa_callback_events").insert({
+          const { error } = await admin.from("mpesa_callback_events").insert({
             organization_id: organizationId,
             payload: payload as Record<string, unknown>,
             accepted: false,
-            detail: "No CheckoutRequestID in payload",
+            detail: "This endpoint requires an STK CheckoutRequestID. Direct Paybill and Till receipts use a separate review workflow.",
           });
-          return ACK();
+          return error
+            ? new Response("Callback could not be recorded", { status: 503 })
+            : new Response("Expected an STK checkout callback", { status: 422 });
         }
 
         const txn = await admin
           .from("mpesa_transactions")
-          .select("id, applied_at, amount, merchant_request_id")
+          .select("id, status, applied_at, amount, merchant_request_id")
           .eq("organization_id", organizationId)
           .eq("checkout_request_id", parsed.checkoutRequestId)
           .maybeSingle();
@@ -66,7 +68,7 @@ export async function processAuthenticatedMpesaCallback(
           return new Response("Transaction tracking is not ready", { status: 503 });
         }
 
-        if (txn.data.applied_at) return ACK();
+        if (txn.data.applied_at && txn.data.status === "success") return ACK();
 
         const { loadMpesaCredentials, stkQuery, darajaResultCode } =
           await import("@/lib/mpesa.server");

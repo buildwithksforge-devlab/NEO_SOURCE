@@ -7,6 +7,7 @@ const { state } = vi.hoisted(() => ({
   state: {
     receive: false,
     receiveOrder: false,
+    branchId: "property" as string | null,
     metricsError: null as Error | null,
   },
 }));
@@ -34,7 +35,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/tenant", () => ({
   useTenant: () => ({ tenant: { regional: { currencySymbol: "KES" } } }),
 }));
-vi.mock("@/lib/branch-filter", () => ({ useWriteBranchId: () => "property" }));
+vi.mock("@/lib/branch-filter", () => ({ useActivePropertyFilter: () => ({ branchId: state.branchId }) }));
 vi.mock("@/components/pms/PmsShared", async () => ({
   QueryState: (await import("@/components/common/StateSystem")).QueryState,
 }));
@@ -95,6 +96,7 @@ afterEach(() => {
   cleanup();
   state.receive = false;
   state.receiveOrder = false;
+  state.branchId = "property";
   state.metricsError = null;
 });
 function show() {
@@ -134,5 +136,11 @@ describe("inventory action visibility after the operating workflows", () => {
     expect(
       screen.getByText(/Select a single property to view inventory metrics/),
     ).toBeTruthy();
+  });
+  it("asks for a property instead of reporting that replenishment is clear across all properties", () => {
+    state.branchId = null;
+    show();
+    expect(screen.getByText("Select one property to see its reorder suggestions.")).toBeTruthy();
+    expect(screen.getByText("Select one property to see its open recommendations.")).toBeTruthy();
   });
 });

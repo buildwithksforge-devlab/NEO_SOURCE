@@ -45,7 +45,7 @@ export function useReorderSuggestions() {
   const { branchId } = useActivePropertyFilter();
   return useQuery({
     queryKey: ["inventory", "reorder", organizationId, branchId],
-    enabled: Boolean(organizationId),
+    enabled: Boolean(organizationId && branchId),
     queryFn: async () => {
       if (!branchId) {
         throw new Error("Select a single property to view reorder suggestions.");
@@ -178,9 +178,12 @@ export function useRaiseReorderRequest() {
         throw new Error("The recommendation belongs to another property. Refresh the stock position.");
       }
 
-      const { data: seq } = await guardedRpc(supabase, "next_document_number", {
+      const { data: seq, error: sequenceError } = await guardedRpc(supabase, "next_document_number", {
         _doc_type: "purchase-request",
+        _branch: branchId,
       });
+      if (sequenceError) throw sequenceError;
+      if (typeof seq !== "string" || !seq.trim()) throw new Error("A purchase request number could not be reserved for this property.");
 
       // One atomic canonical call: header and line are written together, so a
       // failed line can never leave an orphan request. The function itself
@@ -197,21 +200,15 @@ export function useRaiseReorderRequest() {
           input.justification ??
           `On hand ${Number(input.item["on_hand"] ?? 0)} against a minimum of ${Number(input.item["min_level"] ?? 0)}.`,
         _estimated_unit_price: Number(input.item["average_cost"] ?? 0) || 0,
-        ...(seq ? { _request_number: String(seq) } : {}),
+        _request_number: seq,
       });
       if (error) throw error;
-      const result = (data ?? {}) as Row;
-      if (result["duplicate"]) {
-        throw new Error(
-          "A draft purchase request already exists for this item — open Procurement to review or submit it.",
-        );
-      }
-      return String(requireSavedRecord(data, ["request_id"], "The purchase request was not saved.")["request_id"]);
+      const result = requireSavedRecord(data, ["request_id"], "The purchase request was not saved.");
+      return { requestId: String(result["request_id"]), duplicate: result["duplicate"] === true };
     },
-    onSuccess: () => {
-      toast.success(
-        "Draft purchase request raised — Procurement reviews before anything is ordered",
-      );
+    onSuccess: ({ duplicate }) => {
+      if (duplicate) toast.info("An open purchase request already exists for this item. Review it in Procurement.");
+      else toast.success("Draft purchase request raised — Procurement reviews before anything is ordered");
       return invalidateSupplyViews(qc);
     },
     onError: (e: Error) => toast.error(e.message),

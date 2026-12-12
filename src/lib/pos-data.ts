@@ -37,23 +37,15 @@ export function usePosStockAvailability(branchId: string | null | undefined, cha
     refetchInterval: 30_000,
     queryFn: async () => {
       type Availability = { menu_item_id: string; available: boolean; reason: string | null }[];
-      const [department, commitments] = await Promise.all([
-        guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
-          _branch: branchId, _channel: channel ?? null,
-        }),
-        guardedRpc<Availability>(
-          supabase, "neo_pos_menu_availability", { _branch: branchId },
-        ),
-      ]);
-      if (department.error && department.error.code !== "PGRST202") throw department.error;
-      if (commitments.error && !["PGRST202", "42883"].includes(commitments.error.code ?? "")) throw commitments.error;
-      if (department.error && commitments.error) throw department.error;
-      if ((!department.error && !Array.isArray(department.data)) ||
-          (!commitments.error && !Array.isArray(commitments.data))) {
+      const { data, error } = await guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
+        _branch: branchId, _channel: channel ?? null,
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) {
         throw new Error("Departmental stock availability could not be verified.");
       }
       const unavailable = new Map<string, string>();
-      for (const row of [...(commitments.data ?? []), ...(department.data ?? [])]) {
+      for (const row of data) {
         if (row.available === false) unavailable.set(row.menu_item_id, row.reason || "Out of stock");
       }
       return unavailable;

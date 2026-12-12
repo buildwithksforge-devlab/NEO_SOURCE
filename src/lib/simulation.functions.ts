@@ -9,9 +9,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SIMULATION_BRIDGE_CONTRACT,
   SIMULATION_BRIDGE_HEADER,
+  assertSimulationWorkspace,
   simulationConfigurationIssue,
   simulationConnectionActions,
   simulationRegistryIssue,
@@ -19,7 +21,23 @@ import {
 
 type Ctx = { supabase: unknown; userId: string };
 
-async function adminTenant(context: Ctx) {
+async function recoverInterruptedRuns(context: Ctx) {
+  // The recovery RPC is scoped to the caller's workspace and requires their
+  // administrator session. The server database credential has no staff scope.
+  const { error } = await (context.supabase as SupabaseClient)
+    .rpc("neo_simulation_recover_interrupted");
+  if (error) throw new Error("Interrupted Simulation runs could not be checked. Retry after verifying the Simulation database.");
+}
+
+function validateSimulationWorkspace(input: { workspaceId?: string } | undefined) {
+  const workspaceId = input?.workspaceId;
+  if (workspaceId != null && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+    throw new Error("The selected Simulation workspace is invalid. Reload Simulation Centre.");
+  }
+  return { workspaceId };
+}
+
+async function adminTenant(context: Ctx, expectedWorkspace?: string) {
   const client = context.supabase as {
     rpc: (fn: string) => Promise<{ data: unknown; error: unknown }>;
   };
@@ -31,6 +49,7 @@ async function adminTenant(context: Ctx) {
     throw new Error("The active workspace could not be verified.");
   if (authority.error || authority.data !== true)
     throw new Error("Only a workspace administrator can use the Simulation Centre.");
+  assertSimulationWorkspace(workspace.data, expectedWorkspace);
   return workspace.data;
 }
 
@@ -60,8 +79,9 @@ export const checkSimulationService = createServerFn({ method: "GET" })
 /** Creates the two isolated QA workspaces with their temporary staff accounts. */
 export const createTestEnvironment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const org = await adminTenant(context as unknown as Ctx);
+  .inputValidator(validateSimulationWorkspace)
+  .handler(async ({ context, data }) => {
+    const org = await adminTenant(context as unknown as Ctx, data.workspaceId);
     const runner = await import("./simulation/runner.server");
     const created = await runner.createEnvironment(await admin(), org, (context as unknown as Ctx).userId);
     return {
@@ -73,10 +93,18 @@ export const createTestEnvironment = createServerFn({ method: "POST" })
 /** Runs every suite against the active QA environments. */
 export const runSystemTest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const org = await adminTenant(context as unknown as Ctx);
+  .inputValidator(validateSimulationWorkspace)
+  .handler(async ({ context, data: input }) => {
+    const org = await adminTenant(context as unknown as Ctx, input.workspaceId);
     const supabaseAdmin = await admin();
+    await recoverInterruptedRuns(context as unknown as Ctx);
     const runner = await import("./simulation/runner.server");
+    const { data: activeRuns, error: activeRunError } = await supabaseAdmin
+      .from("neo_test_runs").select("run_ref")
+      .eq("control_org_id", org).eq("status", "running").limit(1);
+    if (activeRunError || !activeRuns) throw new Error("The active Simulation runs could not be checked.");
+    if (activeRuns.length > 0)
+      throw new Error("A Simulation run is still active for this workspace. Check Run history for its saved results.");
 
     const { data, error } = await supabaseAdmin
       .from("neo_test_environments")
@@ -105,9 +133,16 @@ type runnerRow = { id: string; kind: string; status: string };
 /** Removes the QA workspaces and their temporary accounts. */
 export const cleanTestEnvironment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const org = await adminTenant(context as unknown as Ctx);
+  .inputValidator(validateSimulationWorkspace)
+  .handler(async ({ context, data: input }) => {
+    const org = await adminTenant(context as unknown as Ctx, input.workspaceId);
     const supabaseAdmin = await admin();
+    await recoverInterruptedRuns(context as unknown as Ctx);
+    const activeRun = await supabaseAdmin.from("neo_test_runs").select("id")
+      .eq("control_org_id", org).eq("status", "running").limit(1);
+    if (activeRun.error || activeRun.data?.length !== 0) {
+      throw new Error("Test environments cannot be removed while a run is active or its status is unavailable.");
+    }
     const runner = await import("./simulation/runner.server");
     const { data, error } = await supabaseAdmin
       .from("neo_test_environments")

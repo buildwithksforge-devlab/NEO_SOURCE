@@ -141,9 +141,9 @@ export async function forwardManagedServiceRequest(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const deadline = managedRequestDeadline(
-    request.signal, operation.name === "runSystemTest" ? 180_000 : undefined,
-  );
+  const longSimulationAction = operation.name === "createTestEnvironment" || operation.name === "runSystemTest";
+  const deadline = managedRequestDeadline(request.signal,
+    operation.name === "runSystemTest" ? 300_000 : longSimulationAction ? 180_000 : undefined);
   try {
     if (simulationAction) {
       const health = await upstreamFetch.call(globalThis, `${ORIGIN}/_serverFn/${SIMULATION_HEALTH_ID}`, {

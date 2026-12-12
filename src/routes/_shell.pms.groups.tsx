@@ -228,7 +228,7 @@ function GroupDialog({ groupId, onClose }: { groupId: string | null; onClose: ()
               <RoomingTab groupId={groupId} />
             </TabsContent>
             <TabsContent value="deposit" className="pt-4">
-              <DepositTab groupId={groupId} />
+              <GroupDepositTab groupId={groupId} />
             </TabsContent>
             <TabsContent value="history" className="pt-4">
               <HistoryTab groupId={groupId} />
@@ -606,7 +606,7 @@ function RoomingTab({ groupId }: { groupId: string }) {
   );
 }
 
-function DepositTab({ groupId }: { groupId: string }) {
+export function GroupDepositTab({ groupId }: { groupId: string }) {
   const group = useGroupBooking(groupId);
   const deposit = useRecordGroupDeposit();
   const { can, isAdmin } = useAuth();
@@ -614,6 +614,8 @@ function DepositTab({ groupId }: { groupId: string }) {
   const [form, setForm] = useState({ amount: "", method: "bank-transfer", reference: "" });
   const g = group.data;
   const master = useGroupMasterFolio(groupId, g?.master_folio_id, g?.branch_id);
+  const recoveryOnly = Boolean(master.data && master.data.status !== "open") ||
+    ["cancelled", "canceled", "closed"].includes(g?.status ?? "");
   const currency = master.data?.currency ?? branches.find((branch) => branch.id === g?.branch_id)?.currency;
   const canPost = isAdmin || can("front-office", "groups", "edit") || can("pms", "write");
   const amount = Number(form.amount);
@@ -646,8 +648,10 @@ function DepositTab({ groupId }: { groupId: string }) {
 
       {canPost ? (
       <SectionCard
-        title="Record a deposit"
-        description="Use the receipt or provider reference so a retry can find the original deposit."
+        title={recoveryOnly ? "Find a posted deposit" : "Record a deposit"}
+        description={recoveryOnly
+          ? "Enter the original amount, method and receipt reference to find the posted deposit."
+          : "Use the receipt or provider reference so a retry can find the original deposit."}
       >
         <div className="grid gap-3 md:grid-cols-3">
           <Field
@@ -678,7 +682,7 @@ function DepositTab({ groupId }: { groupId: string }) {
         </div>
         <Button
           className="mt-4"
-          disabled={!g || Boolean(g.master_folio_id && (!master.data || master.data.status !== "open")) || !amountIsValid || !reference || reference.length > 120 || deposit.isPending}
+          disabled={!g || Boolean(g.master_folio_id && !master.data) || !amountIsValid || !reference || reference.length > 120 || deposit.isPending}
           onClick={() =>
             deposit.mutate({
               group: groupId,
@@ -688,7 +692,9 @@ function DepositTab({ groupId }: { groupId: string }) {
             }, { onSuccess: () => setForm({ amount: "", method: form.method, reference: "" }) })
           }
         >
-          {deposit.isPending ? "Posting deposit…" : "Post deposit"}
+          {deposit.isPending
+            ? (recoveryOnly ? "Finding deposit…" : "Posting deposit…")
+            : (recoveryOnly ? "Find deposit" : "Post deposit")}
         </Button>
         {deposit.data ? <p role="status" className="mt-3 text-sm text-muted-foreground">{deposit.data.duplicate ? "Original deposit found." : "Deposit saved."} <Link className="font-semibold underline" to="/pms/folios/$id" params={{ id: deposit.data.folio_id }}>View the master folio</Link></p> : null}
       </SectionCard>

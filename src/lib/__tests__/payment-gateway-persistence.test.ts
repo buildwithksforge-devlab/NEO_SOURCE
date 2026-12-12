@@ -186,6 +186,32 @@ describe("provider dispatch persistence", () => {
     });
   });
 
+  it("routes both the callback address and an immediate processor result through Horizon", async () => {
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_ENABLED", "true");
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED", "true");
+    mocks.request.mockReturnValue(new Request("https://neo-preview.invalid/_serverFn/dispatch"));
+    vi.stubGlobal("AbortSignal", class {});
+    const outbound = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: "approved", reference: "PROCESSOR-REF" }))
+      .mockResolvedValueOnce(Response.json({ ok: true, state: "confirmed" }));
+    vi.stubGlobal("fetch", outbound);
+    expect(await dispatch(database())).toMatchObject({ ok: true, state: "approved" });
+    expect(outbound).toHaveBeenCalledTimes(2);
+    const callback = JSON.parse(String(outbound.mock.calls[0]?.[1]?.body)).callback_url;
+    expect(callback).toMatch(/^https:\/\/horizon-prime-os\.lovable\.app\/api\/public\/payments\/callback\//);
+    expect(outbound.mock.calls[1]?.[0]).toBe(callback);
+    expect(JSON.parse(String(outbound.mock.calls[1]?.[1]?.body))).toEqual({
+      outcome: "approved", reference: "PROCESSOR-REF", detail: null,
+    });
+  });
+
+  it("keeps an attempt pending when the processor returns an ambiguous HTTP error", async () => {
+    const supabase = database();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+    expect(await dispatch(supabase)).toMatchObject({ ok: false, reason: "provider_outcome_unknown", state: "pending" });
+    expect(supabase.rpc).toHaveBeenCalledWith("neo_payment_intent_mark_sent", expect.objectContaining({ _failed: false }));
+  });
+
   it("keeps a transport failure uncertain when its state cannot be saved", async () => {
     const supabase = database({
       neo_payment_intent_mark_sent: { data: null, error: { message: "synthetic write failure" } },

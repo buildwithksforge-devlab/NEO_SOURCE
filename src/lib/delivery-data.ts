@@ -18,6 +18,7 @@ import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { useDataScope } from "@/lib/data-scope";
 import { useScopedRealtime } from "@/lib/realtime-scope";
 import { invokeRpc, isRpcAccessError } from "@/lib/rpc-telemetry";
+import { paymentMethod } from "@/lib/payment-methods";
 
 /** Audit wrapper that supplies tenant + actor context from the session. */
 function useAudit() {
@@ -2132,8 +2133,8 @@ export function useRecordDeliveryPayment() {
       destinationAccountId?: string | null;
     }) => {
       guardPreview();
-      if (input.method.trim().toLowerCase() === "mpesa") {
-        throw new Error("Delivery M-Pesa requires the existing verified STK collection flow. Do not confirm payment manually.");
+      if (paymentMethod(input.method)?.kind === "provider") {
+        throw new Error("Delivery provider payments require the original verified collection.");
       }
       const { data, error } = await guardedRpc(sb, "neo_delivery_record_payment_v2", {
         _order: input.orderId,

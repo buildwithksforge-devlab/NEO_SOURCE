@@ -178,7 +178,15 @@ describe("saved supply-chain result boundaries", () => {
   });
 });
 describe("replenishment saved request evidence",()=>{
- it("rejects a missing saved request ID",async()=>{m.rpc.mockResolvedValue({data:{},error:null});await expect(mutation(useRaiseReorderRequest()).mutationFn({item:{id},quantity:2})).rejects.toThrow("not saved");});
+ it("reserves a property number and rejects a missing saved request ID",async()=>{
+   m.rpc.mockResolvedValueOnce({data:"PR-1",error:null}).mockResolvedValueOnce({data:{},error:null});
+   await expect(mutation(useRaiseReorderRequest()).mutationFn({item:{id},quantity:2})).rejects.toThrow("not saved");
+   expect(m.rpc.mock.calls[0]).toEqual(expect.arrayContaining(["next_document_number", expect.objectContaining({_branch:expect.any(String)})]));
+ });
+ it("returns the existing draft from an idempotent reorder retry",async()=>{
+   m.rpc.mockResolvedValueOnce({data:"PR-1",error:null}).mockResolvedValueOnce({data:{request_id:id,duplicate:true},error:null});
+   await expect(mutation(useRaiseReorderRequest()).mutationFn({item:{id},quantity:2})).resolves.toEqual({requestId:id,duplicate:true});
+ });
  it("rejects nonfinite request quantities before any database call",async()=>{await expect(mutation(useRaiseReorderRequest()).mutationFn({item:{id},quantity:Infinity})).rejects.toThrow("finite positive");expect(m.rpc).not.toHaveBeenCalled();});
 });
 describe("connected supply and Finance view refresh", () => {

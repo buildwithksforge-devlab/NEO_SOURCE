@@ -9,11 +9,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CriticalFailure, NotConfigured, Recorder, Skipped, denial } from "./harness.server";
-import type { TestEnvironment } from "./environment.server";
+import { SIMULATION_OPENING_FLOAT, TEST_CHICKEN_KG_PER_PORTION, type TestEnvironment } from "./environment.server";
 import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
-import type { PaymentTrace } from "@/lib/cash-routing";
+import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
+import type { PaymentTrace, ShiftReconciliation } from "@/lib/cash-routing";
+import { assertQuotationSubmitted, assertRfqCreated } from "@/lib/supplier-quotation-workflow";
 
 type Client = SupabaseClient;
 
@@ -27,6 +29,7 @@ export type SuiteContext = {
   rec: Recorder;
   state: Record<string, string>;
 };
+
 
 const today = () => new Date().toISOString().slice(0, 10);
 const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -91,21 +94,32 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
   });
 
   await rec.run("Guest → Reservation", 1, "reservation.created", "Reservation is created and is repeat-safe", async (t) => {
+    const arrival = today();
+    const departure = plusDays(1);
+    const quote = (await expectOk(reception, "pms_quote_rate", {
+      _rate_plan: ctx.a.seed["ratePlanId"], _arrival: arrival, _departure: departure, _adults: 2, _children: 0,
+    })) as { ok?: boolean; nights?: number; nightly_rate?: number; tax_amount?: number; total_amount?: number } | null;
+    t.must("one night at KES 10,000 plus KES 1,600 tax quotes KES 11,600",
+      quote?.ok === true && Number(quote.nights) === 1 && Number(quote.nightly_rate) === 10000 &&
+      Number(quote.tax_amount) === 1600 && Number(quote.total_amount) === 11600, 11600, quote?.total_amount);
     const payload = {
       branch_id: ctx.a.branchId,
       customer_id: ctx.state["customerId"],
       booking_source: "direct",
       reservation_type: "individual",
-      arrival_date: today(),
-      departure_date: plusDays(1),
+      arrival_date: arrival,
+      departure_date: departure,
+      nights: quote?.nights,
       adults: 2,
       children: 0,
       room_type_id: ctx.a.seed["roomTypeId"],
       rate_plan_id: ctx.a.seed["ratePlanId"],
-      nightly_rate: 10000,
-      tax_amount: 1600,
-      total_amount: 11600,
-      balance: 11600,
+      nightly_rate: quote?.nightly_rate,
+      rate_source: "rate-plan",
+      rate_quoted_amount: quote?.nightly_rate,
+      tax_amount: quote?.tax_amount,
+      total_amount: quote?.total_amount,
+      balance: quote?.total_amount,
       status: "tentative",
     };
     const key = `${ctx.runRef}-reservation`;
@@ -115,14 +129,24 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
     })) as { ok: boolean; id: string; confirmation_number: string; idempotent: boolean };
     t.must("reservation created", first?.ok === true);
     t.must("confirmation number issued", Boolean(first.confirmation_number));
-    ctx.state["reservationId"] = first.id;
     ctx.rec.artifact("reservations", first.id);
 
     const repeat = (await expectOk(reception, "neo_reservation_create", {
       _payload: payload,
       _idempotency_key: key,
     })) as { idempotent: boolean; id: string };
-    t.check("repeating the same request does not duplicate", repeat.idempotent === true && repeat.id === first.id);
+    t.must("repeating the same request does not duplicate", repeat.idempotent === true && repeat.id === first.id);
+    const { data: saved, error: savedError } = await reception.from("reservations")
+      .select("nights, nightly_rate, tax_amount, total_amount, balance, deposit_paid")
+      .eq("id", first.id).eq("branch_id", ctx.a.branchId).single();
+    if (savedError) throw new Error(savedError.message);
+    t.must("the reservation saves the quote and full unpaid booking balance", Number(saved?.nights) === 1 &&
+      Number(saved?.nightly_rate) === Number(quote?.nightly_rate) && Number(saved?.tax_amount) === Number(quote?.tax_amount) &&
+      Number(saved?.total_amount) === Number(quote?.total_amount) && Number(saved?.balance) === Number(quote?.total_amount) &&
+      Number(saved?.deposit_paid) === 0);
+    ctx.state["reservationId"] = first.id;
+    t.note("booking_total", saved?.total_amount);
+    t.note("booking_balance", saved?.balance);
     t.note("confirmation_number", first.confirmation_number);
     t.note("reservation_id", first.id);
   });
@@ -204,9 +228,53 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   const { rec } = ctx;
   const waiter = client(ctx, "waiter");
   const chef = client(ctx, "chef");
+  const drinks = ["bar", "coffee"].filter((outlet) => ctx.a.seed[`${outlet}MenuItemId`]);
+
+  await rec.run("Restaurant → Kitchen → Stock", 2, "order.menu_visible", "Waiter sees the published item and its stock status", async (t) => {
+    const [catalogue, departmentStock] = await Promise.all([
+      expectOk(waiter, "neo_menu_catalogue", { _branch: ctx.a.branchId, _include_drafts: false }),
+      expectOk(waiter, "neo_pos_department_menu_availability", { _branch: ctx.a.branchId, _channel: "dine-in" }),
+    ]);
+    const rows = catalogue as {
+      id: string; station_id: string | null; menu_outlet: string | null;
+      availability: string; publish_status: string;
+    }[];
+    const menu = selectStaffPosCatalogue(rows, "dine-in");
+    const item = menu.find((entry) => entry.id === ctx.a.seed["menuItemId"]);
+    t.must("published item is visible on the restaurant bill", Boolean(item));
+    t.must("item routes to the hot kitchen", item?.station_id === ctx.a.seed["hotKitchenStationId"]);
+    t.must("menu status permits sales", item?.availability === "available", "available", item?.availability);
+
+    const shortages = departmentStock as {
+      menu_item_id: string; available: boolean; reason: string | null;
+    }[];
+    const issue = shortages.find((entry) => entry.menu_item_id === item?.id && entry.available === false);
+    t.must("station stock permits one sale", !issue, null, issue?.reason ?? null);
+    for (const outlet of drinks) {
+      const drink = menu.find((entry) => entry.id === ctx.a.seed[`${outlet}MenuItemId`]);
+      t.must(`waiter can sell the published ${outlet} item on the same bill`,
+        drink?.menu_outlet === outlet && drink.availability === "available" &&
+        drink.station_id === ctx.a.seed[`${outlet}StationId`] &&
+        !shortages.some((entry) => entry.menu_item_id === drink.id && !entry.available));
+    }
+  });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "order.created", "Waitress raises a restaurant order", async (t) => {
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
+    let tableId: string | undefined;
+    if (ctx.a.seed["restaurantAreaId"]) {
+      const { data: table, error: tableError } = await ctx.admin.from("restaurant_tables").insert({
+        organization_id: ctx.a.orgId, branch_id: ctx.a.branchId, area_id: ctx.a.seed["restaurantAreaId"],
+        code: `TEST-${ctx.runRef}`, name: "TEST Mixed Order Table", capacity: 2,
+        assigned_waiter_id: waiterAccount.userId,
+      }).select("id").single();
+      if (tableError || !table) throw new Error(`Could not set up the test table: ${tableError?.message ?? "missing table"}`);
+      tableId = table.id;
+      ctx.rec.artifact("restaurant_tables", table.id);
+      const { data: visible, error: accessError } = await waiter.from("restaurant_tables")
+        .select("id").eq("id", tableId!).maybeSingle();
+      t.must("the waiter can open their table at the test property", visible?.id === tableId && !accessError);
+    }
     const { data, error } = await waiter
       .from("pos_orders")
       .insert({
@@ -214,66 +282,77 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
         branch_id: ctx.a.branchId,
         order_number: `TEST-${ctx.runRef}-POS`,
         order_type: "dine-in",
-        order_source: "waiter",
-        station_id: ctx.a.seed["restaurantStationId"] ?? null,
-        folio_id: ctx.state["folioId"] ?? null,
-        room_id: ctx.a.seed["roomId"],
-        customer_id: ctx.state["customerId"] ?? null,
+        order_source: "waiter-pos",
+        ...(tableId ? { table_id: tableId } : {}),
         waiter_id: waiterAccount.userId,
         guest_count: 2,
-        status: "confirmed",
-        payment_status: "unpaid",
-        subtotal: 1200,
-        tax_total: 192,
-        grand_total: 1392,
-        currency: "KES",
         created_by: waiterAccount.userId,
       } as never)
       .select("id")
       .single();
     if (error) throw new Error(`The waitress could not raise an order: ${error.message}`);
     const orderId = (data as { id: string }).id;
-    ctx.state["posOrderId"] = orderId;
     ctx.rec.artifact("pos_orders", orderId);
 
-    const { error: lineError } = await waiter.from("pos_order_items").insert({
+    const lines = [{
+      menuItemId: ctx.a.seed["menuItemId"], stationId: ctx.a.seed["hotKitchenStationId"],
+      name: "TEST Grilled Chicken", price: 1200,
+    }, ...drinks.map((outlet) => ({
+      menuItemId: ctx.a.seed[`${outlet}MenuItemId`], stationId: ctx.a.seed[`${outlet}StationId`],
+      name: outlet === "bar" ? "TEST Bottled Drink" : "TEST Cold Brew Bottle",
+      price: outlet === "bar" ? 300 : 250,
+    }))];
+    const { error: lineError } = await waiter.from("pos_order_items").insert(lines.map((line) => ({
       organization_id: ctx.a.orgId,
       order_id: orderId,
-      menu_item_id: ctx.a.seed["menuItemId"],
-      station_id: ctx.a.seed["hotKitchenStationId"] ?? null,
-      item_name: "TEST Grilled Chicken",
+      menu_item_id: line.menuItemId,
+      station_id: line.stationId ?? null,
+      item_name: line.name,
       quantity: 1,
-      unit_price: 1200,
+      unit_price: line.price,
       tax_rate: 16,
-      tax_amount: 192,
-      line_total: 1392,
-      status: "sent",
+      tax_amount: Math.round(line.price * 16 / 116 * 100) / 100,
+      line_total: line.price,
+      status: "draft",
       created_by: waiterAccount.userId,
-    } as never);
+    })) as never);
     if (lineError) throw new Error(`Order line failed: ${lineError.message}`);
+    ctx.state["posOrderId"] = orderId;
     t.must("order stored", Boolean(orderId));
     t.note("pos_order_id", orderId);
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.routed", "The order reaches the correct kitchen station", async (t) => {
-    await expectOk(waiter, "neo_pos_send_to_kitchen", { _order: ctx.state["posOrderId"], _attempt: crypto.randomUUID() });
-    const { data } = await ctx.admin
+    if (!ctx.state["posOrderId"]) throw new Skipped("Blocked by order.created. No order line was saved.");
+    const sendArgs = { _order: ctx.state["posOrderId"], _attempt: crypto.randomUUID() };
+    await expectOk(waiter, "neo_pos_send_to_kitchen", sendArgs);
+    await expectOk(waiter, "neo_pos_send_to_kitchen", sendArgs);
+    const { data, error } = await ctx.admin
       .from("station_tickets")
       .select("id, station_id, status")
-      .eq("order_id", ctx.state["posOrderId"]!);
+      .eq("order_id", ctx.state["posOrderId"]!).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId);
+    if (error) throw new Error(`Could not read the routed station tickets: ${error.message}`);
     const tickets = (data ?? []) as { id: string; station_id: string; status: string }[];
-    t.must("a station ticket exists", tickets.length > 0);
-    t.must(
-      "ticket routed to the hot kitchen station",
-      tickets.every((x) => x.station_id === ctx.a.seed["hotKitchenStationId"]),
-      ctx.a.seed["hotKitchenStationId"],
-      tickets.map((x) => x.station_id),
-    );
-    ctx.state["ticketId"] = tickets[0]!.id;
-    t.note("station_ticket_id", tickets[0]!.id);
+    const routes = [["ticketId", ctx.a.seed["hotKitchenStationId"], ctx.a.seed["menuItemId"]], ...drinks.map(
+      (outlet) => [`${outlet}TicketId`, ctx.a.seed[`${outlet}StationId`], ctx.a.seed[`${outlet}MenuItemId`]],
+    )];
+    t.must("send replay leaves exactly one ticket per station", tickets.length === routes.length);
+    for (const [key, stationId, menuItemId] of routes) {
+      const ticket = tickets.find((entry) => entry.station_id === stationId);
+      t.must(`${key} is routed to the configured station`, Boolean(ticket));
+      const { data: line, error: lineError } = await ctx.admin.from("station_ticket_items")
+        .select("order_item_id, pos_order_items(menu_item_id)").eq("ticket_id", ticket!.id).single();
+      if (lineError) throw new Error(`Each station must receive only its own line: ${lineError.message}`);
+      const orderLine = (line as unknown as { pos_order_items: { menu_item_id: string } | null }).pos_order_items;
+      t.must("the station received its own menu item", orderLine?.menu_item_id === menuItemId);
+      ctx.state[key!] = ticket!.id;
+      ctx.state[`${key}OrderLineId`] = String(line!.order_item_id);
+      t.note(key!, ticket!.id);
+    }
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.chef_sees", "The chef sees the ticket in their queue", async (t) => {
+    if (!ctx.state["ticketId"]) throw new Skipped("Blocked by kds.routed. No kitchen ticket was routed.");
     const { data, error } = await rpc(chef, "neo_kitchen_queue", {
       _branch: ctx.a.branchId,
       _station: ctx.a.seed["hotKitchenStationId"],
@@ -301,6 +380,7 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.prepared", "Preparation runs through to ready", async (t) => {
+    if (!ctx.state["ticketId"]) throw new Skipped("Blocked by kds.routed. No kitchen ticket was routed.");
     const { data: items } = await ctx.admin
       .from("station_ticket_items")
       .select("id, status")
@@ -310,43 +390,202 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
 
     const before = await stockOnHand(ctx);
     for (const item of list) {
-      const { error: acceptError } = await rpc(chef, "neo_kitchen_item_transition", {
+      await expectOk(chef, "neo_kitchen_item_transition", {
         _item: item.id,
         _to: "accepted",
         _reason: "System test",
       });
-      t.note("accept_error", acceptError?.message ?? null);
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "preparing", _reason: "System test" });
       await expectOk(chef, "neo_kitchen_item_transition", { _item: item.id, _to: "ready", _reason: "System test" });
     }
-    const { data: after } = await ctx.admin
+    const { data: after, error: readyError } = await ctx.admin
       .from("station_ticket_items")
       .select("status")
       .eq("ticket_id", ctx.state["ticketId"]!);
+    if (readyError) throw new Error(`Ready tickets could not be read: ${readyError.message}`);
+    const ready = (after ?? []) as { status: string }[];
     t.must(
       "every item is ready",
-      ((after ?? []) as { status: string }[]).every((x) => /ready|collected|served/i.test(x.status)),
+      ready.length === list.length && ready.every((x) => /ready|collected|served/i.test(x.status)),
     );
 
     // Stock leaves the store when the food is served, not when it is plated.
     const waiterClient = ctx.clientsA.get("waiter")!;
     for (const item of list) {
-      const { error: serveError } = await rpc(waiterClient, "neo_kitchen_item_transition", {
+      await expectOk(waiterClient, "neo_kitchen_item_transition", {
         _item: item.id,
         _to: "served",
         _reason: "System test",
       });
-      t.note("serve_error", serveError?.message ?? null);
     }
 
     const now = await stockOnHand(ctx);
     ctx.state["stockAfterSale"] = String(now);
-    t.check("recipe consumption reduced the store stock", now < before, `< ${before}`, now);
+    const expected = before - TEST_CHICKEN_KG_PER_PORTION;
+    t.must("serving deducted exactly one portion from the mapped store", Math.abs(now - expected) < 0.000001, expected, now);
+    ctx.state["kitchenServiceCompleted"] = "true";
     t.note("stock_before", before);
     t.note("stock_after", now);
   });
 
+  await rec.run("Restaurant → Kitchen → Stock", 2, "kds.mixed_drinks", "Bar and coffee serve their lines from their own stores", async (t) => {
+    if (drinks.length !== 2) throw new NotConfigured("Create a fresh QA environment with Bar and Coffee fixtures for mixed bills.");
+    if (!ctx.state["barTicketId"] || !ctx.state["coffeeTicketId"]) throw new Skipped("Blocked by kds.routed. Beverage tickets were not verified.");
+    for (const outlet of drinks) {
+      const ticketId = ctx.state[`${outlet}TicketId`]!;
+      const stationId = ctx.a.seed[`${outlet}StationId`]!;
+      const worker = client(ctx, outlet === "bar" ? "bar_attendant" : "barista");
+      const queue = outlet === "bar"
+        ? await expectOk(worker, "neo_bar_queue", { _branch: ctx.a.branchId, _view: "live", _scope: "all" })
+        : await expectOk(worker, "neo_kitchen_queue", { _branch: ctx.a.branchId, _station: stationId, _view: "live" });
+      const otherTicket = ctx.state[outlet === "bar" ? "coffeeTicketId" : "barTicketId"];
+      const visible = JSON.stringify(queue ?? []);
+      t.must(`${outlet} worker sees their ticket only`,
+        visible.includes(ticketId) && !visible.includes(ctx.state["ticketId"]!) && !visible.includes(otherTicket!));
+      const { data: line, error } = await ctx.admin.from("station_ticket_items")
+        .select("id").eq("ticket_id", ticketId).single();
+      if (error || !line) throw new Error(`Could not read the ${outlet} ticket line: ${error?.message ?? "missing line"}`);
+      const stockId = ctx.a.seed[`${outlet}StockItemId`]!;
+      const storeId = ctx.a.seed[`${outlet}StoreId`]!;
+      const before = await stockOnHand(ctx, stockId, storeId);
+      if (outlet === "bar") {
+        await expectOk(worker, "neo_bar_accept_ticket", { _ticket: ticketId });
+        for (const to of ["preparing", "ready"]) {
+          await expectOk(worker, "neo_bar_advance_ticket", { _ticket: ticketId, _to: to, _reason: "System test" });
+        }
+      } else {
+        for (const to of ["accepted", "preparing", "ready"]) {
+          await expectOk(worker, "neo_kitchen_item_transition", { _item: line.id, _to: to, _reason: "System test" });
+        }
+      }
+      await expectOk(waiter, "neo_kitchen_item_transition", { _item: line.id, _to: "served", _reason: "System test" });
+      const after = await stockOnHand(ctx, stockId, storeId);
+      t.must(`${outlet} deducted one unit from its configured store`, after === before - 1, before - 1, after);
+      ctx.state[`${outlet}StockAfterSale`] = String(after);
+      t.note(`${outlet}_store`, storeId);
+    }
+    ctx.state["mixedServiceCompleted"] = "true";
+  });
+
+  await rec.run("Restaurant → Kitchen → Stock", 2, "order.cash_reconciled", "The same restaurant bill settles once and reconciles", async (t) => {
+    if (drinks.length !== 2) throw new NotConfigured("The linked bill requires both Bar and Coffee fixtures. Use a fresh QA environment.");
+    const orderId = ctx.state["posOrderId"];
+    if (!orderId || !ctx.state["kitchenServiceCompleted"] || !ctx.state["mixedServiceCompleted"])
+      throw new Skipped("Complete service and verify the stock deduction before settling this bill.");
+    const cashier = client(ctx, "cashier");
+    const cashierId = ctx.a.accounts.find((account) => account.key === "cashier")!.userId;
+    const { data: bill, error: billError } = await cashier.from("pos_orders")
+      .select("grand_total,paid_total,payment_status,status").eq("id", orderId).single();
+    if (billError || !bill) throw new Error(`Cashier could not open the same bill: ${billError?.message ?? "missing bill"}`);
+    const total = Number(bill.grand_total);
+    t.must("the served bill is unpaid and has a positive total", Number.isFinite(total) && total > 0 && Number(bill.paid_total) === 0 && bill.status === "served");
+    const readTill = async () => {
+      const { data, error } = await ctx.admin.from("pos_shifts").select("id")
+        .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+        .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
+      if (error) throw new Error(`Could not read the test cashier's till: ${error.message}`);
+      return data?.id as string | undefined;
+    };
+    let shiftId = await readTill();
+    if (!shiftId) {
+      await expectOk(cashier, "cash_open_shift", { _branch: ctx.a.branchId, _station: null, _float: SIMULATION_OPENING_FLOAT });
+      shiftId = await readTill();
+    }
+    if (!shiftId) throw new Error("The cashier has no open till at this property.");
+    const reconcile = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
+    const before = await reconcile();
+    const requestPayment = async () => (await expectOk(waiter, "neo_cash_request_pos_payment", {
+      _order: orderId, _amount: total, _tendered: total,
+      _reference: `TEST-${ctx.runRef}-POS-CASH`, _notes: "Simulation cash",
+      _idempotency_key: `${ctx.runRef}-same-pos-bill`,
+    })) as { status?: string; request_id?: string; assigned_cashier_id?: string };
+    const request = await requestPayment();
+    if (request.status !== "pending" || !request.request_id || request.assigned_cashier_id !== cashierId) {
+      throw new Error("The waiter's bill did not route to the assigned cashier's open till.");
+    }
+    t.note("cash_request_id", request.request_id);
+    const { data: inboxRequest, error: inboxError } = await cashier.from("cash_payment_requests")
+      .select("id,source_record_id,assigned_shift_id,amount")
+      .eq("organization_id", ctx.a.orgId).eq("assigned_cashier_id", cashierId).eq("status", "pending")
+      .eq("id", request.request_id).single();
+    if (inboxError) throw new Error(`The cashier could not read the request in their till inbox: ${inboxError.message}`);
+    t.must("the cashier's inbox shows this bill on the same till", inboxRequest?.source_record_id === orderId &&
+      inboxRequest.assigned_shift_id === shiftId && Number(inboxRequest.amount) === total);
+    const pendingReplay = await requestPayment();
+    t.must("the waiter retries the same pending request", pendingReplay.status === "pending" && pendingReplay.request_id === request.request_id);
+    const pendingShift = await reconcile();
+    t.must("a pending request does not collect cash", Number(pendingShift.expected_cash) === Number(before.expected_cash) &&
+      !pendingShift.pos_receipts.some((entry) => entry.order_id === orderId));
+    const confirm = async () => (await expectOk(cashier, "neo_cash_confirm_receipt", {
+      _request: request.request_id,
+    })) as { status?: string; request_id?: string; payment_id?: string; receipt_number?: string };
+    const receipt = await confirm();
+    if (receipt.status !== "confirmed" || !receipt.payment_id || !receipt.receipt_number) {
+      throw new Error("The cashier did not receive a confirmed POS receipt.");
+    }
+    const replay = await confirm();
+    t.must("the cashier retries the same request and receives the same receipt", receipt.request_id === request.request_id &&
+      replay.request_id === request.request_id && replay.payment_id === receipt.payment_id && replay.receipt_number === receipt.receipt_number);
+    const { data: paid, error: paidError } = await cashier.from("pos_orders")
+      .select("paid_total,payment_status").eq("id", orderId).single();
+    if (paidError) throw new Error(paidError.message);
+    t.must("the bill balance is zero", paid?.payment_status === "paid" && Number(paid?.paid_total) === total);
+    const shift = await reconcile();
+    const entries = shift.pos_receipts.filter((row) => row.order_id === orderId);
+    const shiftReceipt = entries[0];
+    t.must("one receipt on the cashier shift matches the bill and payment",
+      entries.length === 1 && shiftReceipt?.payment_id === receipt.payment_id &&
+      shiftReceipt?.receipt_number === receipt.receipt_number && Number(shiftReceipt?.amount) === total);
+    t.must("cash reconciliation increased by exactly the bill total",
+      Math.round((Number(shift.expected_cash) - Number(before.expected_cash)) * 100) === Math.round(total * 100));
+    const { data: journals, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id,journal_number,status,total_debit,total_credit")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", orderId).eq("source_document_type", "pos_order:revenue").eq("status", "posted");
+    if (journalError) throw new Error(journalError.message);
+    const journal = journals?.[0];
+    t.must("a unique posted sales journal balances to the bill",
+      journals?.length === 1 && Number(journal?.total_debit) === total && Number(journal?.total_credit) === total);
+    const register = await expectOk(client(ctx, "accountant"), "neo_journal_register", {
+      _branch: ctx.a.branchId, _status: "posted",
+    }) as { id: string; source_document_id: string; source_document_type: string }[];
+    t.must("Finance can see the same posted journal on its register", register.some((entry) =>
+      entry.id === journal?.id && entry.source_document_id === orderId && entry.source_document_type === "pos_order:revenue"));
+
+    const stockLines = [{ ticket: "ticketId", item: ctx.a.seed["stockItemId"], store: ctx.a.seed["storeLocationId"], quantity: TEST_CHICKEN_KG_PER_PORTION },
+      ...drinks.map((outlet) => ({ ticket: `${outlet}TicketId`, item: ctx.a.seed[`${outlet}StockItemId`],
+        store: ctx.a.seed[`${outlet}StoreId`], quantity: 1 }))];
+    const lineIds = stockLines.map(({ ticket }) => ctx.state[`${ticket}OrderLineId`]!);
+    const { data: movements, error: movementError } = await ctx.admin.from("stock_movements")
+      .select("id,reference_id,stock_item_id,location_id,quantity")
+      .eq("organization_id", ctx.a.orgId).eq("reference_type", "pos_order_item")
+      .in("reference_id", lineIds);
+    if (movementError) throw new Error(`Could not verify this bill's stock movements: ${movementError.message}`);
+    for (const [index, stock] of stockLines.entries()) {
+      const linked = movements?.filter((movement) => movement.reference_id === lineIds[index]) ?? [];
+      const movement = linked[0];
+      t.must(`${stock.ticket} has one stock movement for its bill line and configured store`,
+        linked.length === 1 && movement !== undefined && movement.stock_item_id === stock.item && movement.location_id === stock.store &&
+        Number(movement.quantity) === -stock.quantity);
+      t.note(`${stock.ticket}_stock_movement`, movement?.id);
+    }
+    t.must("payment replay did not deduct kitchen stock again", await stockOnHand(ctx) === Number(ctx.state["stockAfterSale"]));
+    for (const outlet of drinks) {
+      t.must(`payment replay did not deduct ${outlet} stock again`,
+        await stockOnHand(ctx, ctx.a.seed[`${outlet}StockItemId`], ctx.a.seed[`${outlet}StoreId`]) === Number(ctx.state[`${outlet}StockAfterSale`]));
+    }
+    t.note("order_id", orderId);
+    t.note("payment_id", receipt.payment_id);
+    t.note("receipt_number", receipt.receipt_number);
+    t.note("journal_id", journal?.id);
+    t.note("journal_number", journal?.journal_number);
+    t.note("shift_id", shiftId);
+    ctx.state["linkedCollectionShiftId"] = shiftId;
+    ctx.state["linkedPosReceiptId"] = receipt.payment_id;
+  });
+
   await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waitress is told the food is ready", async (t) => {
+    if (!ctx.state["kitchenServiceCompleted"]) throw new Skipped("Blocked by kds.prepared. No completed preparation was verified.");
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
     const { data } = await ctx.admin
       .from("notifications")
@@ -363,14 +602,18 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
   });
 }
 
-async function stockOnHand(ctx: SuiteContext): Promise<number> {
-  const { data } = await ctx.admin
+async function stockOnHand(ctx: SuiteContext, stockId = ctx.a.seed["stockItemId"], storeId = ctx.a.seed["storeLocationId"]): Promise<number> {
+  const { data, error } = await ctx.admin
     .from("stock_levels")
     .select("quantity_on_hand")
-    .eq("stock_item_id", ctx.a.seed["stockItemId"]!)
-    .eq("location_id", ctx.a.seed["storeLocationId"]!)
+    .eq("organization_id", ctx.a.orgId)
+    .eq("stock_item_id", stockId!)
+    .eq("location_id", storeId!)
     .maybeSingle();
-  return Number((data as { quantity_on_hand: number } | null)?.quantity_on_hand ?? 0);
+  if (error) throw new Error(`Test store stock could not be read: ${error.message}`);
+  const balance = (data as { quantity_on_hand: number | string | null } | null)?.quantity_on_hand;
+  if (balance == null || !Number.isFinite(Number(balance))) throw new Error("The test item has no valid stock balance in its recorded store.");
+  return Number(balance);
 }
 
 /* ------------------------------------------------------------------ TEST 3 */
@@ -379,13 +622,19 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
   const { rec } = ctx;
   const storekeeper = client(ctx, "storekeeper");
   const procurement = client(ctx, "procurement");
+  const stocked = 1;
+  const requested = 20;
+  const shortage = requested - stocked;
 
   await rec.run("Shortage → Procurement", 3, "shortage.detected", "A controlled shortage is detected by the low stock scan", async (t) => {
-    await ctx.admin
+    const { error: setupError } = await ctx.admin
       .from("stock_levels")
-      .update({ quantity_on_hand: 1 } as never)
+      .update({ quantity_on_hand: stocked } as never)
+      .eq("organization_id", ctx.a.orgId)
       .eq("stock_item_id", ctx.a.seed["stockItemId"]!)
       .eq("location_id", ctx.a.seed["storeLocationId"]!);
+    if (setupError) throw new Error(`Could not set up the QA shortage: ${setupError.message}`);
+    t.must("the controlled balance is recorded in the QA store", await stockOnHand(ctx) === stocked);
     t.note("setup", "Stock deliberately reduced to 1 kg against a reorder point of 5 kg.");
 
     const { data, error } = await rpc(storekeeper, "neo_stores_low_stock_scan", { _branch: ctx.a.branchId });
@@ -395,55 +644,87 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     t.must("the shortage is reported", Number(scan.items_below_minimum ?? 0) > 0, "> 0", scan.items_below_minimum);
   });
 
-  await rec.run("Shortage → Procurement", 3, "requisition.raised", "A purchase requisition is raised and submitted", async (t) => {
-    const account = ctx.a.accounts.find((x) => x.key === "procurement")!;
-    const { data, error } = await procurement
-      .from("purchase_requests")
-      .insert({
-        organization_id: ctx.a.orgId,
-        branch_id: ctx.a.branchId,
-        department_id: ctx.a.seed["kitchenDepartmentId"] ?? null,
-        request_number: `TEST-${ctx.runRef}-PR`,
-        title: `TEST replenishment ${ctx.runRef}`,
-        status: "draft",
-        priority: "normal",
-        source: "system-test",
-        needed_by: plusDays(2),
-        justification: "System test controlled shortage",
-        requested_by: account.userId,
-      } as never)
-      .select("id")
-      .single();
-    if (error) throw new Error(`Requisition could not be raised: ${error.message}`);
-    const requestId = (data as { id: string }).id;
+  await rec.run("Shortage → Procurement", 3, "requisition.raised", "The department submits and Stores issues part of the requisition", async (t) => {
+    const headChef = ctx.clientsA.get("head_chef");
+    const destination = ctx.a.seed["requisitionDestinationId"];
+    const department = ctx.a.seed["kitchenDepartmentId"];
+    if (!headChef || !destination || !department) throw new NotConfigured("Create a fresh isolated pair to test the departmental store transfer.");
+    const requisition = (await expectOk(headChef, "neo_department_requisition_create", {
+      _branch: ctx.a.branchId, _department: department, _destination: destination,
+      _required_date: plusDays(2), _priority: "normal", _reason: `System test shortage ${ctx.runRef}`,
+      _lines: [{ stock_item_id: ctx.a.seed["stockItemId"], description: "TEST Chicken Fillet", quantity_requested: requested, unit: "kg" }],
+    })) as { ok?: boolean; requisition_id?: string; request_number?: string; status?: string };
+    if (!requisition.ok || !requisition.requisition_id || !requisition.request_number) throw new Error("The department did not receive a requisition.");
+    const requisitionId = requisition.requisition_id;
+    const reference = requisition.request_number;
+    ctx.rec.artifact("internal_requisitions", requisitionId);
+
+    if (requisition.status === "pending-supervisor") {
+      await expectOk(client(ctx, "owner"), "req_approve", { _requisition: requisitionId, _stage: "supervisor", _lines: [] });
+    }
+    const { data: line, error: lineError } = await storekeeper.from("internal_requisition_lines")
+      .select("id, quantity_requested, unit").eq("requisition_id", requisitionId).eq("stock_item_id", ctx.a.seed["stockItemId"]).single();
+    if (lineError || !line) throw new Error(`Requisition line failed: ${lineError?.message ?? "missing line"}`);
+    t.must("the department requests the exact item, quantity and unit", Number(line.quantity_requested) === requested && line.unit === "kg");
+    const { data: visible, error: queueError } = await storekeeper.from("internal_requisitions")
+      .select("id,status,destination_location_id").eq("id", requisitionId).eq("branch_id", ctx.a.branchId)
+      .eq("department_id", department).single();
+    t.must("Storekeeper can see the request awaiting their review",
+      !queueError && visible?.status === "awaiting-stores" && visible.destination_location_id === destination);
+    await expectOk(storekeeper, "req_approve", {
+      _requisition: requisitionId, _stage: "stores", _lines: [{ id: line.id, quantity_approved: stocked }],
+    });
+    const { data: assigned, error: storeError } = await storekeeper.from("internal_requisitions")
+      .update({ source_location_id: ctx.a.seed["storeLocationId"] }).eq("id", requisitionId)
+      .select("source_location_id").single();
+    t.must("the Storekeeper can set the issuing store", !storeError && assigned?.source_location_id === ctx.a.seed["storeLocationId"]);
+    const destinationBefore = await stockOnHand(ctx, ctx.a.seed["stockItemId"], destination);
+    const issueArgs = { _requisition: requisitionId,
+      _lines: [{ id: line.id, quantity_issued: stocked }], _attempt: crypto.randomUUID() };
+    const issue = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { ok?: boolean };
+    const replay = (await expectOk(storekeeper, "neo_req_issue_safe", issueArgs)) as { replayed?: boolean };
+    t.must("Stores transfers the available stock once",
+      issue.ok === true && replay.replayed === true && await stockOnHand(ctx) === 0 &&
+      await stockOnHand(ctx, ctx.a.seed["stockItemId"], destination) === destinationBefore + stocked);
+    ctx.state["departmentRequisitionId"] = requisitionId;
+    ctx.state["departmentRequisitionReference"] = reference;
+    t.note("department_requisition", reference);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "requisition.shortage_linked", "Only the unissued quantity becomes one linked purchase request", async (t) => {
+    const requisitionId = ctx.state["departmentRequisitionId"];
+    if (!requisitionId) throw new Skipped("The department requisition and Stores issue must pass first.");
+    const args = { _requisition: requisitionId, _notes: "System test shortage after partial issue" };
+    const routed = (await expectOk(storekeeper, "neo_stores_shortage_to_pr", args)) as { purchase_request_id?: string };
+    const requestId = routed.purchase_request_id;
+    if (!requestId) throw new Error("Stores did not receive a linked Procurement request.");
+    const replay = (await expectOk(storekeeper, "neo_stores_shortage_to_pr", args)) as typeof routed;
+    t.must("routing the shortage again reuses the purchase request", replay.purchase_request_id === requestId);
+    const { data: request, error } = await procurement.from("purchase_requests")
+      .select("status,source_reference,purchase_request_lines(stock_item_id,quantity,unit)").eq("id", requestId).single();
+    if (error) throw new Error(`Procurement could not read the routed shortage: ${error.message}`);
+    const lines = (request?.purchase_request_lines ?? []) as { stock_item_id: string; quantity: number; unit: string }[];
+    const first = lines[0];
+    t.must("Procurement sees the original requisition and just its uncovered quantity",
+      request?.status === "submitted" && request.source_reference === ctx.state["departmentRequisitionReference"] &&
+      lines.length === 1 && first?.stock_item_id === ctx.a.seed["stockItemId"] &&
+      Number(first?.quantity) === shortage && first?.unit === "kg");
     ctx.state["purchaseRequestId"] = requestId;
     ctx.rec.artifact("purchase_requests", requestId);
-
-    const { error: lineError } = await procurement.from("purchase_request_lines").insert({
-      organization_id: ctx.a.orgId,
-      request_id: requestId,
-      stock_item_id: ctx.a.seed["stockItemId"],
-      description: "TEST Chicken Fillet",
-      quantity: 20,
-      unit: "kg",
-      estimated_unit_price: 550,
-    } as never);
-    if (lineError) throw new Error(`Requisition line failed: ${lineError.message}`);
-
-    await expectOk(procurement, "neo_procurement_request_submit", {
-      _request: requestId,
-      _attempt: crypto.randomUUID(),
-    });
-    const { data: after } = await procurement
-      .from("purchase_requests")
-      .select("status")
-      .eq("id", requestId)
-      .maybeSingle();
-    t.check("requisition left draft", (after as { status: string } | null)?.status !== "draft", "submitted", (after as { status: string } | null)?.status);
     t.note("purchase_request_id", requestId);
   });
 
-  await rec.run("Shortage → Procurement", 3, "order.raised", "A purchase order is created and approved", async (t) => {
+  await rec.run("Shortage → Procurement", 3, "order.raised", "A supplier portal quotation unlocks the linked purchase order", async (t) => {
+    if (!ctx.state["purchaseRequestId"]) throw new Skipped("The linked purchase request is required.");
+    const supplier = ctx.clientsA.get("supplier_contact");
+    const otherSupplier = ctx.clientsB.get("supplier_contact");
+    const account = ctx.a.accounts.find((entry) => entry.key === "supplier_contact");
+    if (!supplier || !otherSupplier || !account) throw new NotConfigured("Create a fresh isolated pair to test supplier quotations.");
+    const { data: relationship, error: relationshipError } = await ctx.admin.from("neo_access_relationships")
+      .select("id").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("auth_user_id", account.userId)
+      .eq("door", "partner").eq("status", "active").single();
+    if (relationshipError || !relationship) throw new Error(relationshipError?.message ?? "Test supplier access is missing.");
     const approvals: string[] = [];
     let approvedBy: string | null = null;
     for (const key of ["operations_manager", "owner"]) {
@@ -466,38 +747,74 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     if (linesError) throw new Error(`Could not read requested items: ${linesError.message}`);
     const pricedLines = (requestLines ?? []) as { id: string; estimated_unit_price: number }[];
     t.must("requested items can be quoted", pricedLines.length > 0);
-    const quote = (await expectOk(procurement, "neo_procurement_record_supplier_quote", {
+    const rfq = assertRfqCreated(await expectOk(procurement, "neo_procurement_create_rfq", {
       _request: ctx.state["purchaseRequestId"],
-      _supplier: ctx.a.seed["supplierId"],
+      _suppliers: [ctx.a.seed["supplierId"]],
+      _closes_at: null,
+      _attempt: crypto.randomUUID(),
+      _title: `TEST ${ctx.runRef} shortage quotation`,
+      _notes: null,
+    }));
+    ctx.rec.artifact("rfqs", rfq.id);
+    const portalArgs = { _branch: ctx.a.branchId, _relationship: relationship.id };
+    const invitations = await expectOk(supplier, "neo_partner_supplier_rfqs", portalArgs) as {
+      id: string; response_state?: string; lines?: { id: string }[];
+    }[];
+    const invitation = invitations.find((entry) => entry.id === rfq.id);
+    t.must("the supplier sees the requested lines and can submit",
+      invitation?.response_state === "accepting-quotations" &&
+      invitation?.lines?.length === pricedLines.length &&
+      pricedLines.every((line) => invitation.lines?.some((entry) => entry.id === line.id)));
+    const otherInbox = await rpc(otherSupplier, "neo_partner_supplier_rfqs", portalArgs);
+    t.mustIsolate("another workspace cannot read the supplier invitation",
+      otherInbox.error?.code === "42501" ||
+      (!otherInbox.error && (otherInbox.data === null || (Array.isArray(otherInbox.data) && otherInbox.data.length === 0))));
+    const quoteArgs = {
+      ...portalArgs,
+      _rfq: rfq.id,
       _lines: pricedLines.map((line) => ({
         request_line_id: line.id,
         unit_price: line.estimated_unit_price,
         tax_rate: 0,
       })),
       _notes: "System test supplier price",
-    })) as { quotation_id: string };
-    t.must("supplier quotation recorded", Boolean(quote.quotation_id));
+      _attempt: crypto.randomUUID(),
+    };
+    const quote = assertQuotationSubmitted(await expectOk(supplier, "neo_partner_supplier_quote_submit", quoteArgs));
+    const replay = assertQuotationSubmitted(await expectOk(supplier, "neo_partner_supplier_quote_submit", quoteArgs));
+    t.must("retry returns the same supplier quotation and amount",
+      replay.quotation_id === quote.quotation_id && replay.total_amount === quote.total_amount);
+    ctx.rec.artifact("supplier_quotations", quote.quotation_id);
+    t.note("rfq_id", rfq.id);
+    t.note("rfq_number", rfq.rfq_number);
+    t.note("supplier_quotation_number", quote.quotation_number);
+    ctx.state["supplierRelationshipId"] = relationship.id;
+    const orderArgs = {
+      _request: ctx.state["purchaseRequestId"],
+      _supplier: ctx.a.seed["supplierId"],
+      _expected: plusDays(2),
+      _attempt: crypto.randomUUID(),
+      _location: ctx.a.seed["storeLocationId"],
+    };
+    const blocked = await rpc(procurement, "neo_procurement_order_from_request", orderArgs);
+    t.must("the LPO is blocked before quotation selection",
+      Boolean(blocked.error?.message.includes("select_an_itemized_supplier_quote_before_ordering")));
     await expectOk(procurement, "neo_procurement_recommend_supplier_quote", {
       _request: ctx.state["purchaseRequestId"],
       _quotation: quote.quotation_id,
       _reason: "System test single source supplier",
       _single_source: true,
     });
-    const created = (await expectOk(procurement, "neo_procurement_order_from_request", {
-      _request: ctx.state["purchaseRequestId"],
-      _supplier: ctx.a.seed["supplierId"],
-      _expected: plusDays(2),
-      _attempt: crypto.randomUUID(),
-      _location: ctx.a.seed["storeLocationId"],
-    })) as { id?: string; order_id?: string } | string;
+    const created = (await expectOk(procurement, "neo_procurement_order_from_request", orderArgs)) as {
+      id?: string; order_id?: string;
+    } | string;
     const orderId = typeof created === "string" ? created : (created.id ?? created.order_id);
     t.must("a purchase order was created", Boolean(orderId));
-    ctx.state["purchaseOrderId"] = orderId!;
     ctx.rec.artifact("purchase_orders", orderId!);
 
     const orderRefusals: string[] = [];
     let orderApprovedBy: string | null = null;
-    for (const key of ["procurement", "operations_manager", "owner"]) {
+    for (const key of ["operations_manager", "owner"]) {
       const c = ctx.clientsA.get(key);
       if (!c) continue;
       const { error } = await rpc(c, "neo_procurement_order_approve", { _order: orderId, _reason: "System test" });
@@ -507,18 +824,48 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     t.note("order_approval_refusals", orderRefusals);
     if (!orderApprovedBy) throw new Error(`No role could approve the order — ${orderRefusals.join(" | ")}`);
     t.note("order_approved_by", orderApprovedBy);
-    const { data: po } = await procurement.from("purchase_orders").select("status, quotation_id").eq("id", orderId!).maybeSingle();
-    t.check("order is approved", /approv|pending-delivery|sent|issued/i.test((po as { status: string } | null)?.status ?? ""), "approved", (po as { status: string } | null)?.status);
-    t.check("order uses selected quote", (po as { quotation_id: string | null } | null)?.quotation_id === quote.quotation_id,
+    const { data: po } = await procurement.from("purchase_orders").select("status, quotation_id, order_number").eq("id", orderId!).maybeSingle();
+    t.must("order is approved", ["approved", "pending-delivery", "sent", "issued"].includes(po?.status ?? ""), "approved", po?.status);
+    t.must("order uses selected quote", po?.quotation_id === quote.quotation_id,
       quote.quotation_id, (po as { quotation_id: string | null } | null)?.quotation_id);
+    if (!po?.order_number) throw new Error("The approved LPO has no document number.");
+    await expectOk(procurement, "proc_lpo_action", { _order: orderId, _action: "send", _reason: "System test supplier issue" });
+    const { data: issued, error: issueError } = await procurement.from("purchase_orders")
+      .select("status, sent_at").eq("id", orderId!).single();
+    if (issueError) throw new Error(issueError.message);
+    t.must("the approved LPO is issued to the supplier", issued?.status === "sent" && Boolean(issued.sent_at));
+    ctx.state["purchaseOrderId"] = orderId!;
+    ctx.state["purchaseOrderNumber"] = po.order_number;
+    t.note("quotation_id", quote.quotation_id);
+    t.note("purchase_order_number", po.order_number);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "order.supplier_access", "Only the assigned supplier can read the issued LPO", async (t) => {
+    const number = ctx.state["purchaseOrderNumber"];
+    if (!number) throw new Skipped("The approved LPO is required.");
+    const supplier = ctx.clientsA.get("supplier_contact");
+    const otherSupplier = ctx.clientsB.get("supplier_contact");
+    const relationshipId = ctx.state["supplierRelationshipId"];
+    if (!supplier || !otherSupplier || !relationshipId) throw new Skipped("The supplier quotation and its relationship are required.");
+    const args = { _branch: ctx.a.branchId, _relationship: relationshipId, _number: number };
+    const order = (await expectOk(supplier, "neo_partner_lpo_payload", args)) as {
+      document?: { number: string }; lines?: { quantity: number }[];
+    } | null;
+    t.must("the supplier sees its issued order and shortage quantity",
+      order?.document?.number === number && Number(order.lines?.[0]?.quantity) === shortage);
+    const other = await rpc(otherSupplier, "neo_partner_lpo_payload", args);
+    t.must("another supplier cannot see the document", other.data === null && (!other.error || other.error.code === "42501"));
+    t.note("purchase_order_number", number);
   });
 
   await rec.run("Shortage → Procurement", 3, "grn.received", "Goods are received and stock rises", async (t) => {
+    const orderId = ctx.state["purchaseOrderId"];
+    if (!orderId) throw new Skipped("The approved LPO is required.");
     const before = await stockOnHand(ctx);
     const { data: lines } = await ctx.admin
       .from("purchase_order_lines")
       .select("id, stock_item_id, quantity, unit_price")
-      .eq("order_id", ctx.state["purchaseOrderId"]!);
+      .eq("order_id", orderId);
     const list = (lines ?? []) as { id: string; stock_item_id: string; quantity: number; unit_price: number }[];
     t.must("the order has lines", list.length > 0);
 
@@ -559,7 +906,7 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
       _notes: "Clerk count reviewed against the purchase order",
     });
     t.must("approval leaves stock unchanged", (await stockOnHand(ctx)) === before);
-    await expectOk(manager, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id });
+    await expectOk(clerk, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id });
     if (delivery.recount_required === false) {
       await expectOk(storekeeper, "neo_accept_receiving_custody", {
         _count_id: submitted.count_id,
@@ -568,17 +915,141 @@ export async function suiteShortageProcurement(ctx: SuiteContext) {
     }
 
     const after = await stockOnHand(ctx);
-    t.must("stock increased after receiving", after > before, `> ${before}`, after);
-    const { data: grn } = await ctx.admin
+    t.must("stock increased by the accepted shortage quantity", after === before + shortage, before + shortage, after);
+    const replay = (await expectOk(clerk, "neo_post_approved_blind_receiving", { _count_id: submitted.count_id })) as {
+      grn_id?: string; receipt_id?: string;
+    };
+    t.must("reposting leaves stock unchanged", (await stockOnHand(ctx)) === after);
+    const { data: grn, error: receiptError } = await ctx.admin
       .from("goods_receipts")
-      .select("id, status")
-      .eq("order_id", ctx.state["purchaseOrderId"]!)
-      .limit(1)
-      .maybeSingle();
-    t.must("a goods receipt note exists", Boolean((grn as { id: string } | null)?.id));
-    if ((grn as { id: string } | null)?.id) ctx.rec.artifact("goods_receipts", (grn as { id: string }).id);
+      .select("id, status, grn_number")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("order_id", orderId).eq("location_id", ctx.a.seed["storeLocationId"])
+      .eq("supplier_id", ctx.a.seed["supplierId"]).single();
+    if (receiptError || !grn) throw new Error(receiptError?.message ?? "The posted goods receipt is missing.");
+    t.must("posting and retry use the same posted GRN", grn.status === "posted" && (replay.grn_id ?? replay.receipt_id) === grn.id);
+    const { data: receiptLine, error: receiptLineError } = await ctx.admin.from("goods_receipt_lines")
+      .select("quantity_accepted, order_line_id").eq("receipt_id", grn.id)
+      .eq("stock_item_id", ctx.a.seed["stockItemId"]).single();
+    if (receiptLineError) throw new Error(receiptLineError.message);
+    t.must("GRN links the LPO line and accepted quantity",
+      Boolean(receiptLine?.order_line_id && receiptLine.order_line_id === list[0]?.id && Number(receiptLine.quantity_accepted) === shortage));
+    const { data: movement, error: movementError } = await ctx.admin.from("stock_movements")
+      .select("id, quantity").eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("location_id", ctx.a.seed["storeLocationId"]).eq("stock_item_id", ctx.a.seed["stockItemId"])
+      .eq("reference_type", "goods_receipt").eq("reference_id", grn.id).single();
+    if (movementError || !movement) throw new Error(movementError?.message ?? "The GRN stock movement is missing.");
+    t.must("one stock movement records the accepted quantity", Number(movement.quantity) === shortage);
+    ctx.state["purchaseReceiptId"] = grn.id;
+    ctx.rec.artifact("goods_receipts", grn.id);
+    ctx.rec.artifact("stock_movements", movement.id);
+    t.note("grn_number", grn.grn_number);
     t.note("stock_before", before);
     t.note("stock_after", after);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "invoice.three_way_match", "Finance matches the invoice to the same LPO and GRN and posts the payable", async (t) => {
+    const orderId = ctx.state["purchaseOrderId"];
+    const receiptId = ctx.state["purchaseReceiptId"];
+    if (!orderId || !receiptId) throw new Skipped("The LPO and posted GRN are required.");
+    const accountant = client(ctx, "accountant");
+    const owner = client(ctx, "owner");
+    const stockId = ctx.a.seed["stockItemId"];
+    const { data: line, error: lineError } = await procurement.from("purchase_order_lines")
+      .select("description, quantity, unit_price").eq("order_id", orderId).eq("stock_item_id", stockId).single();
+    if (lineError || !line) throw new Error(lineError?.message ?? "The quoted LPO line is missing.");
+    const invoiceNumber = `TEST-${ctx.runRef}-SUPPLIER-INVOICE`;
+    const invoice = (await expectOk(accountant, "neo_supplier_invoice_capture", {
+      _payload: {
+        branch_id: ctx.a.branchId, supplier_id: ctx.a.seed["supplierId"], invoice_number: invoiceNumber,
+        invoice_date: today(), due_date: plusDays(14), order_id: orderId, receipt_id: receiptId,
+        lines: [{
+          description: line.description || "System test stock", stock_item_id: stockId,
+          quantity: line.quantity, unit_price: line.unit_price, tax_amount: 0, discount_amount: 0,
+        }],
+      },
+    })) as { ok?: boolean; invoice_id?: string; amount?: number; match?: { match_status?: string } };
+    if (!invoice.ok || !invoice.invoice_id) throw new Error("The invoice capture did not return an invoice.");
+    const invoiceId = invoice.invoice_id;
+    ctx.rec.artifact("supplier_invoices", invoiceId);
+    t.must("invoice is matched with a positive amount", invoice.match?.match_status === "matched" && Number(invoice.amount) > 0,
+      "matched", invoice.match?.match_status);
+    const approval = (await expectOk(owner, "neo_supplier_invoice_accept", { _invoice: invoiceId, _reason: null })) as {
+      ok?: boolean; journal_id?: string;
+    };
+    if (!approval.ok || !approval.journal_id) throw new Error("Invoice approval did not return a payable journal.");
+    const { data: payable, error: payableError } = await accountant.from("supplier_invoices")
+      .select("amount, status, match_status, journal_id, paid_amount").eq("id", invoiceId)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("supplier_id", ctx.a.seed["supplierId"]).eq("order_id", orderId).eq("receipt_id", receiptId).single();
+    if (payableError || !payable) throw new Error(payableError?.message ?? "The approved payable is missing.");
+    t.must("the linked payable is approved and outstanding", payable.status === "approved" &&
+      payable.match_status === "matched" && payable.journal_id === approval.journal_id &&
+      Number(payable.amount) === Number(invoice.amount) && Number(payable.paid_amount) === 0);
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id, status, total_debit, total_credit").eq("id", approval.journal_id)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", invoiceId).eq("source_document_type", "supplier_invoice:payable").single();
+    if (journalError || !journal) throw new Error(journalError?.message ?? "The payable journal is missing.");
+    t.must("the invoice journal is posted and balances to the invoice", journal.status === "posted" &&
+      Number(journal.total_debit) === Number(payable.amount) && Number(journal.total_credit) === Number(payable.amount));
+    ctx.state["purchaseInvoiceId"] = invoiceId;
+    ctx.rec.artifact("journal_entries", journal.id);
+    t.note("invoice_number", invoiceNumber);
+    t.note("payable_journal_id", journal.id);
+  });
+
+  await rec.run("Shortage → Procurement", 3, "invoice.supplier_settlement", "A test cash settlement clears the payable and posts one supplier journal", async (t) => {
+    const invoiceId = ctx.state["purchaseInvoiceId"];
+    if (!invoiceId) throw new Skipped("The approved and matched invoice is required.");
+    const accountant = client(ctx, "accountant");
+    const owner = client(ctx, "owner");
+    const maker = ctx.a.accounts.find((entry) => entry.key === "accountant");
+    if (!maker) throw new Error("The test accountant is missing.");
+    const { data: invoice, error: invoiceError } = await accountant.from("supplier_invoices")
+      .select("amount").eq("id", invoiceId).single();
+    if (invoiceError || !invoice) throw new Error(invoiceError?.message ?? "The payable is missing.");
+    const { data: schedule, error: scheduleError } = await accountant.from("payment_schedules").insert({
+      organization_id: ctx.a.orgId, branch_id: ctx.a.branchId, supplier_id: ctx.a.seed["supplierId"],
+      supplier_invoice_id: invoiceId, amount: invoice.amount, scheduled_date: today(),
+      method: "cash", status: "scheduled", created_by: maker.userId,
+    }).select("id").single();
+    if (scheduleError || !schedule) throw new Error(scheduleError?.message ?? "The cash schedule was not created.");
+    ctx.rec.artifact("payment_schedules", schedule.id);
+    const released = (await expectOk(owner, "neo_payment_schedule_release", {
+      _schedule: schedule.id, _reason: "System test approval", _reference: `TEST-${ctx.runRef}-SUPPLIER-CASH`, _paid_on: today(),
+    })) as { ok?: boolean; payment_id?: string; status?: string };
+    if (!released.ok || !released.payment_id || released.status !== "released") throw new Error("Payment was not released.");
+    const paymentId = released.payment_id;
+    ctx.rec.artifact("supplier_payments", paymentId);
+    const args = { _payment: paymentId, _action: "settle", _reason: "System test cash settlement" };
+    const stockBefore = await stockOnHand(ctx);
+    const settled = (await expectOk(owner, "neo_supplier_payment_advance", args)) as {
+      ok?: boolean; status?: string; journal_id?: string; detail?: string;
+    };
+    if (!settled.ok || settled.status !== "paid" || !settled.journal_id) throw new Error(settled.detail ?? "Settlement did not post a journal.");
+    const replay = (await expectOk(owner, "neo_supplier_payment_advance", args)) as {
+      ok?: boolean; idempotent?: boolean; journal_id?: string;
+    };
+    t.must("retry returns the original journal", Boolean(replay.ok && replay.idempotent && replay.journal_id === settled.journal_id));
+    const { data: payment, error: paymentError } = await accountant.from("supplier_payments").select("amount, status, journal_id")
+      .eq("id", paymentId).eq("supplier_invoice_id", invoiceId).eq("schedule_id", schedule.id).single();
+    if (paymentError) throw new Error(paymentError.message);
+    t.must("the scheduled payment settles the same invoice", payment?.status === "paid" &&
+      payment.journal_id === settled.journal_id && Number(payment.amount) === Number(invoice.amount));
+    const { data: balance, error: balanceError } = await accountant.from("supplier_invoices")
+      .select("status, paid_amount").eq("id", invoiceId).single();
+    if (balanceError) throw new Error(balanceError.message);
+    t.must("the payable is cleared", balance?.status === "paid" && Number(balance.paid_amount) === Number(invoice.amount));
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries").select("id, status, total_debit, total_credit")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_id", paymentId).eq("source_document_type", "supplier_payment:settlement").single();
+    if (journalError || !journal) throw new Error(journalError?.message ?? "The settlement journal is missing.");
+    t.must("one posted settlement journal balances to the payment", journal.id === settled.journal_id && journal.status === "posted" &&
+      Number(journal.total_debit) === Number(invoice.amount) && Number(journal.total_credit) === Number(invoice.amount));
+    t.must("supplier payment leaves inventory unchanged", (await stockOnHand(ctx)) === stockBefore);
+    ctx.rec.artifact("journal_entries", journal.id);
+    t.note("settlement_journal_id", journal.id);
   });
 }
 
@@ -659,7 +1130,7 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("cashier_id", cashierId).eq("status", "open").maybeSingle();
     if (tillError) throw new Error(`Could not read the test cashier's till: ${tillError.message}`);
     if (!openTill) await expectOk(cashier, "cash_open_shift", {
-      _branch: ctx.a.branchId, _station: null, _float: 0,
+      _branch: ctx.a.branchId, _station: null, _float: SIMULATION_OPENING_FLOAT,
     });
 
     const request = (await expectOk(reception, "neo_cash_request_payment", {
@@ -679,6 +1150,14 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("id", requestId).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).maybeSingle();
     if (pendingError) throw new Error(`Could not verify the pending cash request: ${pendingError.message}`);
     t.must("pending request has no payment or receipt", pending?.status === "pending" && !pending.payment_id && !pending.receipt_number);
+    const readBalance = async () => {
+      const { data, error } = await ctx.admin.from("folios").select("balance")
+        .eq("id", folioId).eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).single();
+      if (error || data?.balance == null) throw new Error(error?.message ?? "The test folio balance is missing.");
+      return Math.round(Number(data.balance) * 100);
+    };
+    const originalBalance = Math.round(Number(folio.balance) * 100);
+    t.must("a pending cash request leaves the folio balance unchanged", await readBalance() === originalBalance);
 
     const confirm = async () => (await expectOk(cashier, "neo_cash_confirm_receipt", {
       _request: requestId,
@@ -690,6 +1169,11 @@ export async function suiteFinance(ctx: SuiteContext) {
     t.note("receipt", receipt.receipt_number);
     const replay = await confirm();
     t.must("confirming again returns the same receipt", replay?.payment_id === paymentId && replay?.receipt_number === receipt.receipt_number);
+    const afterReceipt = await readBalance();
+    t.must("the confirmed receipt reduces the folio balance exactly once",
+      afterReceipt === originalBalance - Math.round(amount * 100), (originalBalance / 100) - amount, afterReceipt / 100);
+    t.note("folio_balance_before_receipt", originalBalance / 100);
+    t.note("folio_balance_after_receipt", afterReceipt / 100);
 
     const readTrace = async () => (await expectOk(cashier, "neo_cash_payment_trace", {
       _payment: paymentId,
@@ -719,6 +1203,7 @@ export async function suiteFinance(ctx: SuiteContext) {
       .eq("organization_id", ctx.a.orgId).eq("source_document_id", paymentId);
     if (countError) throw new Error(`Could not verify journal uniqueness: ${countError.message}`);
     t.must("exactly one journal belongs to the routed receipt", count === 1, 1, count);
+    ctx.state["routedPaymentId"] = paymentId;
   });
 
   await rec.run("Finance", 4, "payment.recorded", "A simulated payment settles the folio", async (t) => {
@@ -865,95 +1350,84 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
   const housekeeper = client(ctx, "housekeeper");
 
   await rec.run("Housekeeping", 5, "checkout.dirty", "Checkout leaves the room dirty and vacant", async (t) => {
-    if (!ctx.state["reservationId"]) throw new Skipped("No reservation to check out.");
-    const { error } = await rpc(reception, "pms_check_out", {
-      _reservation: ctx.state["reservationId"],
+    const reservationId = ctx.state["reservationId"];
+    const folioId = ctx.state["folioId"];
+    if (!reservationId || !folioId) throw new Skipped("A checked-in reservation and its folio are required.");
+    const { data: result, error } = await rpc(reception, "pms_check_out", {
+      _reservation: reservationId,
       _force: false,
       _notes: "System test checkout",
     });
     if (error) throw new Error(`Checkout failed: ${error.message}`);
-    const { data } = await ctx.admin
+    t.must("checkout confirmed this reservation",
+      (result as { ok?: boolean; reservation_id?: string } | null)?.ok === true &&
+      (result as { reservation_id?: string }).reservation_id === reservationId);
+    const { data, error: roomError } = await ctx.admin
       .from("rooms")
       .select("occupancy_status, housekeeping_status")
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
+    if (roomError) throw new Error(`The vacated room could not be read: ${roomError.message}`);
     const room = data as { occupancy_status: string; housekeeping_status: string } | null;
-    t.check("room is vacant", /vacant/i.test(room?.occupancy_status ?? ""), "vacant", room?.occupancy_status);
-    t.check("room is dirty", /dirty|soiled/i.test(room?.housekeeping_status ?? ""), "dirty", room?.housekeeping_status);
+    t.must("room is vacant", room?.occupancy_status === "vacant", "vacant", room?.occupancy_status);
+    t.must("room is dirty", room?.housekeeping_status === "dirty", "dirty", room?.housekeeping_status);
 
-    const { data: folio } = await ctx.admin
+    const { data: folio, error: folioError } = await ctx.admin
       .from("folios")
-      .select("status, balance")
-      .eq("id", ctx.state["folioId"]!)
+      .select("status, balance, closed_at")
+      .eq("id", folioId)
       .maybeSingle();
-    t.check("the folio closed with no balance", Math.abs(Number((folio as { balance: number } | null)?.balance ?? 1)) < 0.01);
-    t.note("folio_status", (folio as { status: string } | null)?.status);
+    if (folioError) throw new Error(`The settled folio could not be read: ${folioError.message}`);
+    t.must("the same folio closed with no balance", Boolean(folio?.closed_at) && folio?.status === "settled" &&
+      folio?.balance != null && Number(folio.balance) === 0);
+    ctx.state["verifiedCheckoutReservationId"] = reservationId;
+    t.note("folio_id", folioId);
   });
 
-  await rec.run("Housekeeping", 5, "task.assigned", "A cleaning task is raised and assigned", async (t) => {
-    // Checkout usually raises the departure clean itself; reuse it when it exists.
-    const { data: existing } = await ctx.admin
+  await rec.run("Housekeeping", 5, "task.assigned", "The checkout cleaning task is assigned", async (t) => {
+    const reservationId = ctx.state["verifiedCheckoutReservationId"];
+    if (!reservationId) throw new Skipped("The checkout must save the vacated room and settled folio first.");
+    const supervisor = client(ctx, "housekeeping_manager");
+    const { data: job, error: jobError } = await ctx.admin
       .from("housekeeping_jobs")
-      .select("id, status")
-      .eq("organization_id", ctx.a.orgId)
-      .eq("room_id", ctx.a.seed["roomId"]!)
-      .in("status", ["pending", "assigned", "in-progress", "rework"])
-      .limit(1)
+      .select("id")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("room_id", ctx.a.seed["roomId"]!).eq("reservation_id", reservationId)
+      .eq("job_type", "checkout-cleaning")
+      .in("status", ["pending", "assigned"])
       .maybeSingle();
-    let created: { id?: string; job_id?: string } | string | null =
-      (existing as { id: string } | null) ?? null;
-    if (created) t.note("reused_existing_job", true);
-    const refusals: string[] = [];
-    for (const key of created ? [] : ["housekeeper", "operations_manager", "receptionist", "owner"]) {
-      const c = ctx.clientsA.get(key);
-      if (!c) continue;
-      const { data, error } = await rpc(c, "hk_raise_cleaning_task", {
-        _room: ctx.a.seed["roomId"],
-        _job_type: "stayover-cleaning",
-        _reason: "System test departure clean",
-        _priority: "normal",
-        _source: "system-test",
-        _idempotency_key: `${ctx.runRef}-hk`,
-      });
-      if (!error) { created = data as never; t.note("raised_by", key); break; }
-      refusals.push(`${key}: ${error.message}`);
-    }
-    t.note("refusals", refusals);
-    if (!created) throw new Error(`No role could raise a cleaning task — ${refusals.join(" | ")}`);
-    const madeJob = created as { id?: string; job_id?: string } | string;
-    const jobId = typeof madeJob === "string" ? madeJob : (madeJob.id ?? madeJob.job_id);
-    t.must("a cleaning job exists", Boolean(jobId));
-    ctx.state["housekeepingJobId"] = jobId!;
-    ctx.rec.artifact("housekeeping_jobs", jobId!);
+    if (jobError || !job?.id) throw new Error(jobError?.message ?? "Checkout did not create a cleaning job for the same reservation.");
+    const jobId = job.id;
+    ctx.rec.artifact("housekeeping_jobs", jobId);
+    t.note("checkout_cleaning_job_id", jobId);
 
     const account = ctx.a.accounts.find((x) => x.key === "housekeeper")!;
-    const { error: assignError } = await rpc(housekeeper, "hk_assign_job", {
+    await expectOk(supervisor, "hk_assign_job", {
       _job: jobId,
       _assignee: account.userId,
       _reason: "System test",
     });
-    if (assignError) {
-      t.note("housekeeper_self_assign_refused", assignError.message);
-      const assigner = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
-      await expectOk(assigner, "hk_assign_job", { _job: jobId, _assignee: account.userId, _reason: "System test" });
-    }
-    const { data } = await ctx.admin
+    const { data, error: assignmentError } = await ctx.admin
       .from("housekeeping_jobs")
       .select("assignee_id, status")
       .eq("id", jobId!)
       .maybeSingle();
+    if (assignmentError) throw new Error(`The cleaning assignment could not be read: ${assignmentError.message}`);
     t.must("the job names a housekeeper", (data as { assignee_id: string } | null)?.assignee_id === account.userId);
+    ctx.state["housekeepingJobId"] = jobId!;
   });
 
   await rec.run("Housekeeping", 5, "task.cleaned", "The room is cleaned, inspected and released", async (t) => {
     const jobId = ctx.state["housekeepingJobId"];
-    if (!jobId) throw new Skipped("No cleaning job to work.");
+    if (!jobId) throw new Skipped("Blocked by task.assigned. No assigned cleaning job was verified.");
     await expectOk(housekeeper, "hk_start_job", { _job: jobId });
     await expectOk(housekeeper, "hk_complete_job", { _job: jobId, _notes: "System test clean" });
-    const { data: mid } = await ctx.admin.from("housekeeping_jobs").select("status").eq("id", jobId).maybeSingle();
-    t.check("job completed", /complete|inspect/i.test((mid as { status: string } | null)?.status ?? ""), "completed", (mid as { status: string } | null)?.status);
+    const { data: mid, error: completionError } = await ctx.admin.from("housekeeping_jobs")
+      .select("status").eq("id", jobId).maybeSingle();
+    if (completionError) throw new Error(`The cleaning result could not be read: ${completionError.message}`);
+    t.must("checkout cleaning waits for inspection", mid?.status === "awaiting-inspection");
 
-    const supervisor = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
+    const supervisor = client(ctx, "housekeeping_manager");
     const { error } = await rpc(supervisor, "hk_record_inspection", {
       _job: jobId,
       _result: "passed",
@@ -961,11 +1435,12 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
     });
     if (error) throw new Error(`Inspection failed: ${error.message}`);
 
-    const { data: room } = await ctx.admin
+    const { data: room, error: roomError } = await ctx.admin
       .from("rooms")
       .select("housekeeping_status, occupancy_status, sellable")
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
+    if (roomError) throw new Error(`The inspected room could not be read: ${roomError.message}`);
     const r = room as { housekeeping_status: string; sellable: boolean } | null;
     t.check("room is clean again", /clean|inspected/i.test(r?.housekeeping_status ?? ""), "clean", r?.housekeeping_status);
     t.check("room is sellable", r?.sellable === true);
@@ -977,13 +1452,15 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
 export async function suiteMaintenance(ctx: SuiteContext) {
   const { rec } = ctx;
   const maintenance = client(ctx, "maintenance");
-  const manager = ctx.clientsA.get("operations_manager") ?? ctx.clientsA.get("owner")!;
+  const supervisor = client(ctx, "owner");
 
   await rec.run("Maintenance", 6, "issue.raised", "A maintenance issue is raised", async (t) => {
-    const created = (await expectOk(manager, "neo_maintenance_work_order_create", {
+    const created = (await expectOk(client(ctx, "housekeeping_manager"), "neo_maintenance_work_order_create", {
       _payload: {
         branch_id: ctx.a.branchId,
         room_id: ctx.a.seed["roomId2"],
+        blocks_room: true,
+        block_status: "out-of-order",
         description: `TEST fault ${ctx.runRef} — simulated dripping tap`,
         priority: "normal",
         fault_category: "plumbing",
@@ -1002,12 +1479,13 @@ export async function suiteMaintenance(ctx: SuiteContext) {
     const id = ctx.state["workOrderId"];
     if (!id) throw new Skipped("No work order to advance.");
     const officer = ctx.a.accounts.find((x) => x.key === "maintenance")!;
-    const { error: assignError } = await manager
+    const { error: assignError } = await supervisor
       .from("maintenance_work_orders")
-      .update({ assigned_to: officer.userId } as never)
+      .update({ assigned_to: officer.userId, status: "assigned" } as never)
       .eq("id", id);
     if (assignError) throw new Error(`Assignment failed: ${assignError.message}`);
 
+    await expectOk(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "accepted", _note: "System test acceptance" });
     await expectOk(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "in-progress", _note: "System test" });
     await expectOk(maintenance, "neo_maint_job_advance", {
       _work_order: id,
@@ -1015,22 +1493,58 @@ export async function suiteMaintenance(ctx: SuiteContext) {
       _note: "System test repair complete",
     });
 
-    const { data } = await ctx.admin
+    const { data, error: readError } = await ctx.admin
       .from("maintenance_work_orders")
       .select("status, assigned_to, completed_at")
       .eq("id", id)
       .maybeSingle();
+    if (readError) throw new Error(`The completed repair could not be read: ${readError.message}`);
     const wo = data as { status: string; assigned_to: string; completed_at: string | null } | null;
     t.must("the job names the officer", wo?.assigned_to === officer.userId);
-    t.check("the job is completed", /complete|resolved|closed/i.test(wo?.status ?? ""), "completed", wo?.status);
-    t.check("a completion time was stamped", Boolean(wo?.completed_at));
+    t.must("the repair is waiting for independent verification", wo?.status === "completed", "completed", wo?.status);
+    t.must("a completion time was stamped", Boolean(wo?.completed_at));
 
-    const { data: history } = await ctx.admin
+    const { data: history, error: historyError } = await ctx.admin
       .from("work_order_status_history")
       .select("new_status, changed_by, created_at")
       .eq("work_order_id", id);
+    if (historyError) throw new Error(`The repair history could not be read: ${historyError.message}`);
     t.note("status_history", history ?? []);
-    t.check("the change history is recorded", ((history ?? []) as unknown[]).length > 0);
+    t.must("the change history is recorded", (history ?? []).length > 0);
+    ctx.state["completedRepairId"] = id;
+  });
+
+  await rec.run("Maintenance", 6, "issue.verified_release", "Independent verification returns the dirty room to Housekeeping", async (t) => {
+    const id = ctx.state["completedRepairId"];
+    if (!id) throw new Skipped("Complete the assigned repair before verifying room release.");
+    const readRoom = () => ctx.admin.from("rooms")
+      .select("occupancy_status, housekeeping_status, maintenance_status, sellable")
+      .eq("id", ctx.a.seed["roomId2"]!).eq("branch_id", ctx.a.branchId).single();
+    const held = await readRoom();
+    if (held.error) throw new Error(held.error.message);
+    t.must("the room remains held after the technician completes the repair",
+      held.data?.maintenance_status === "out-of-order" && held.data.sellable === false);
+    const releaseArgs = { _work_order: id, _block: false, _reason: "System test handback for cleaning" };
+    const earlyRelease = await rpc(supervisor, "wo_set_block", releaseArgs);
+    t.must("the room cannot be released before verification", earlyRelease.error?.code === "23514");
+    const denied = await rpc(maintenance, "neo_maint_job_advance", { _work_order: id, _status: "awaiting-verification", _note: "System test technician review attempt" });
+    const forbidden = denied.error?.code === "42501" || /only a maintenance supervisor|cannot verify your own work/i.test(denied.error?.message ?? "");
+    if (denied.error && !forbidden) throw new Error(`The technician verification check could not run: ${denied.error.message}`);
+    t.mustIsolate("the assigned technician cannot verify their own repair", forbidden);
+    await expectOk(supervisor, "neo_maint_job_advance", { _work_order: id, _status: "awaiting-verification", _note: "System test independent review" });
+    const closed = (await expectOk(supervisor, "neo_maint_job_advance", { _work_order: id, _status: "closed", _note: "System test repair verified" })) as
+      { status?: string; verified_by?: string; closed_at?: string } | null;
+    t.must("the repair records independent closure",
+      closed?.status === "closed" && closed.verified_by === ctx.a.ownerUserId && Boolean(closed.closed_at));
+    const handback = (await expectOk(supervisor, "wo_set_block", releaseArgs)) as { ok?: boolean; room_released?: boolean } | null;
+    t.must("the verified work order releases its room hold", handback?.ok === true && handback.room_released === true);
+    const released = await readRoom();
+    if (released.error) throw new Error(released.error.message);
+    t.must("the room is operational and vacant but still requires cleaning",
+      released.data?.maintenance_status === "operational" && released.data.occupancy_status === "vacant" &&
+      released.data.housekeeping_status === "dirty" && released.data.sellable === false);
+    t.note("work_order_id", id);
+    t.note("room_id", ctx.a.seed["roomId2"]);
   });
 }
 
@@ -1207,11 +1721,15 @@ export async function suiteEvents(ctx: SuiteContext) {
     t.must("departments received their requirements", ((requirements ?? []) as unknown[]).length > 0, "> 0", (requirements ?? []).length);
     t.note("departments", (requirements ?? []).map((r) => (r as { department_key: string }).department_key));
 
-    const { data: jobs } = await ctx.admin
+    const { data: jobs, error: jobsError } = await ctx.admin
       .from("housekeeping_jobs")
       .select("id")
       .eq("organization_id", ctx.a.orgId)
-      .eq("idempotency_key", `beo:${beoId}`);
+      .eq("branch_id", ctx.a.branchId)
+      .eq("source", "events")
+      .eq("source_record_id", id)
+      .eq("job_type", "event-preparation");
+    if (jobsError) throw new Error(`The event housekeeping job could not be read: ${jobsError.message}`);
     t.check("housekeeping received a preparation job", ((jobs ?? []) as unknown[]).length > 0);
 
     const { data: billing } = await ctx.admin
@@ -1242,6 +1760,57 @@ export async function suiteEvents(ctx: SuiteContext) {
 
     const chain = await expectOk(events, "neo_event_chain_status", { _branch: ctx.a.branchId });
     t.note("chain_status", JSON.stringify(chain).slice(0, 600));
+  });
+
+  await rec.run("Events", 7, "event.cashier.reconciled", "The cashier's event, folio and POS receipts reach the same till", async (t) => {
+    const booking = ctx.state["eventBookingId"];
+    const shiftId = ctx.state["linkedCollectionShiftId"];
+    const posPaymentId = ctx.state["linkedPosReceiptId"];
+    const folioPaymentId = ctx.state["routedPaymentId"];
+    if (!booking || !shiftId || !posPaymentId || !folioPaymentId) {
+      throw new Skipped("The event bill and both cashier receipts are required.");
+    }
+    const cashier = client(ctx, "cashier");
+    const readShift = async () => (await expectOk(cashier, "neo_cash_shift_reconciliation", { _shift: shiftId })) as ShiftReconciliation;
+    const before = await readShift();
+    const amount = 100;
+    const pay = async () => (await expectOk(cashier, "neo_event_billing_record_payment", {
+      _booking: booking, _amount: amount, _entry_type: "payment", _method: "cash", _account: null,
+      _reference: `TEST-${ctx.runRef}-EVENT-CASH`, _reason: "Simulation cashier collection", _intent_key: `${ctx.runRef}-event-cashier`,
+    })) as { ok?: boolean; reason?: string; detail?: string; payment_id?: string; receipt_id?: string; receipt_number?: string; journal_id?: string };
+    const saved = await pay();
+    if (!saved.ok || !saved.payment_id || !saved.receipt_number || !saved.journal_id) {
+      throw new Error(saved.detail ?? saved.reason ?? "The event collection did not return a receipt and journal.");
+    }
+    const replay = await pay();
+    t.must("retry returns the same event receipt and journal",
+      replay.ok === true && replay.payment_id === saved.payment_id && replay.receipt_number === saved.receipt_number &&
+      replay.journal_id === saved.journal_id);
+    const { data: entry, error } = await ctx.admin.from("event_payments")
+      .select("payment_id, shift_id, amount").eq("id", saved.payment_id)
+      .eq("booking_id", booking).eq("organization_id", ctx.a.orgId).single();
+    if (error || !entry?.payment_id) throw new Error(error?.message ?? "The event receipt is not linked to a payment.");
+    t.must("the event payment belongs to the same cashier till", entry.shift_id === shiftId && Number(entry.amount) === amount);
+    const after = await readShift();
+    const eventReceipts = after.folio_receipts.filter((receipt) => receipt.payment_id === entry.payment_id);
+    t.must("the shift lists the POS, folio and event receipts once each",
+      after.pos_receipts.filter((receipt) => receipt.payment_id === posPaymentId).length === 1 &&
+      after.folio_receipts.filter((receipt) => receipt.payment_id === folioPaymentId).length === 1 &&
+      eventReceipts.length === 1 && eventReceipts[0]?.receipt_number === saved.receipt_number);
+    t.must("the drawer increases by the event cash exactly once",
+      Math.round((Number(after.expected_cash) - Number(before.expected_cash)) * 100) === amount * 100);
+    const { data: journal, error: journalError } = await ctx.admin.from("journal_entries")
+      .select("id,status,total_debit,total_credit").eq("id", saved.journal_id)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).single();
+    if (journalError) throw new Error(journalError.message);
+    t.must("the event has a balanced posted receipt journal",
+      journal?.status === "posted" && Number(journal.total_debit) === amount && Number(journal.total_credit) === amount);
+    ctx.rec.artifact("event_payments", saved.payment_id);
+    ctx.rec.artifact("journal_entries", saved.journal_id);
+    ctx.state["linkedEventReceiptId"] = entry.payment_id;
+    t.note("shift_id", shiftId);
+    t.note("receipt_number", saved.receipt_number);
+    t.note("journal_id", saved.journal_id);
   });
 }
 
@@ -1675,11 +2244,11 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
   await rec.run("Delivery", 12, "rider.shift_makes_eligible", "Scheduling a shift makes the rider eligible", async (t) => {
     const riderId = ctx.state["riderId"];
     if (!riderId) throw new Skipped("No test rider was prepared.");
-    const ops = client(ctx, "operations_manager");
+    const dispatcher = client(ctx, "delivery_manager");
 
     const starts = new Date(Date.now() - 30 * 60_000).toISOString();
     const ends = new Date(Date.now() + 6 * 3_600_000).toISOString();
-    const result = (await expectOk(ops, "neo_delivery_shift_schedule", {
+    const result = (await expectOk(dispatcher, "neo_delivery_shift_schedule", {
       _rider: riderId,
       _starts_at: starts,
       _ends_at: ends,
@@ -1688,6 +2257,7 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
     })) as { ok?: boolean; shift_id?: string; reason?: string };
     t.note("schedule", result);
     t.must("the shift was accepted", result?.ok === true, true, result?.reason ?? result?.ok);
+    ctx.state["scheduledRiderShift"] = "true";
     rec.artifact("rider_shifts", result?.shift_id ?? null);
 
     const { data: shifts } = await admin
@@ -1698,7 +2268,7 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
     t.note("shifts", shifts);
     t.must("the shift is stored with both times", ((shifts ?? []) as { starts_at: string; ends_at: string }[]).some((s) => Boolean(s.starts_at && s.ends_at)));
 
-    const board = (await expectOk(ops, "neo_delivery_dispatch_board", { _branch: ctx.a.branchId })) as {
+    const board = (await expectOk(dispatcher, "neo_delivery_dispatch_board", { _branch: ctx.a.branchId })) as {
       riders?: { rider_id: string; on_shift: boolean; active_load: number; max_active: number }[];
     };
     const rider = (board.riders ?? []).find((r) => r.rider_id === riderId);
@@ -1709,10 +2279,10 @@ export async function suiteDeliveryRiders(ctx: SuiteContext) {
 
   await rec.run("Delivery", 12, "rider.overlap_refused", "A second overlapping shift is refused", async (t) => {
     const riderId = ctx.state["riderId"];
-    if (!riderId) throw new Skipped("No test rider was prepared.");
-    const ops = client(ctx, "operations_manager");
+    if (!riderId || !ctx.state["scheduledRiderShift"]) throw new Skipped("No initial rider shift was scheduled.");
+    const dispatcher = client(ctx, "delivery_manager");
 
-    const { data, error } = await rpc(ops, "neo_delivery_shift_schedule", {
+    const { data, error } = await rpc(dispatcher, "neo_delivery_shift_schedule", {
       _rider: riderId,
       _starts_at: new Date(Date.now() + 60 * 60_000).toISOString(),
       _ends_at: new Date(Date.now() + 3 * 3_600_000).toISOString(),

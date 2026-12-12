@@ -1065,6 +1065,7 @@ function GuardedPage() {
 function ApplyTemplatesToOrganization() {
   const qc = useQueryClient();
   const [summary, setSummary] = useState<string | null>(null);
+  const [review, setReview] = useState<string[]>([]);
 
   const run = useMutation({
     mutationFn: async () => {
@@ -1077,6 +1078,9 @@ function ApplyTemplatesToOrganization() {
         incomplete: number;
         no_template: number;
         added: number;
+        withheld?: number;
+        unavailable?: number;
+        results?: { role: string; missing: number; unavailable?: number; withheld?: number }[];
       };
     },
     onSuccess: async (r) => {
@@ -1087,8 +1091,12 @@ function ApplyTemplatesToOrganization() {
         `${r.reconciled} of ${r.roles} role${r.roles === 1 ? "" : "s"} reconciled · ` +
         `${r.added} permission${r.added === 1 ? "" : "s"} added` +
         (r.no_template > 0 ? ` · ${r.no_template} with no platform template (left as configured)` : "") +
-        (r.incomplete > 0 ? ` · ${r.incomplete} still missing grants` : "");
+        ((r.withheld ?? 0) > 0 ? ` · ${r.withheld} saved denials kept` : "") +
+        ((r.unavailable ?? 0) > 0 ? ` · ${r.unavailable} template entries unavailable` : "") +
+        (r.incomplete > 0 ? ` · ${r.incomplete} roles need review` : "");
       setSummary(line);
+      setReview((r.results ?? []).filter((entry) => entry.missing > 0 || (entry.unavailable ?? 0) > 0)
+        .map((entry) => `${entry.role} · ${entry.missing} missing grants · ${entry.unavailable ?? 0} unavailable template entries`));
       if (r.incomplete > 0) toast.error(line);
       else toast.success(line);
     },
@@ -1102,6 +1110,12 @@ function ApplyTemplatesToOrganization() {
         Apply templates to all roles
       </Button>
       {summary ? <span className="text-xs text-muted-foreground">{summary}</span> : null}
+      {review.length > 0 ? (
+        <details className="basis-full text-xs">
+          <summary>Roles needing review</summary>
+          <ul>{review.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
+        </details>
+      ) : null}
     </div>
   );
 }

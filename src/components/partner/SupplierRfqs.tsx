@@ -21,12 +21,13 @@ type SupplierRfq = {
 };
 type Price = { unit_price: string; tax_rate: string; lead_time_days: string; notes: string };
 
-export function SupplierRfqs({ branchId, relationshipId }: { branchId: string; relationshipId: string }) {
+export function SupplierRfqs({ branchId, relationshipId, userId }: { branchId: string; relationshipId: string; userId: string }) {
   const qc = useQueryClient();
   const attempts = useRef(new Map<string, { fingerprint: string; id: string }>());
-  const queryKey = ["partner-supplier-rfqs", branchId, relationshipId];
+  const queryKey = ["partner-supplier-rfqs", branchId, relationshipId, userId];
   const rfqs = useQuery({
     queryKey,
+    retry: false,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_partner_supplier_rfqs", {
         _branch: branchId, _relationship: relationshipId,
@@ -74,7 +75,10 @@ export function SupplierRfqs({ branchId, relationshipId }: { branchId: string; r
   });
 
   if (rfqs.isLoading) return <p className="mt-4 text-sm text-white/70">Loading invitations…</p>;
-  if (rfqs.error) return <p role="alert" className="mt-4 text-sm text-white/80">Could not load invitations: {rfqs.error.message}</p>;
+  if (rfqs.error) return <div className="mt-4 text-sm text-white/80">
+    <p role="alert">Could not load invitations: {rfqs.error.message}</p>
+    <button type="button" className="neo-commerce-primary mt-3" onClick={() => void rfqs.refetch()}>Retry invitations</button>
+  </div>;
   if (!rfqs.data?.length) return <p className="mt-4 text-sm text-white/70">No RFQs have been addressed to your business at this property.</p>;
   return <div className="mt-4 space-y-4">{rfqs.data.map((rfq) =>
     <div key={`${branchId}:${relationshipId}:${rfq.id}`}>

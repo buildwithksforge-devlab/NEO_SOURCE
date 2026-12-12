@@ -86,7 +86,21 @@ export type PublicProperty = DirectoryProperty & {
   publicly_listed?: boolean;
   /** True when this hotel was resolved from the viewer's own relationship. */
   via_relationship?: boolean;
+  fallback_logo_url?: string | null;
+  appearance?: "light" | "dark";
 };
+
+async function withAppBrand(property: PublicProperty | null): Promise<PublicProperty | null> {
+  if (!property?.branch_id) return property;
+  const { fetchAppPropertyDefaults, propertyAppBrand, propertyAppLogo } = await import("./app-property-brand");
+  const defaults = await fetchAppPropertyDefaults(property.branch_id).catch(() => null);
+  return defaults ? {
+    ...property,
+    brand: propertyAppBrand(property.brand, defaults),
+    fallback_logo_url: propertyAppLogo(defaults),
+    ...(defaults.theme ? { appearance: defaults.theme } : {}),
+  } : property;
+}
 
 export type DoorState = { available: boolean; allowed: boolean; relationships?: string[] };
 
@@ -144,7 +158,7 @@ export async function fetchPublicProperty(slug: string): Promise<PublicProperty 
     _slug: slug,
   } as never);
   if (error) throw new Error(error.message);
-  return (data as unknown as PublicProperty | null) ?? null;
+  return withAppBrand((data as unknown as PublicProperty | null) ?? null);
 }
 
 /**
@@ -160,7 +174,7 @@ export async function fetchRelationshipProperty(key: string): Promise<PublicProp
     _key: key,
   } as never);
   if (error) throw new Error(error.message);
-  return (data as unknown as PublicProperty | null) ?? null;
+  return withAppBrand((data as unknown as PublicProperty | null) ?? null);
 }
 
 /**

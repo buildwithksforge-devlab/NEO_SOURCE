@@ -51,6 +51,8 @@ import {
 import { useFinanceExceptions, usePostingQueue } from "@/lib/finance-posting";
 import { RevenueVariancePanel } from "@/components/finance/RevenueVariance";
 import { useFinanceFactScope, useFinanceReadiness } from "@/lib/finance-data";
+import { useAuth } from "@/lib/auth";
+import { ErrorState } from "@/components/common/StateSystem";
 import {
   ageInvoices,
   AGEING_LABELS,
@@ -61,7 +63,6 @@ import {
   titleCase,
 } from "@/lib/finance";
 import {
-  useAccounts,
   useFinanceMetrics,
   useFinancialAlerts,
   useInvoices,
@@ -82,11 +83,12 @@ export const Route = createFileRoute("/_shell/finance/")({
 });
 
 function FinanceOverview() {
+  const { can, isAdmin } = useAuth();
+  const canSetUpFinance = isAdmin || can("finance", "create");
   const metrics = useFinanceMetrics();
   const invoices = useInvoices("all");
   const ota = useOtaReceivables();
   const alerts = useFinancialAlerts();
-  const accounts = useAccounts();
   const seed = useSeedFinanceDefaults();
   const factScope = useFinanceFactScope();
 
@@ -102,18 +104,17 @@ function FinanceOverview() {
   });
   const methods = (m["revenue_by_method"] ?? {}) as Record<string, number>;
   const readiness = useFinanceReadiness();
-  const notSetUp = !accounts.isLoading && (accounts.data ?? []).length === 0;
   const ready = readiness.data ?? {};
-  const blocking = (ready["blocking"] ?? []) as string[];
+  const blocking = ((ready["blocking"] ?? []) as string[]).filter((key) => key !== "payment_methods");
+  const notSetUp = readiness.isSuccess && blocking.includes("chart_of_accounts");
   const BLOCKING_COPY: Record<string, string> = {
     chart_of_accounts: "Chart of accounts",
     tax_codes: "Tax codes",
     financial_year: "Financial year",
     accounting_periods: "Accounting periods",
     open_period_today: "An open period covering today",
-    payment_methods: "Payment methods",
   };
-  const notOperational = !readiness.isLoading && ready["ready"] === false;
+  const notOperational = readiness.isSuccess && ready["ready"] === false;
 
   const ageingChartData = (Object.keys(AGEING_LABELS) as (keyof typeof AGEING_LABELS)[]).map(
     (k) => ({ key: k, label: AGEING_LABELS[k], value: buckets[k] ?? 0 }),
@@ -208,7 +209,9 @@ function FinanceOverview() {
         }
       />
 
-      {notSetUp ? (
+      {readiness.isError ? (
+        <ErrorState title="Finance setup could not be verified" error={readiness.error} onRetry={() => { void readiness.refetch(); }} />
+      ) : notSetUp ? (
         <SectionCard
           title="Finance is not configured yet"
           description="Create the chart of accounts, tax codes, financial year and accounting periods before posting."
@@ -216,26 +219,28 @@ function FinanceOverview() {
           <FinanceEmpty
             title="No chart of accounts"
             description="Seed the standard hospitality chart of accounts, VAT codes and monthly periods. You can rename, add or deactivate anything afterwards."
-            action={
+            action={canSetUpFinance ? (
               <Button onClick={() => seed.mutate()} disabled={seed.isPending}>
                 Set up finance defaults
               </Button>
-            }
+            ) : undefined}
           />
         </SectionCard>
       ) : notOperational ? (
         <SectionCard
           title="Finance is not operational yet"
-          description="Transactions cannot post until the workspace has a financial year, accounting periods, tax codes and payment methods in place."
+          description="Resolve the missing accounting setup before posting. Closed accounting periods require an authorised review."
         >
           <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground">
             {blocking.map((b) => (
               <li key={b}>{BLOCKING_COPY[b] ?? b} — missing</li>
             ))}
           </ul>
-          <Button onClick={() => seed.mutate()} disabled={seed.isPending}>
-            Complete finance setup
-          </Button>
+          {canSetUpFinance ? (
+            <Button onClick={() => seed.mutate()} disabled={seed.isPending}>
+              Complete finance setup
+            </Button>
+          ) : null}
         </SectionCard>
       ) : null}
 

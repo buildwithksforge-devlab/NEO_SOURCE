@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { RPC_MANIFEST } from "../rpc-manifest";
+import { defaultReportingManager } from "../reporting-manager-default";
 
 const usersRoute = readFileSync("src/routes/_shell.users.tsx", "utf8");
 const usersFns = readFileSync("src/lib/users.functions.ts", "utf8");
@@ -11,6 +12,14 @@ const usersFns = readFileSync("src/lib/users.functions.ts", "utf8");
  * goes back to guessing managers from names, job titles or employee rows.
  */
 describe("reporting lines", () => {
+  it("defaults to the unique department manager, then to the eligible Operations Manager", () => {
+    const chef = { profile_id: "chef", branch_id: "hotel", department_id: "kitchen", role_key: "hot-kitchen-supervisor" };
+    const ops = { profile_id: "ops", branch_id: "hotel", department_id: "operations", role_key: "operations-manager" };
+    expect(defaultReportingManager([ops, chef], "hotel", "kitchen")).toBe("chef");
+    expect(defaultReportingManager([ops], "hotel", "kitchen")).toBe("ops");
+    expect(defaultReportingManager([chef, { ...chef, profile_id: "second" }, ops], "hotel", "kitchen")).toBe("");
+    expect(defaultReportingManager([{ ...ops, branch_id: "other" }], "hotel", "kitchen")).toBe("");
+  });
   it("resolves eligible managers from the catalogue RPC, not a local list", () => {
     expect(usersRoute).toContain("neo_reporting_candidates");
     expect(usersRoute).not.toContain('from("employees")');

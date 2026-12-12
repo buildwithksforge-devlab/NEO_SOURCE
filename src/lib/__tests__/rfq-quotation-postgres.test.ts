@@ -14,7 +14,7 @@ const org = id(1),
   relationship = id(7);
 let db: PGlite;
 
-describe.each(["checked-in", "CRLF"])(
+describe.each(["checked-in", "CRLF", "restored"])(
   "%s RFQ and quotation prerequisite upgrade and execution",
   (mode) => {
     beforeAll(async () => {
@@ -62,7 +62,7 @@ describe.each(["checked-in", "CRLF"])(
         request_line_id uuid,stock_item_id uuid,description text,quantity numeric,unit text,unit_price numeric,tax_rate numeric,
         lead_time_days integer,notes text);
     `);
-      // These seven complete migrations run with their original anchor guards.
+      // These migrations run with their original anchor guards.
       // This is a bounded RFQ prerequisite replay, not a full hotel fresh install.
       for (const file of [
         "20261123120000_partner_supplier_rfq_quotes.sql",
@@ -78,6 +78,59 @@ describe.each(["checked-in", "CRLF"])(
         await db.exec(
           mode === "CRLF" ? source.replace(/\r?\n/g, "\r\n") : source,
         );
+      }
+      if (mode === "restored") {
+        const signatures = [
+          "public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date)",
+          "public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)",
+          "public.neo_procurement_order_from_request(uuid,uuid,date,uuid,uuid)",
+          "public.neo_blind_receiving_orders()",
+        ];
+        const definitions = () => db.query<{ definition: string }>(
+          "SELECT pg_get_functiondef(routine::regprocedure) AS definition FROM unnest($1::text[]) AS f(routine)",
+          [signatures],
+        );
+        const before = await definitions();
+        await db.exec(`
+          DROP FUNCTION public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date);
+          DROP FUNCTION public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean);
+        `);
+        const restore = sql("20261207160000_restore_procurement_quotation_routines.sql");
+        const normalize = (rows: { definition: string }[]) =>
+          rows.map(({ definition }) => definition.replace(/[ \t]+$/gm, "").trimEnd());
+        await db.exec(restore);
+        expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
+        await db.exec(restore);
+        expect(normalize((await definitions()).rows)).toEqual(normalize(before.rows));
+        await db.exec(sql("20261129123000_operational_record_prerequisite.sql"));
+        const portalCommands = [
+          "neo_procurement_create_rfq(uuid,uuid[],date,uuid,text,text)",
+          "neo_procurement_record_rfq_dispatch(uuid,text,text)",
+          "neo_partner_supplier_rfqs(uuid,uuid)",
+          "neo_partner_supplier_quote_submit(uuid,uuid,uuid,jsonb,text,uuid)",
+        ].map((name) => "public." + name);
+        const installedPortal = () => db.query<{ definition: string; anon: boolean; signed_in: boolean }>(
+          `SELECT pg_get_functiondef(signature::regprocedure) AS definition,
+                  has_function_privilege('anon',signature,'EXECUTE') AS anon,
+                  has_function_privilege('authenticated',signature,'EXECUTE') AS signed_in
+             FROM unnest($1::text[]) AS signatures(signature)`,
+          [portalCommands],
+        );
+        const originalPortal = (await installedPortal()).rows;
+        for (const signature of portalCommands) await db.exec("DROP FUNCTION " + signature);
+        await db.exec(`
+          DROP FUNCTION next_document_number(text,text,uuid);
+          CREATE FUNCTION next_document_number(text,text,uuid,uuid DEFAULT NULL) RETURNS text
+          LANGUAGE sql AS $$ SELECT $2||'-'||gen_random_uuid()::text $$;
+        `);
+        const restorePortal = sql("20261211170000_restore_supplier_rfq_portal_commands.sql");
+        const normalizePortal = (rows: typeof originalPortal) => rows.map((row) => ({
+          ...row, definition: row.definition.split("\n").map((line) => line.trimEnd()).filter(Boolean).join("\n"),
+        }));
+        await db.exec(restorePortal);
+        expect(normalizePortal((await installedPortal()).rows)).toEqual(normalizePortal(originalPortal));
+        await db.exec(restorePortal);
+        expect(normalizePortal((await installedPortal()).rows)).toEqual(normalizePortal(originalPortal));
       }
     }, 60000);
     afterAll(async () => {
@@ -203,6 +256,39 @@ describe.each(["checked-in", "CRLF"])(
           )
         ).rows[0]!.result,
       ).toMatchObject({ selected: true });
+    });
+    it("carries a supplier portal quote into one LPO and unlocks the same order for receiving", async () => {
+      await db.exec(sql("20261129123000_operational_record_prerequisite.sql"));
+      const rfq = await create();
+      const quote = await submit(rfq.id);
+      const attempt = crypto.randomUUID();
+      const raiseOrder = () => db.query<{ result: { order_id: string; quotation_id: string; replayed?: boolean } }>(
+        "SELECT neo_procurement_order_from_request($1,$2,current_date+2,$3,null) AS result",
+        [request, supplier, attempt],
+      );
+      await expect(raiseOrder()).rejects.toThrow(/select_an_itemized_supplier_quote_before_ordering/);
+      await db.query("SELECT neo_procurement_recommend_supplier_quote($1,$2,'Approved single source',true)", [request, quote.quotation_id]);
+      const order = (await raiseOrder()).rows[0]!.result;
+      expect(order).toMatchObject({ quotation_id: quote.quotation_id });
+      expect((await raiseOrder()).rows[0]!.result).toMatchObject({ order_id: order.order_id, replayed: true });
+      expect((await db.query("SELECT request_id, quotation_id, total_amount::int FROM purchase_orders")).rows)
+        .toEqual([{ request_id: request, quotation_id: quote.quotation_id, total_amount: 232 }]);
+      await db.query("UPDATE purchase_orders SET status='sent' WHERE id=$1", [order.order_id]);
+      await db.query("INSERT INTO neo_blind_receiving_counts VALUES ($1,$2,$3)", [org, branch, order.order_id]);
+    });
+    it("requires authenticated execution for both Simulation quotation commands", async () => {
+      const { rows } = await db.query<{ anonymous: boolean; signed_in: boolean }>(`
+        SELECT has_function_privilege('anon', routine, 'EXECUTE') AS anonymous,
+               has_function_privilege('authenticated', routine, 'EXECUTE') AS signed_in
+        FROM (VALUES
+          ('public.neo_procurement_record_supplier_quote(uuid,uuid,jsonb,text,date)'),
+          ('public.neo_procurement_recommend_supplier_quote(uuid,uuid,text,boolean)')
+        ) AS expected(routine)
+      `);
+      expect(rows).toEqual([
+        { anonymous: false, signed_in: true },
+        { anonymous: false, signed_in: true },
+      ]);
     });
     it("locks delivery entry and GRN posting until the order has its selected quotation", async () => {
       const order = id(30), quote = id(31), receipt = id(32);

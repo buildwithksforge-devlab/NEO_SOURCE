@@ -7,8 +7,24 @@ export function mpesaResultApplied(value: unknown, code: number): boolean {
 }
 
 /** Observe the saved attempt while its dialog is open, including late results. */
-export function mpesaObservationInterval(status: unknown): number | false {
- return status === 'success' ? false : 4000;
+export function mpesaObservationInterval(status: unknown, appliedAt: string | null | undefined): number | false {
+ return status === 'success' && appliedAt ? false : 4000;
+}
+
+export function shouldCheckDelayedMpesa(
+  attempt: {
+    status: string;
+    applied_at: string | null;
+    checkout_request_id: string | null;
+    created_at: string;
+    last_query_at: string | null;
+  },
+  now: number,
+): boolean {
+  return !attempt.applied_at && Boolean(attempt.checkout_request_id)
+    && ["initiated", "pending", "unknown"].includes(attempt.status)
+    && now - Date.parse(attempt.created_at) >= 30_000
+    && (!attempt.last_query_at || now - Date.parse(attempt.last_query_at) >= 60_000);
 }
 
 export function mpesaSupportsTotal(amount: unknown, currency: string): boolean {

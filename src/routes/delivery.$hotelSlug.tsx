@@ -4,6 +4,7 @@ import { resolvePublicWorkspace } from "@/lib/public-apps.functions";
 import { useTrackEntry } from "@/lib/traffic";
 
 export const Route = createFileRoute("/delivery/$hotelSlug")({
+  staleTime: 30_000,
   loader: ({ params }) =>
     resolvePublicWorkspace({ data: { appKey: "delivery", slug: params.hotelSlug } }),
   head: ({ loaderData }) => {
