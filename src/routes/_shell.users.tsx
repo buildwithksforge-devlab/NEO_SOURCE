@@ -95,6 +95,7 @@ import { useSetStaffPhoto } from "@/lib/staff-photos";
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/StateSystem";
 import { NavigationAccessReview } from "@/components/admin/NavigationAccessReview";
 import { canFromPermissions } from "@/lib/permissions";
+import { defaultReportingManager, type ReportingManagerCandidate } from "@/lib/reporting-manager-default";
 import {
   departmentsForBranch,
   isDepartmentValidForBranch,
@@ -1827,24 +1828,26 @@ function AddUserDialog({
         } as never,
       );
       if (error) throw error;
-      return (data ?? []) as unknown as {
-        profile_id: string;
+      return (data ?? []) as unknown as (ReportingManagerCandidate & {
         full_name: string;
         staff_id: string | null;
         role_name: string | null;
         property_match: string;
-      }[];
+      })[];
     },
   });
   const managers = candidatesQuery.data ?? [];
+  const suggestedManager = candidatesQuery.isSuccess
+    ? defaultReportingManager(managers, form.branch_id || null, form.department_id || null)
+    : "";
+  const effectiveManagerId = (managerId || suggestedManager) === "none" ? "" : managerId || suggestedManager;
 
   // A property, department or role change re-resolves the line: a manager the
   // new assignment no longer permits is dropped rather than silently saved.
   useEffect(() => {
-    if (!managerId) return;
-    if (candidatesQuery.isLoading) return;
+    if (!managerId || managerId === "none" || !candidatesQuery.isSuccess) return;
     if (!managers.some((m) => m.profile_id === managerId)) setManagerId("");
-  }, [managers, managerId, candidatesQuery.isLoading]);
+  }, [managers, managerId, candidatesQuery.isSuccess]);
 
   const set = (k: keyof typeof form, v: string) =>
     setForm((p) => {
@@ -1866,6 +1869,10 @@ function AddUserDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (roleIds.length > 0 && (candidatesQuery.isFetching || candidatesQuery.isError)) {
+      toast.error("Wait for the reporting manager lookup or retry it before saving.");
+      return;
+    }
     const payload = normaliseStaffAccountInput({
       ...form,
       branch_id: form.branch_id || null,
@@ -1879,7 +1886,7 @@ function AddUserDialog({
     }
     setBusy(true);
     try {
-      const result = await onCreate({ ...payload, reporting_manager_profile_id: managerId || null });
+      const result = await onCreate({ ...payload, reporting_manager_profile_id: effectiveManagerId || null });
       if (result.emailConfirmationRequired) {
         toast.warning("Staff account created. The staff member must confirm their email before password sign-in. Enroll their personal PIN through Device Authorisation.");
       } else {
@@ -2068,8 +2075,9 @@ function AddUserDialog({
           <div className="space-y-2 sm:col-span-2">
             <Label>Reports to</Label>
             <Select
-              value={managerId || "none"}
-              onValueChange={(v) => setManagerId(v === "none" ? "" : v)}
+              value={effectiveManagerId || "none"}
+              onValueChange={setManagerId}
+              disabled={candidatesQuery.isFetching || candidatesQuery.isError}
             >
               <SelectTrigger>
                 <SelectValue placeholder="No reporting manager" />
@@ -2090,6 +2098,8 @@ function AddUserDialog({
               <p className="text-xs text-muted-foreground">
                 Select the roles first — eligible managers come from the canonical role hierarchy.
               </p>
+            ) : candidatesQuery.isError ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => void candidatesQuery.refetch()}>Retry manager lookup</Button>
             ) : candidatesQuery.isLoading ? (
               <p className="text-xs text-muted-foreground">Resolving eligible managers…</p>
             ) : managers.length === 0 ? (
@@ -2194,23 +2204,6 @@ function EditAssignmentDialog({
   );
 
   /**
-   * The permanent assignment chain, recomputed live from the form, so the
-   * administrator sees exactly what still blocks the account from becoming
-   * operationally active — and the same resolver decides it at sign-in.
-   */
-  const chain = resolveAssignmentChain({
-    organizationId: "assigned",
-    branchIds: current?.branch_id ? [current.branch_id] : [],
-    departmentIds: current?.department_id ? [current.department_id] : [],
-    stationIds: current?.station_id ? [current.station_id] : [],
-    roleNames: (current?.role_ids ?? [])
-      .map((id) => roles.find((r) => r.id === id))
-      .map((r) => r?.normalized_role_key || r?.name || "")
-      .filter(Boolean),
-    reportingManagerId: current?.reporting_manager_profile_id || null,
-  });
-
-  /**
    * Eligible managers come from the canonical role catalogue, keyed on the
    * roles, department and property currently selected — so the list changes
    * the moment the assignment changes, and never lists a name that the
@@ -2239,13 +2232,12 @@ function EditAssignmentDialog({
         } as never,
       );
       if (error) throw error;
-      return (data ?? []) as unknown as {
-        profile_id: string;
+      return (data ?? []) as unknown as (ReportingManagerCandidate & {
         full_name: string;
         staff_id: string | null;
         role_name: string | null;
         property_match: string;
-      }[];
+      })[];
     },
   });
   const managers = candidatesQuery.data ?? [];
@@ -2254,14 +2246,29 @@ function EditAssignmentDialog({
   // new assignment no longer permits is cleared so a replacement is chosen
   // rather than an ineligible line being saved.
   const selectedManagerId = current?.reporting_manager_profile_id || "";
-  const managersLoading = candidatesQuery.isLoading;
+  const suggestedManager = candidatesQuery.isSuccess && current?.role_ids.length
+    ? defaultReportingManager(managers, current?.branch_id || null, current?.department_id || null)
+    : "";
+  const effectiveManagerId = (selectedManagerId || suggestedManager) === "none" ? "" : selectedManagerId || suggestedManager;
   const managerStillEligible = managers.some((m) => m.profile_id === selectedManagerId);
   useEffect(() => {
-    if (!selectedManagerId || managersLoading || managerStillEligible) return;
+    if (!selectedManagerId || selectedManagerId === "none" || !candidatesQuery.isSuccess || managerStillEligible) return;
     setForm((prev) => (prev ? { ...prev, reporting_manager_profile_id: "" } : prev));
-  }, [selectedManagerId, managersLoading, managerStillEligible]);
+  }, [selectedManagerId, candidatesQuery.isSuccess, managerStillEligible]);
 
   if (!current) return null;
+
+  const chain = resolveAssignmentChain({
+    organizationId: "assigned",
+    branchIds: current.branch_id ? [current.branch_id] : [],
+    departmentIds: current.department_id ? [current.department_id] : [],
+    stationIds: current.station_id ? [current.station_id] : [],
+    roleNames: current.role_ids
+      .map((id) => roles.find((role) => role.id === id))
+      .map((role) => role?.normalized_role_key || role?.name || "")
+      .filter(Boolean),
+    reportingManagerId: effectiveManagerId || null,
+  });
 
   /**
    * A property change drops a department that belongs to another property, and
@@ -2291,6 +2298,10 @@ function EditAssignmentDialog({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!current) return;
+    if (candidatesQuery.isFetching || candidatesQuery.isError) {
+      toast.error("Wait for the reporting manager lookup or retry it before saving.");
+      return;
+    }
     const roleKeyNames = current.role_ids
       .map((id) => roles.find((r) => r.id === id))
       .map((r) => r?.normalized_role_key || r?.name || "")
@@ -2314,7 +2325,7 @@ function EditAssignmentDialog({
         branch_id: current.branch_id || null,
         department_id: current.department_id || null,
         station_id: current.station_id || null,
-        reporting_manager_profile_id: current.reporting_manager_profile_id || null,
+        reporting_manager_profile_id: effectiveManagerId || null,
         role_ids: current.role_ids,
       });
       toast.success("Assignment updated. The employee's access refreshes within a minute.");
@@ -2425,8 +2436,9 @@ function EditAssignmentDialog({
           <div className="space-y-2 sm:col-span-2">
             <Label>Reports to</Label>
             <Select
-              value={current.reporting_manager_profile_id || "none"}
-              onValueChange={(v) => set({ reporting_manager_profile_id: v === "none" ? "" : v })}
+              value={effectiveManagerId || "none"}
+              onValueChange={(v) => set({ reporting_manager_profile_id: v })}
+              disabled={candidatesQuery.isFetching || candidatesQuery.isError}
             >
               <SelectTrigger>
                 <SelectValue placeholder="No reporting manager" />
@@ -2445,7 +2457,9 @@ function EditAssignmentDialog({
                   ))}
               </SelectContent>
             </Select>
-            {candidatesQuery.isLoading ? (
+            {candidatesQuery.isError ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => void candidatesQuery.refetch()}>Retry manager lookup</Button>
+            ) : candidatesQuery.isLoading ? (
               <p className="text-xs text-muted-foreground">Resolving eligible managers…</p>
             ) : managers.length === 0 ? (
               <p className="text-xs text-warning">

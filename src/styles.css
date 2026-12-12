@@ -1136,6 +1136,7 @@
   /* Printing must never inherit the on-screen zoom transform. */
   .neo-doc-scroll > div {
     transform: none !important;
+    zoom: 1 !important;
     width: auto !important;
   }
   .neo-doc-sheet {
