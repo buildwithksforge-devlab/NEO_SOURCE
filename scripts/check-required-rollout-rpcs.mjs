@@ -35,6 +35,7 @@ for(const [name,body] of [
  ["neo_payment_intent_claim_dispatch",{_intent:uuid,_token:""}],
  ["neo_station_login_admin",{_branch:uuid,_station:uuid}],
  ["neo_station_login_destination",{_branch:uuid}],
+ ["neo_order_production_coverage",{_order:uuid}],
  ["neo_simulation_recover_interrupted",{}],
  ["neo_procurement_create_rfq",{_request:uuid,_suppliers:[],_closes_at:null,_attempt:uuid,_title:null,_notes:null}],
  ["neo_procurement_record_rfq_dispatch",{_invite:uuid,_channel:null,_note:null}],
