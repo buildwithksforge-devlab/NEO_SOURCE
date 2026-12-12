@@ -52,6 +52,21 @@ flowchart LR
 
 For each row the full acceptance record is the linked transaction or job, the role and property that performed each step, and the expected visibility from a second role or property. Use the individual workflow IDs in the register for exact finish conditions and the existing stage order.
 
+### What each operator needs on shift
+
+| Operator | Normal work and expected handoff | Boundary to prove |
+| --- | --- | --- |
+| Waiter | Browse the property's sellable menus, take an order, send it and serve the prepared lines. | Other teams' tickets and unrelated tables. Missing recipe cost is a management advisory. Availability and routing are selling checks. |
+| Kitchen, pastry, Bar and Coffee | See tickets for the assigned station. Accept, prepare and mark their assigned items ready. Hand service back to the waiter. | Another station's tickets, cashier actions and account controls. Prove Café and Bar separately and then the approved combined display. |
+| Cashier | Open the assigned till, collect authorized restaurant, folio and event bills using each bill's supported tenders, check pending payment, retrieve receipts, count and close. | A verified M-Pesa collection stays paid. An unverified claim stays pending. Test direct denial of chart setup, manual posting, approvals and other properties for a standard cashier. |
+| Finance approver | Match ambiguous receipts, reconcile the shift and journals, resolve authorized retries, match supplier invoices and approve settlement according to scope. | Own-transaction approval restraints and closed periods. A period repair leaves existing journals alone. |
+| Department, Stores, Procurement, supplier and Receiving | Request and issue stock, quote and approve the LPO, accept verified quantities, post the GRN, and pass evidence to Finance. | Requesters see their work. Supplier sees their own offers and issued orders. The receiver cannot use the handoff to bypass independent verification. |
+| Front Office, Housekeeping, Maintenance and Laundry | Use the same booking or room identifier through arrivals, folio, departure, cleaning, repair, inspection or garment return. | Guest balance and journal access remains with authorized Front Office and Finance. Support staff see the job and information needed to complete it. |
+| Events, Security, HR, fleet, CRM and marketing | Use assigned bookings or tasks through event fulfilment, shift handover, payroll control, trip completion or consent-driven customer work. | Test party, property, assignment and approval against the specific chain in the register. Direct action tests are required even when the navigation hides a link. |
+| Guest, supplier and rider | Guest signs in or creates a profile at the hotel, confirms email if prompted, and returns to their stay or selected order. Supplier follows their authorized quote or order. Rider follows their assigned delivery. | Public Guest identity has no staff roles or equipment access. Guest, Supplier and Rider journeys each need independent deployed acceptance. |
+
+Test with fresh QA staff and property records created by Simulation. A controlling workspace with an unused department does not need to create real staff for this. A missing or rejected QA role should identify the failed setup step and remain visible as a test issue. Multi-role workers need a separate test that proves each allowed duty and denial without merging the scope of the duties.
+
 ## Signup checks and alerts
 
 - The edge admits signup requests on the Cloudflare preview for workspace owners and guest accounts. Cloudflare counts six signup attempts per minute per IP per location and approximately 300 interactive POSTs per minute per IP per location. The signup handler limits in-flight requests to 12 per Worker isolate with an eight-second deadline and a 16 KiB request cap. Parallel response counts in local tests use a deterministic limiter. Cloudflare's distributed counts are approximate.

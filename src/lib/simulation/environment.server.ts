@@ -167,12 +167,13 @@ export async function provisionEnvironment(
   if (bootError || !orgId) throw new Error(`Could not create the test workspace: ${bootError?.message}`);
   const org = orgId as unknown as string;
 
-  const { data: branch } = await admin
+  const { data: branch, error: branchError } = await admin
     .from("branches")
     .select("id")
     .eq("organization_id", org)
     .limit(1)
     .maybeSingle();
+  if (branchError) throw new Error(`The test property could not be read: ${branchError.message}`);
   const branchId = (branch as { id: string } | null)?.id;
   if (!branchId) throw new Error("The test workspace has no property.");
 
@@ -191,17 +192,21 @@ export async function provisionEnvironment(
     return (matches.find((d) => d.branch_id === branchId) ?? matches[0])?.id ?? null;
   };
   const { data: stationRows, error: stationError } = await admin.from("operational_stations")
-    .select("id, code").eq("organization_id", org).eq("branch_id", branchId).eq("active", true).eq("status", "active");
+    .select("id, code, department_id").eq("organization_id", org).eq("branch_id", branchId).eq("active", true).eq("status", "active");
   if (stationError) throw new Error(`Test workspace stations could not be read: ${stationError.message}`);
-  const stations = new Map<string, string>((stationRows ?? []).map((station) => [station.code?.trim().toLowerCase(), station.id]));
+  const stations = new Map((stationRows ?? []).map((station) => [station.code?.trim().toLowerCase(), station]));
   const missingStations = Object.values(STAFF_STATION_CODES).filter((code) => !stations.has(code));
   if (missingStations.length) throw new Error(`The test property is missing active stations: ${missingStations.join(", ")}.`);
 
   // Make sure the workspace carries the full standard role list (and its
   // permission templates) before staff are attached to it.
-  await admin.rpc("provision_catalogue_roles" as never, { _org: org } as never);
-  await admin.rpc("neo_apply_role_templates" as never, { _org: org, _reset: false } as never);
-  await admin.rpc("neo_apply_feature_templates" as never, { _org: org } as never);
+  const { error: catalogueError } = await admin.rpc("provision_catalogue_roles" as never, { _org: org } as never);
+  if (catalogueError) throw new Error(`The isolated role catalogue could not be provisioned: ${catalogueError.message}`);
+  const ownerClient = await signInAs(owner, ownerCredential.password);
+  const { error: roleTemplateError } = await ownerClient.rpc("neo_apply_role_templates" as never, { _org: org, _reset: false } as never);
+  if (roleTemplateError) throw new Error(`The isolated role templates could not be applied: ${roleTemplateError.message}`);
+  const { error: featureError } = await ownerClient.rpc("neo_apply_feature_templates" as never, { _org: org } as never);
+  if (featureError) throw new Error(`The isolated feature templates could not be applied: ${featureError.message}`);
 
   const { data: roleRows, error: roleError } = await admin.from("roles")
     .select("id, name, normalized_role_key, template_key, department_id").eq("organization_id", org)
@@ -213,21 +218,21 @@ export async function provisionEnvironment(
       ?? roleRows?.find((entry) => entry.template_key === key)
       ?? roleRows?.find((entry) => entry.name === spec.catalogueName)
       ?? roleRows?.find((entry) => entry.name === spec.roleName);
-    return role ? [{ spec, role }] : [];
+    if (!role) return [];
+    const station = stations.get(STAFF_STATION_CODES[spec.key] ?? "");
+    const deptId = [station?.department_id, role.department_id].find((id) =>
+      id && departments.some((department) => department.id === id)) ?? departmentFor(spec.department);
+    return [{ spec, role, deptId, stationId: station?.id ?? null }];
   });
   const missing = staffSpecs.filter((spec) => !staff.some((assignment) => assignment.spec === spec));
   if (missing.length) {
     throw new Error(`The test workspace is missing active staff roles: ${missing.map((spec) => spec.catalogueKey ?? spec.key).join(", ")}.`);
   }
 
-  const ownerClient = await signInAs(owner, ownerCredential.password);
   const accounts: TestAccount[] = [owner];
-  for (const { spec, role } of staff) {
+  for (const { spec, role, deptId, stationId } of staff) {
     const account = (await createAccount(admin, input.tag, spec)).account;
     account.roleName = role.name;
-    const deptId = departments.some((department) => department.id === role.department_id)
-      ? role.department_id : departmentFor(spec.department);
-    const stationId = stations.get(STAFF_STATION_CODES[spec.key] ?? "") ?? null;
 
     const { error: profileError } = await admin.from("profiles").insert({
       id: account.userId,
@@ -287,9 +292,11 @@ export async function provisionEnvironment(
 
   // Link each staff role to its department, the way an administrator does in Settings;
   // department-scoped assignment rules require it.
-  for (const { spec, role } of staff) {
-    const deptId = departmentFor(spec.department);
-    if (!role.department_id && deptId) await admin.from("roles").update({ department_id: deptId } as never).eq("id", role.id);
+  for (const { spec, role, deptId } of staff) {
+    if (role.department_id || !deptId) continue;
+    const { error } = await admin.from("roles").update({ department_id: deptId } as never)
+      .eq("organization_id", org).eq("id", role.id);
+    if (error) throw new Error(`Could not link the ${spec.key} role to its test department: ${error.message}`);
   }
 
   // Compile the role feature templates, exactly as an administrator does when a
@@ -300,7 +307,8 @@ export async function provisionEnvironment(
   );
   if (templateError) throw new Error(`Test workspace role templates could not be applied: ${templateError.message}`);
 
-  const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId, stations);
+  const stationIds = new Map<string, string>([...stations].map(([code, station]) => [code, station.id]));
+  const seed = await seedMasterData(admin, ownerClient, org, branchId, owner.userId, stationIds);
   const { account: supplierContact } = await createAccount(admin, input.tag, {
     key: "supplier_contact", roleName: "Supplier", department: null, name: "TEST Supplier Contact",
   });

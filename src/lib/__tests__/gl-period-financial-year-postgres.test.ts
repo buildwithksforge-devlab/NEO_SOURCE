@@ -68,3 +68,49 @@ it("creates one missing period in its configured year and preserves finance scop
     await db.close();
   }
 }, 30_000);
+
+it("completes finance setup for an existing open fiscal year and preserves a closed period", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE SCHEMA auth;
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${workspace}'::uuid $$;
+      CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT '${workspace}'::uuid $$;
+      CREATE FUNCTION has_permission(text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+      CREATE FUNCTION is_org_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+      CREATE TABLE financial_years (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid,
+        starts_on date, ends_on date, status text, name text, created_by uuid);
+      CREATE TABLE accounting_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid,
+        financial_year_id uuid NOT NULL REFERENCES financial_years, name text, starts_on date, ends_on date, status text);
+      CREATE TABLE chart_of_accounts (organization_id uuid, code text, name text, category text,
+        account_group text, is_header boolean, postable boolean, created_by uuid);
+      CREATE TABLE tax_codes (organization_id uuid, code text, name text, rate numeric, treatment text, created_by uuid);
+      CREATE FUNCTION fin_period_for(uuid,date) RETURNS accounting_periods LANGUAGE sql AS $$
+        SELECT * FROM accounting_periods WHERE organization_id=$1 AND $2 BETWEEN starts_on AND ends_on LIMIT 1
+      $$;
+      INSERT INTO financial_years (id,organization_id,starts_on,ends_on,status,name)
+      VALUES ('${year}','${workspace}',date_trunc('year',CURRENT_DATE),date_trunc('year',CURRENT_DATE) + interval '1 year - 1 day','open','Custom fiscal year');
+    `);
+    const source = readFileSync("supabase/migrations/20260813131912_0eddcfa7-936a-4161-91c8-f7e48362a491.sql", "utf8");
+    const seed = source.match(/CREATE OR REPLACE FUNCTION public\.fin_seed_finance_defaults\(\)[\s\S]*?END \$\$;/)?.[0];
+    if (!seed) throw new Error("Finance setup baseline missing");
+    await db.exec(seed);
+    await db.exec(migration);
+    const repair = readFileSync("supabase/migrations/20261212150000_complete_finance_setup_for_existing_year.sql", "utf8");
+    await db.exec(repair);
+    await db.exec(repair);
+
+    const setup = () => db.query<{ result: { ok: boolean; financial_year_id: string } }>("SELECT fin_seed_finance_defaults() AS result");
+    expect((await setup()).rows[0]?.result).toMatchObject({ ok: true, financial_year_id: year });
+    await setup();
+    const periods = () => db.query("SELECT financial_year_id, status FROM accounting_periods");
+    expect((await periods()).rows).toEqual([{ financial_year_id: year, status: "open" }]);
+    await db.exec("UPDATE accounting_periods SET status='closed'");
+    await setup();
+    expect((await periods()).rows).toEqual([{ financial_year_id: year, status: "closed" }]);
+  } finally {
+    await db.close();
+  }
+}, 30_000);

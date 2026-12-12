@@ -30,7 +30,7 @@ describe("Simulation staff provisioning", () => {
       .toThrow("The signed-in workspace differs from the workspace shown in Simulation Centre.");
     expect(() => assertSimulationWorkspace("selected-workspace", "selected-workspace")).not.toThrow();
   });
-  it("assigns the active catalogue role and its department when the display name changed", async () => {
+  it.each([false, true])("checks template application before assigning catalogue roles and stations (refused: %s)", async (templateRefused) => {
     vi.stubEnv("SUPABASE_URL", "https://simulation.example.com");
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "test-only");
     // The workspace bootstrap has already assigned its owner. The catalogue
@@ -49,11 +49,15 @@ describe("Simulation staff provisioning", () => {
     };
     const stations = {
       eq: vi.fn().mockReturnThis(),
-      then: (resolve: (value: unknown) => unknown) => resolve({ data: ["hot-kitchen", "main-bar", "coffee-station", "restaurant-floor"].map((code) => ({ id: code, code })) }),
+      then: (resolve: (value: unknown) => unknown) => resolve({ data: ["hot-kitchen", "main-bar", "coffee-station", "restaurant-floor"].map((code) => ({
+        id: code, code, department_id: code === "main-bar" ? "legacy-bar" : null,
+      })) }),
     };
     const stopAfterStaffSetup = new Error("Staff assignments captured");
     const insertProfile = vi.fn();
+    ownerRpc.mockClear();
     ownerRpc.mockImplementation(async (name: string) => {
+      if (name === "neo_apply_role_templates" && templateRefused) return { error: { message: "Not authorised" } };
       if (name === "fin_seed_finance_defaults") throw stopAfterStaffSetup;
       return { error: null };
     });
@@ -87,7 +91,13 @@ describe("Simulation staff provisioning", () => {
 
     await expect(provisionEnvironment(admin as unknown as Parameters<typeof provisionEnvironment>[0], {
       label: "TEST Hotel", kind: "primary", tag: "test-roles",
-    })).rejects.toThrow(stopAfterStaffSetup);
+    })).rejects.toThrow(templateRefused ? "The isolated role templates could not be applied: Not authorised" : stopAfterStaffSetup);
+    expect(ownerRpc).toHaveBeenCalledWith("neo_apply_role_templates", { _org: "qa-org", _reset: false });
+    if (templateRefused) {
+      expect(admin.auth.admin.createUser).toHaveBeenCalledTimes(1);
+      expect(ownerRpc).not.toHaveBeenCalledWith("neo_staff_assignment_save", expect.anything());
+      return;
+    }
     expect(roleQuery.eq).toHaveBeenCalledWith("organization_id", "qa-org");
     expect(roleQuery.eq).toHaveBeenCalledWith("active", true);
     expect(roleQuery.eq).toHaveBeenCalledWith("role_status", "active");
@@ -102,7 +112,7 @@ describe("Simulation staff provisioning", () => {
       _role_ids: ["events"], _job_title: "Sales & Events Manager",
     }));
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
-      _role_ids: ["bar_attendant"], _branch: "qa-property", _department: "property-food", _station: "main-bar",
+      _role_ids: ["bar_attendant"], _branch: "qa-property", _department: "legacy-bar", _station: "main-bar",
     }));
     expect(ownerRpc).toHaveBeenCalledWith("neo_staff_assignment_save", expect.objectContaining({
       _role_ids: ["barista"], _branch: "qa-property", _department: "property-food", _station: "coffee-station",

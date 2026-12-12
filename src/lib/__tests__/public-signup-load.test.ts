@@ -35,7 +35,7 @@ describe("signup admission", () => {
     expect(second?.status).toBe(429);
   });
 
-  it.each([100, 200])("bounds a same-IP batch of %s requests and admits a different network", async (size) => {
+  it.each([100, 200, 1000])("bounds a same-IP batch of %s requests and admits a different network", async (size) => {
     const upstream = vi.fn(async () => Response.json({ id: "fixture" }));
     const handle = createPublicSignupHandler(upstream);
     const env = runtime(6);
@@ -47,13 +47,13 @@ describe("signup admission", () => {
     expect((await handle(signup("192.0.2.2"), env)).status).toBe(200);
   });
 
-  it.each([100, 200])("bounds upstream work for %s distinct clients while auth is slow", async (size) => {
+  it.each([100, 200, 1000])("bounds upstream work for %s distinct clients while auth is slow", async (size) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const upstream = vi.fn(async () => { await held; return Response.json({ id: "fixture" }); });
     const handle = createPublicSignupHandler(upstream);
     const env = runtime(6);
-    const requests = Array.from({ length: size }, (_, index) => handle(signup(`192.0.2.${index + 1}`), env));
+    const requests = Array.from({ length: size }, (_, index) => handle(signup(`2001:db8::${(index + 1).toString(16)}`), env));
     try {
       await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(12));
     } finally {
