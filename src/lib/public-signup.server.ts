@@ -18,9 +18,9 @@ function failure(status: number, code: string, message: string, retryAfter?: num
 }
 
 function provider(env: Runtime) {
-  const url = env.SUPABASE_URL ?? process.env.SUPABASE_URL ?? import.meta.env?.VITE_SUPABASE_URL;
-  const key = env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_PUBLISHABLE_KEY ?? import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
-  if (typeof url !== "string" || typeof key !== "string" || !key) return null;
+  const url = env["SUPABASE_URL"] ?? process.env["SUPABASE_URL"] ?? import.meta.env["VITE_SUPABASE_URL"];
+  const key = env["SUPABASE_PUBLISHABLE_KEY"] ?? process.env["SUPABASE_PUBLISHABLE_KEY"] ?? import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
+  if (typeof url !== "string" || typeof key !== "string" || !key || key.startsWith("sb_secret_")) return null;
   const origin = new URL(url);
   if (origin.protocol !== "https:" || origin.username || origin.password) return null;
   return { origin, headers: { apikey: key } };
@@ -52,7 +52,7 @@ export function createPublicSignupHandler(upstream: typeof fetch = fetch) {
       return failure(403, "signup_origin", "Open NEØ to continue signing up.");
     }
     const clientIp = request.headers.get("CF-Connecting-IP");
-    const limiter = env.NEO_PUBLIC_SIGNUP_LIMIT as RateLimit | undefined;
+    const limiter = env["NEO_PUBLIC_SIGNUP_LIMIT"] as RateLimit | undefined;
     if (!limiter || !clientIp) {
       reportFailure("limiter_unavailable");
       return failure(503, "signup_unavailable", "Sign-up is temporarily unavailable.", 30);
@@ -133,7 +133,7 @@ export function createPublicSignupHandler(upstream: typeof fetch = fetch) {
         }
         const response = await upstream.call(globalThis, target, {
           method: request.method, headers: { ...auth.headers, "Content-Type": "application/json" },
-          body, redirect: "error", signal: deadline.signal,
+          body: body ?? null, redirect: "error", signal: deadline.signal,
         });
         if (!readiness && response.status === 429) {
           void response.body?.cancel().catch(() => {});
@@ -169,7 +169,7 @@ export const handlePublicSignup = createPublicSignupHandler();
 
 export async function limitInteractiveRequests(request: Request, env: Runtime) {
   const { hostname, pathname } = new URL(request.url);
-  const limiter = env.NEO_INTERACTIVE_LIMIT as RateLimit | undefined;
+  const limiter = env["NEO_INTERACTIVE_LIMIT"] as RateLimit | undefined;
   const ip = request.headers.get("CF-Connecting-IP");
   if (hostname !== NEO_PREVIEW_HOST || !limiter || !ip || request.method !== "POST"
     || !(pathname.startsWith("/_serverFn/") || pathname === "/api/public/staff-pin-login")) return null;

@@ -13,6 +13,8 @@ All 34 workflows in the [system register](SYSTEM-WORKFLOW-QUEUE.json) remain ope
 
 The stage table below retains the rest of the queue, including Front Office balances and group folios, Housekeeping, Maintenance, laundry, Events, rider handover, inventory, Finance close, notifications, recovery, HR, Security, CRM and Fleet.
 
+The [workflow handoff map](WORKFLOW-HANDOFFS.md) shows where evidence ends and records the signup burst checks, the auth-readiness monitor and the remaining alert delivery step.
+
 ### Reconciliation with the earlier queue
 
 The system register maps all 106 historical issue IDs to 34 workflows. Its embedded task snapshot is from 19 November. The [task ledger](WORKFLOW-TASKS.json) contains later implementation evidence, and this checkpoint records newer live results. Use these alongside the original [master repair register](master-repair-register.md).

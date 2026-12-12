@@ -101,4 +101,24 @@ describe("signup admission", () => {
       expect(await limitInteractiveRequests(new Request(`${site}/api/public/mpesa/c2b-confirmation/fixture`, post), interactiveEnv)).toBeNull();
     } finally { log.mockRestore(); }
   });
+
+  it("cuts off a stalled auth provider and frees capacity for later requests", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const upstream = vi.fn<typeof fetch>((_url, init) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }));
+    try {
+      const handle = createPublicSignupHandler(upstream);
+      const env = runtime(6);
+      const pending = handle(signup("192.0.2.1"), env);
+      await vi.advanceTimersByTimeAsync(8_001);
+      expect((await pending).status).toBe(503);
+      upstream.mockImplementation(async () => Response.json({ id: "fixture" }));
+      expect((await handle(signup("192.0.2.1"), env)).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
 });
