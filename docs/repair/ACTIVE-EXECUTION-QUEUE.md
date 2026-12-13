@@ -10,6 +10,10 @@ The duty editor now saves a separate title, employment type, duty status and rep
 
 The internal duty resolver binds selection to the authenticated device session. The database fixture exercises two sessions for one staff ID and verifies that removing, editing or disabling the selected assignment blocks its use. The staff switch remains unavailable until the working routes and legacy access checks consistently enforce the selected duty.
 
+The local effective-access migration now feeds the selected duty into the shared role, permission, property, department, station and access-version resolvers. Separate regression cases exercise Finance journal visibility, restricted approval eligibility, device administration and unrelated account-level grants. A revoked selection returns empty scope and permissions. The existing account assignment stays available when the device explicitly returns to its main assignment.
+
+Before enabling the switch, reconcile the remaining legacy paths that bypass the shared resolvers, including named approval assignments, reporting authority, housekeeping actor checks and the rider roster. The new effective-access migration has local PostgreSQL evidence and awaits managed rehearsal. Staff-facing activation and linked signed-in workflow evidence remain open.
+
 ### Protected release — 13 December 2026
 
 The shared database returned `office_release_installed = true` after rehearsing and installing the combined-display prerequisite, combined-station membership, restaurant revenue setup and additional-duty storage. The protected API check found all required commands and confirmed the expected anonymous permission denials.
