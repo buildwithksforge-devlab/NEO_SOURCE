@@ -604,12 +604,14 @@ async function readPayrollSource(query: any): Promise<Row[]> {
   for (let offset = 0; expected === null || offset < expected; offset += pageSize) {
     const source = await ordered.range(offset, offset + pageSize - 1);
     if (source.error) throw source.error;
-    if (typeof source.count !== "number") throw new Error("The payroll source count is unavailable.");
-    expected ??= source.count;
+    const count: unknown = source.count;
+    if (typeof count !== "number") throw new Error("The payroll source count is unavailable.");
+    const expectedCount: number = expected ?? count;
     const page = rows(source.data);
-    if (source.count !== expected || page.length !== Math.min(pageSize, expected - offset)) {
+    if (count !== expectedCount || page.length !== Math.min(pageSize, expectedCount - offset)) {
       throw new Error("Payroll source records changed while loading. Try again. No inputs were saved.");
     }
+    expected = expectedCount;
     records.push(...page);
   }
   if (new Set(records.map((record) => record["id"])).size !== records.length) {

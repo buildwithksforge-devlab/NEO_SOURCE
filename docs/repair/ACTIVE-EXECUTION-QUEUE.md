@@ -2,6 +2,12 @@
 
 ## Current checkpoint — 13 December 2026
 
+### Final release verification
+
+- The local Simulation runner now resolves both TypeScript and TSX fixtures and requires a result from every configured file. A missing fixture, skipped test or TODO fails the Simulation evidence check. The suite includes the POS Payment Register, receipt identity, callback recovery, request admission and HR and Marketing regressions.
+- Safaricom STK confirmation is linked by the property workspace, saved checkout request and receipt. Payment Register tests check that exact linked provider and POS records count once and keep distinct receipts separate. The synthetic 10,000-callback burst covers duplicate deliveries and recovery after a transport outage. Preserve genuine provider settlement and bank reconciliation as separate acceptance checks.
+- The sidebar audit resolved 191 destinations and the public Data API checks verified the anonymous boundaries available from this machine. Read-only database catalogue and signed-in checks require their configured connections. Public HTML responses do not measure signed-in query, notification or provider latency.
+
 ### HR, Marketing and final operational handoffs
 
 | Chain | Connected in code | Evidence still required |

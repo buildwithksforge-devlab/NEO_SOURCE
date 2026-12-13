@@ -10,7 +10,7 @@ describe("department handoff safeguards", () => {
     expect(read).toContain("[employees, attendance, overtime, leave]");
     expect(read.match(/readPayrollSource\(/g)).toHaveLength(4);
     expect(data).toContain("if (source.error) throw source.error");
-    expect(data).toContain("source.count !== expected");
+    expect(data).toContain("count !== expectedCount");
     expect(read).toContain('["draft", "hr_review"]');
     expect(build.indexOf("await Promise.all")).toBeLessThan(build.indexOf('.from("payroll_input_records")'));
   });

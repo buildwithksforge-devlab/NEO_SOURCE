@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const report = ".output/local-workflow-tests.json";
+const report = ".wrangler/local-workflow-tests.json";
 const fixtures = [
   "staff-pin-login-contract", "pin-device-session-flow", "neo-access-boundaries",
   "guest-experience-quality", "guest-operations-property-postgres", "guest-basket-property-postgres",
@@ -35,8 +35,18 @@ const fixtures = [
   "pos-mpesa-entry-flow", "pos-payment-tender", "mpesa-delayed-observation",
   "payment-settlement-evidence-postgres", "payment-canonical-evidence-postgres",
   "bank-reconciliation", "collection-rules", "pms-payment-dialog-recovery",
-  "manual-provider-payment-guard-postgres",
+  "manual-provider-payment-guard-postgres", "payment-register-pos-mpesa-postgres",
+  "mpesa-payment-target-integrity-postgres", "mpesa-financial-closure-postgres",
+  "payment-queue-burst", "public-signup-load", "hr-marketing-handoff",
 ];
+
+const paths = fixtures.map((name) => {
+  const base = `src/lib/__tests__/${name}.test`;
+  const matches = ["ts", "tsx"].map((extension) => `${base}.${extension}`)
+    .filter((path) => existsSync(new URL(`../${path}`, import.meta.url)));
+  if (matches.length !== 1) throw new Error(`Expected exactly one Simulation fixture for ${name}.`);
+  return matches[0];
+});
 
 function run(...args) {
   const result = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" });
@@ -44,11 +54,19 @@ function run(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-mkdirSync(new URL("../.output/", import.meta.url), { recursive: true });
+mkdirSync(new URL("../.wrangler/", import.meta.url), { recursive: true });
 console.log("Running isolated PostgreSQL fixtures and workflow contracts.");
 run("node_modules/vitest/vitest.mjs", "run", "--configLoader", "runner", "--maxWorkers", "2",
   "--hookTimeout", "30000", "--testTimeout", "15000",
   "--reporter=default", "--reporter=json", `--outputFile=${report}`,
-  ...fixtures.map((name) => `src/lib/__tests__/${name}.test.ts`));
+  ...paths);
+const results = JSON.parse(readFileSync(new URL(`../${report}`, import.meta.url), "utf8"));
+const executed = new Set(results.testResults
+  .filter((file) => file.assertionResults.some((assertion) => assertion.status === "passed"))
+  .map((file) => file.name.replaceAll("\\", "/").split("/").at(-1)));
+const missing = paths.filter((path) => !executed.has(path.split("/").at(-1)));
+if (missing.length || results.numPendingTests || results.numTodoTests) {
+  throw new Error(`Simulation evidence is incomplete. Skipped: ${results.numPendingTests}. TODO: ${results.numTodoTests}. Missing: ${missing.join(", ") || "none"}. See ${report}.`);
+}
 run("scripts/test-readiness-queue-boundaries.mjs");
 console.log(`Local workflow checks passed. Test report: ${report}`);
