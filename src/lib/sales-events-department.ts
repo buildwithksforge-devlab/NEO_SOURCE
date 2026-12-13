@@ -127,14 +127,15 @@ function useSevInvalidate() {
  * ------------------------------------------------------------------ */
 
 export function useBanquetEventOptions() {
-  const { organizationId, branchId } = useSalesEventsContext();
+  const { organizationId, branchId, userId } = useSalesEventsContext();
   return useQuery({
-    queryKey: ["sales-events", "event-options", organizationId, branchId],
-    enabled: Boolean(organizationId),
+    queryKey: ["sales-events", "event-options", organizationId, branchId, userId],
+    enabled: Boolean(organizationId && userId),
     queryFn: async () => {
       let q = db
         .from("event_bookings")
         .select("id,event_reference,event_name,event_date,status,venue_id,expected_guests")
+        .eq("organization_id", organizationId!)
         .neq("status", "cancelled")
         .order("event_date", { ascending: true })
         .limit(200);
@@ -161,14 +162,17 @@ export function useBanquetingStaffOptions() {
 }
 
 export function useEventStaffAssignments(bookingId: string | null = null) {
-  const { organizationId, branchId } = useSalesEventsContext();
+  const { organizationId, branchId, userId } = useSalesEventsContext();
   return useQuery({
-    queryKey: ["sales-events", "assignments", organizationId, branchId, bookingId],
-    enabled: Boolean(organizationId),
+    queryKey: ["sales-events", "assignments", organizationId, branchId, userId, bookingId],
+    enabled: Boolean(organizationId && userId && bookingId),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       let q = db
         .from("event_staff_assignments")
-        .select("*")
+        .select("id,staff_user_id,station,duties,status")
+        .eq("organization_id", organizationId!)
         .order("created_at", { ascending: false })
         .limit(400);
       if (bookingId) q = q.eq("booking_id", bookingId);
@@ -222,14 +226,17 @@ export function useRemoveBanquetingAssignment() {
  * ------------------------------------------------------------------ */
 
 export function useBanquetTasks(bookingId: string | null = null) {
-  const { organizationId, branchId } = useSalesEventsContext();
+  const { organizationId, branchId, userId } = useSalesEventsContext();
   return useQuery({
-    queryKey: ["sales-events", "tasks", organizationId, branchId, bookingId],
-    enabled: Boolean(organizationId),
+    queryKey: ["sales-events", "tasks", organizationId, branchId, userId, bookingId],
+    enabled: Boolean(organizationId && userId && bookingId),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       let q = db
         .from("event_banquet_tasks")
         .select("*")
+        .eq("organization_id", organizationId!)
         .order("sequence", { ascending: true })
         .limit(400);
       if (bookingId) q = q.eq("booking_id", bookingId);
@@ -336,15 +343,19 @@ export function useAdvanceBanquetTask() {
  * Issue reporting — routed to the department that owns the fix
  * ------------------------------------------------------------------ */
 
-export function useEventIssues(status = "all") {
-  const { organizationId, branchId } = useSalesEventsContext();
+export function useEventIssues(status: string, bookingId: string | null) {
+  const { organizationId, branchId, userId } = useSalesEventsContext();
   return useQuery({
-    queryKey: ["sales-events", "issues", organizationId, branchId, status],
-    enabled: Boolean(organizationId),
+    queryKey: ["sales-events", "issues", organizationId, branchId, userId, status, bookingId],
+    enabled: Boolean(organizationId && userId && bookingId),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       let q = db
         .from("event_issue_reports")
         .select("*")
+        .eq("organization_id", organizationId!)
+        .eq("booking_id", bookingId!)
         .order("created_at", { ascending: false })
         .limit(200);
       q = applyStockNeedStatus(q, status);

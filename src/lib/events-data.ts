@@ -436,7 +436,10 @@ export function useCorporateAccountsLite() {
 
 function useInvalidate() {
   const qc = useQueryClient();
-  return () => void qc.invalidateQueries({ queryKey: ["events"] });
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["events"] });
+    void qc.invalidateQueries({ queryKey: ["sales-events", "command-centre"] });
+  };
 }
 
 /**
@@ -695,8 +698,11 @@ export function useEventUpdate(table: string, label: string) {
   const invalidate = useInvalidate();
   return useMutation({
     mutationFn: async ({ id, values }: { id: string; values: Row }) => {
-      const { error } = await db.from(table).update(sanitizeEventValues(values)).eq("id", id);
+      if (!organizationId) throw new Error("Select a workspace before updating this record.");
+      const { data, error } = await db.from(table).update(sanitizeEventValues(values))
+        .eq("id", id).eq("organization_id", organizationId).select("id").maybeSingle();
       if (error) throw error;
+      savedRecord(data, "id", id);
       return id;
     },
     onSuccess: (id, vars) => {

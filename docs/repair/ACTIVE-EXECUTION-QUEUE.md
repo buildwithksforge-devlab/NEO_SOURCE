@@ -2,6 +2,15 @@
 
 ## Current checkpoint — 13 December 2026
 
+### Procurement, customer apps, Delivery and Banqueting
+
+- Supplier onboarding starts in Admin → Partner Access with the supplier, property and invited contact email. The quotation request appears in the supplier portal once the contact has access. The active RFQ list refreshes every 20 seconds in the foreground and displays a read error when requests cannot be retrieved. Record any external invitation separately from the portal invitation.
+- Banqueting reads assignments, setup tasks and open issues for the selected booking. Its command centre shows an unavailable read separately from an empty list and refreshes active booking information every 15 seconds in the foreground. Readiness buttons use the matching create and edit grants. A readiness edit must return its saved row before the screen confirms it.
+- The focused baseline passed 384 checks across Supplier, Guest, Delivery, Events and their integrations. An additional focused rerun covered the readiness read, write and permission changes. This establishes local test evidence. The shared Horizon release and one saved linked run per path remain open.
+- Supplier acceptance follows the invited contact through RFQ response, accepted quotation, LPO, delivery, accepted GRN quantities and invoice settlement. Verify the stock movement and both Finance entries by reference. Guest acceptance follows self-service sign-in, booking, Reception and folio. Delivery acceptance follows a published menu and stock check through order, dispatch, proof of delivery and confirmed collection or cash handover.
+- Guest folio checkout offers M-Pesa STK where configured. Delivery checkout offers M-Pesa, cash on delivery within the configured limit, or payment on collection for pickups. A separate local bank or card checkout for these customer surfaces needs an acquirer connection and settlement evidence. Verify provider confirmation, receipt, journal and remaining balance using the same reference.
+- Event acceptance uses one booking with distinct confirmations for service, kitchen, stores and procurement. Save records for each department's requirements and blockers, issue or purchase the required stock, and reconcile the final invoice and receipt. Verify the signed-in department boundaries, update propagation and timings on both normal and weak networks.
+
 ### Department and staff-role acceptance
 
 - Simulation now selects current fixtures in both the screen and server. Older QA environments and saved reports stay available. The managed health check advertises its fixture revision, and the relay checks it before sending Create or Run. Publish the matching Horizon runner before deploying the matching Cloudflare screen, then capture the authenticated health result and linked run IDs.

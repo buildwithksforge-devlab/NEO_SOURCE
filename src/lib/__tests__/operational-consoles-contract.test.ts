@@ -94,4 +94,24 @@ describe("Banqueting command centre", () => {
     const route = readFileSync("src/routes/_shell.events.banqueting.tsx", "utf8");
     expect(route).toContain("<BanquetingCommandCentre");
   });
+
+  it("scopes risks before applying the limit and keeps failed reads visible", () => {
+    const data = readFileSync("src/lib/sales-events-department.ts", "utf8");
+    const issues = data.slice(data.indexOf("export function useEventIssues"));
+    expect(issues).toMatch(/eq\("booking_id", bookingId!\)[\s\S]*?\.limit\(200\)/);
+    expect(issues).toContain("refetchIntervalInBackground: false");
+    const centre = readFileSync("src/components/events/BanquetingCommandCentre.tsx", "utf8");
+    expect(centre).toContain('readiness.isError ? "Unavailable"');
+    expect(centre).toContain('"readiness", organizationId, branchId, userId, bookingId');
+  });
+
+  it("requires the matching permission and a saved row to confirm readiness changes", () => {
+    const booking = readFileSync("src/routes/_shell.events.bookings.$id.tsx", "utf8");
+    expect(booking).toContain('can("events", "readiness.create")');
+    expect(booking).toContain('can("events", "readiness.edit")');
+    const data = readFileSync("src/lib/events-data.ts", "utf8");
+    const update = data.slice(data.indexOf("export function useEventUpdate"));
+    expect(update).toMatch(/\.eq\("organization_id", organizationId\)[\s\S]*?savedRecord\(data, "id", id\)/);
+    expect(data).toContain('invalidateQueries({ queryKey: ["sales-events", "command-centre"] })');
+  });
 });

@@ -28,6 +28,9 @@ export function SupplierRfqs({ branchId, relationshipId, userId }: { branchId: s
   const rfqs = useQuery({
     queryKey,
     retry: false,
+    staleTime: 10_000,
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_partner_supplier_rfqs", {
         _branch: branchId, _relationship: relationshipId,
@@ -76,7 +79,7 @@ export function SupplierRfqs({ branchId, relationshipId, userId }: { branchId: s
 
   if (rfqs.isLoading) return <p className="mt-4 text-sm text-white/70">Loading invitations…</p>;
   if (rfqs.error) return <div className="mt-4 text-sm text-white/80">
-    <p role="alert">Could not load invitations: {rfqs.error.message}</p>
+    <p role="alert">Could not verify supplier invitations. Retry to see the latest status.</p>
     <button type="button" className="neo-commerce-primary mt-3" onClick={() => void rfqs.refetch()}>Retry invitations</button>
   </div>;
   if (!rfqs.data?.length) return <p className="mt-4 text-sm text-white/70">No RFQs have been addressed to your business at this property.</p>;
