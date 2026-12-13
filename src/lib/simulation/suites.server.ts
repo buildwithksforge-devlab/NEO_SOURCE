@@ -682,6 +682,31 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
         Number(movement.quantity) === -stock.quantity);
       t.note(`${stock.ticket}_stock_movement`, movement?.id);
     }
+    const { data: consumption, error: consumptionError } = await ctx.admin.from("inventory_posting_events")
+      .select("id,order_item_id,cost_snapshot")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("order_id", orderId).eq("posting_type", "consumption").eq("status", "posted");
+    if (consumptionError) throw new Error(`Could not read this bill's stock costs: ${consumptionError.message}`);
+    const costEventIds = (consumption ?? []).map((entry) => entry.id);
+    t.must("each sold line has one valued consumption event", costEventIds.length === lineIds.length &&
+      lineIds.every((id) => consumption?.filter((entry) => entry.order_item_id === id && Number(entry.cost_snapshot) > 0).length === 1));
+    const { data: costs, error: costError } = await ctx.admin.from("journal_entries")
+      .select("id,source_document_id,total_debit,total_credit")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_document_type", "inventory_posting_event:consumption_cogs").eq("status", "posted")
+      .in("source_document_id", costEventIds);
+    if (costError) throw new Error(`Could not read this bill's Cost of Sales journals: ${costError.message}`);
+    for (const event of consumption ?? []) {
+      const expected = Math.round(Number(event.cost_snapshot) * 100);
+      const journalsForLine = costs?.filter((entry) => entry.source_document_id === event.id) ?? [];
+      const costJournal = journalsForLine[0];
+      t.must(`sold line ${event.order_item_id} has one posted Cost of Sales journal for its stock value`,
+        journalsForLine.length === 1 && Math.round(Number(costJournal?.total_debit) * 100) === expected &&
+        Math.round(Number(costJournal?.total_credit) * 100) === expected &&
+        register.some((entry) => entry.id === costJournal?.id && entry.source_document_id === event.id &&
+          entry.source_document_type === "inventory_posting_event:consumption_cogs"));
+      t.note(`cost_journal_${event.order_item_id}`, costJournal?.id);
+    }
     t.must("payment replay did not deduct kitchen stock again", await stockOnHand(ctx) === Number(ctx.state["stockAfterSale"]));
     for (const outlet of drinks) {
       t.must(`payment replay did not deduct ${outlet} stock again`,
@@ -697,21 +722,25 @@ export async function suiteRestaurantKitchen(ctx: SuiteContext) {
     ctx.state["linkedPosReceiptId"] = receipt.payment_id;
   });
 
-  await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waitress is told the food is ready", async (t) => {
-    if (!ctx.state["kitchenServiceCompleted"]) throw new Skipped("Blocked by kds.prepared. No completed preparation was verified.");
+  await rec.run("Restaurant → Kitchen → Stock", 2, "kds.notified", "The waiter receives the ready notification for this bill", async (t) => {
+    const orderId = ctx.state["posOrderId"];
+    const ticketId = ctx.state["ticketId"];
+    if (!ctx.state["kitchenServiceCompleted"] || !orderId || !ticketId)
+      throw new Skipped("Blocked by kds.prepared. No completed preparation was verified.");
     const waiterAccount = ctx.a.accounts.find((x) => x.key === "waiter")!;
-    const { data } = await ctx.admin
+    const { data, error } = await waiter
       .from("notifications")
-      .select("id, title, category, user_id")
+      .select("id, link")
       .eq("organization_id", ctx.a.orgId)
+      .eq("branch_id", ctx.a.branchId)
       .eq("user_id", waiterAccount.userId)
-      .order("created_at", { ascending: false })
-      .limit(20);
-    const rows = (data ?? []) as { title: string }[];
-    t.note("notifications", rows.map((r) => r.title));
-    if (rows.length === 0)
-      throw new NotConfigured("No ready-notification reached the waitress; this workspace has no notification rule for it.");
-    t.check("a notification reached the waitress", rows.length > 0);
+      .eq("source_record_id", ticketId)
+      .eq("event_type", "kitchen.order.ready")
+      .limit(2);
+    if (error) throw new Error(`The waiter could not read their ready notification: ${error.message}`);
+    t.must("one ready notification opens this bill from the waiter's inbox",
+      data?.length === 1 && data[0]?.link === `/pos/orders/${orderId}`);
+    t.note("order_ready_notification_id", data?.[0]?.id);
   });
 }
 

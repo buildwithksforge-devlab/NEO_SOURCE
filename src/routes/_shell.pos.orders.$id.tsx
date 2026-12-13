@@ -71,7 +71,7 @@ import {
   useRemoveDraftOrder,
   useRequestVoid,
   useSendOrder,
-  useUpdateItemStatus,
+  useServeOrderItem,
 } from "@/lib/pos-data";
 
 export const Route = createFileRoute("/_shell/pos/orders/$id")({
@@ -323,7 +323,7 @@ function OrderTerminal() {
   // Only fetched when a transition was actually rejected — the server rulebook
   // is then shown verbatim so a UI/RPC mismatch cannot recur silently.
   const diagnostics = usePosOrderDiagnostics(id, send.isError);
-  const itemStatus = useUpdateItemStatus();
+  const serveItem = useServeOrderItem();
   const requestVoid = useRequestVoid();
   const reconcile = useReconcileSettlement();
   const confirmManual = useConfirmManualPayment();
@@ -780,7 +780,8 @@ function OrderTerminal() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => itemStatus.mutate({ itemId: l.id, status: "served" })}
+                              disabled={serveItem.isPending}
+                              onClick={() => serveItem.mutate({ orderId: data.id, itemId: l.id })}
                             >
                               Serve
                             </Button>

@@ -13,7 +13,7 @@ const receiptIds = {
 };
 
 describe("Simulation mixed bill settlement", () => {
-  it.each(["complete", "duplicate stock", "hidden journal"])("checks %s evidence on the same bill", async (scenario) => {
+  it.each(["complete", "duplicate stock", "hidden journal", "missing cost journal"])("checks %s evidence on the same bill", async (scenario) => {
     const recorder = new Recorder();
     const run = recorder.run.bind(recorder);
     vi.spyOn(recorder, "run").mockImplementation(async (...args) =>
@@ -28,6 +28,12 @@ describe("Simulation mixed bill settlement", () => {
       { id: "c-movement", reference_id: "coffee", stock_item_id: "brew", location_id: "c-store", quantity: -1 },
     ];
     if (scenario === "duplicate stock") stock.push({ ...stock[1]!, id: "unexpected" });
+    const events = ["food", "beer", "coffee"].map((line) => ({ id: `cost-${line}`, order_item_id: line, cost_snapshot: 50 }));
+    const costJournals = events.map((event) => ({
+      id: `journal-${event.id}`, source_document_id: event.id,
+      source_document_type: "inventory_posting_event:consumption_cogs", total_debit: 50, total_credit: 50,
+    }));
+    if (scenario === "missing cost journal") costJournals.pop();
 
     const waiter = { rpc: vi.fn(async () => ({ data: { status: "pending", request_id: "request", assigned_cashier_id: "cashier" } })) };
     const cashier = {
@@ -50,7 +56,7 @@ describe("Simulation mixed bill settlement", () => {
         return query;
       },
     };
-    const accountant = { rpc: vi.fn(async () => ({ data: scenario === "hidden journal" ? [] : [journal] })) };
+    const accountant = { rpc: vi.fn(async () => ({ data: scenario === "hidden journal" ? [] : [journal, ...costJournals] })) };
     const ctx = {
       rec: recorder, runRef: "case-run",
       a: { orgId: "qa", branchId: "property", accounts: [{ key: "cashier", userId: "cashier" }], seed: {
@@ -67,8 +73,8 @@ describe("Simulation mixed bill settlement", () => {
           select: () => query, eq: (column: string, value: string) => { filters.set(column, value); return query; },
           maybeSingle: async () => ({ data: table === "pos_shifts" ? { id: "till" }
             : { quantity_on_hand: filters.get("stock_item_id") === "chicken" ? 39.75 : 39 } }),
-          in: async () => ({ data: stock }),
-          then: (resolve: (value: unknown) => void) => resolve({ data: [journal] }),
+          in: async () => ({ data: table === "journal_entries" ? costJournals : stock }),
+          then: (resolve: (value: unknown) => void) => resolve({ data: table === "inventory_posting_events" ? events : [journal] }),
         };
         return query;
       } },

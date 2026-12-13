@@ -27,6 +27,7 @@ import {
 } from "@/lib/pos";
 import { withGuardCapture } from "@/lib/guard-violations";
 import { savePosItemSelection } from "@/lib/pos-item-selection";
+import { serveOrderProductionItem } from "@/lib/order-production-coverage";
 
 /** Advisory only: the database stock gate still validates quantities when sending. */
 export function usePosStockAvailability(branchId: string | null | undefined, channel?: string) {
@@ -1781,15 +1782,15 @@ export function usePosOrderDiagnostics(orderId: string | undefined, enabled = fa
   });
 }
 
-export function useUpdateItemStatus() {
+export function useServeOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ itemId, status }: { itemId: string; status: string }) => {
-      const { error } = await supabase.from("pos_order_items").update({ status }).eq("id", itemId);
-      if (error) throw error;
-    },
-    onSuccess: () => {
+    mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) =>
+      serveOrderProductionItem(orderId, itemId),
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["pos"] });
+      void qc.invalidateQueries({ queryKey: ["kitchen"] });
+      void qc.invalidateQueries({ queryKey: ["bar"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
