@@ -130,6 +130,7 @@ export async function darajaToken(
       `${darajaHost(creds.environment)}/oauth/v1/generate?grant_type=client_credentials`,
       {
         headers: { Authorization: `Basic ${auth}` },
+        redirect: "error",
         signal: AbortSignal.timeout(20_000),
       },
     );
@@ -222,6 +223,7 @@ export async function stkPush(
       method: "POST",
       headers: { Authorization: `Bearer ${tokenResult.data}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
     const text = await res.text();
@@ -302,6 +304,7 @@ export async function stkQuery(
     const res = await fetch(`${darajaHost(creds.environment)}/mpesa/stkpushquery/v1/query`, {
       method: "POST",
       headers: { Authorization: `Bearer ${tokenResult.data}`, "Content-Type": "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         BusinessShortCode: creds.shortCode,
@@ -321,7 +324,7 @@ export async function stkQuery(
         detail: `Safaricom returned an unreadable status response (HTTP ${res.status}).`,
       };
     }
-    if (!res.ok && !parsed.ResultCode) {
+    if (!res.ok) {
       return {
         ok: false,
         status: `http-${res.status}`,

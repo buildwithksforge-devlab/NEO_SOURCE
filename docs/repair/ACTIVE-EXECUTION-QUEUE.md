@@ -2,6 +2,12 @@
 
 ## Current checkpoint — 13 December 2026
 
+### Department boundaries, payment verification and request load
+
+- The 29-file boundary rerun passed 370 checks across scoped POS and station service, Front Office and Housekeeping, Laundry, Pastry planning, Stores and supplier receiving, Finance and timeout recovery. These cases exercise the component handoffs. Keep the linked fresh-workspace stay and mixed bill, provider settlement, signed-in permissions, and the real station/store last-portion race open.
+- In isolated 10,001-request batches, six same-IP signup requests reached the mock provider, and separate distinct-client requests were capped at 12 concurrent upstream calls. The shared staff-action limiter admitted 300 of 10,001 same-IP requests across PIN and application entry points and refused 9,701 with a retry response. Provider callbacks use their own path. These checks establish admission behavior, while operational throughput and device timings across properties still need a controlled capacity run.
+- Daraja status checks reject unsuccessful HTTP responses before settlement, even when a body contains a success code. Daraja calls reject redirects, and the AI client checks for a valid HTTPS destination before sending provider credentials or messages.
+
 ### Front Office and Reception — 13 December 2026
 
 **Protected release.** The shared Front Office rollback and install scripts returned true. PostgREST resolved the M-Pesa verification command with the expected signed-out denial, and the protected Cloudflare release passed. Build `2d26b6c51d8ebb13` from revision `d42a72a` was verified on sign-in, Reservations, Folios, Guest Requests, POS Orders and Simulation. The linked fresh-workspace stay, provider confirmation and group split-folio acceptance remain open.

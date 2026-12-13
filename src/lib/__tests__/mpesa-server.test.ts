@@ -7,6 +7,7 @@ import {
   verifyMpesaServerAccess,
   normaliseMsisdn,
   stkPush,
+  stkQuery,
   type MpesaCredentials,
 } from "@/lib/mpesa.server";
 
@@ -54,6 +55,16 @@ afterEach(() => {
 });
 
 describe("server-side Daraja requests", () => {
+  it("does not treat a failed HTTP status check as evidence of settlement", async () => {
+    const upstream = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "synthetic-token" }))
+      .mockResolvedValueOnce(Response.json({ ResultCode: "0", CheckoutRequestID: "checkout" }, { status: 502 }));
+    vi.stubGlobal("fetch", upstream);
+    expect(await stkQuery(credentials, "checkout")).toMatchObject({ ok: false, status: "http-502" });
+    expect(upstream.mock.calls).toHaveLength(2);
+    expect(upstream.mock.calls.every(([, options]) => options?.redirect === "error")).toBe(true);
+  });
+
   it("rejects a guest-payment preflight when the database gateway rejects the configured key", async () => {
     await expect(verifyMpesaServerAccess()).rejects.toThrow("No guest payment was started");
   });
@@ -211,6 +222,7 @@ describe("server-side Daraja requests", () => {
     expect(fetchMock.mock.calls[1]![0]).toBe(
       "https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest",
     );
+    expect(init?.redirect).toBe("error");
     expect(body).toMatchObject({
       BusinessShortCode: credentials.shortCode,
       TransactionType: "CustomerPayBillOnline",

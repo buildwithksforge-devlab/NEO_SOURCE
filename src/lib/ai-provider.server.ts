@@ -52,8 +52,7 @@ export async function resolveAiProvider(organizationId: string | null): Promise<
     const row = data as Record<string, unknown>;
     const provider = String(row["provider"] ?? "lovable");
     const key = (row["api_key"] as string | null) || null;
-    const baseUrl =
-      (row["base_url"] as string | null) || DEFAULT_BASE[provider] || LOVABLE_BASE;
+    const baseUrl = (row["base_url"] as string | null) || DEFAULT_BASE[provider] || "";
     const enabled = row["enabled"] !== false;
 
     if (provider === "lovable" && !key) {
@@ -92,6 +91,16 @@ export async function callProvider(
   if (!config.apiKey) {
     return { ok: false, text: null, status: "not_configured", detail: "No AI provider key is configured." };
   }
+  let endpoint: URL;
+  try {
+    endpoint = new URL(config.baseUrl);
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new Error("Invalid provider URL");
+    }
+    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, "")}/chat/completions`;
+  } catch {
+    return { ok: false, text: null, status: "not_configured", detail: "Set an HTTPS AI provider base URL without credentials, a query or a fragment." };
+  }
 
   const controller = new AbortController();
   let timedOut = false;
@@ -101,7 +110,7 @@ export async function callProvider(
   }, PROVIDER_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    const res = await fetch(endpoint.href, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: maxTokens, messages }),

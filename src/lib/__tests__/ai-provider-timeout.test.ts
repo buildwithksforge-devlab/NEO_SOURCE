@@ -16,6 +16,18 @@ afterEach(() => {
 });
 
 describe("AI provider request deadline", () => {
+  it.each(["", "http://provider.invalid/v1", "https://user:pass@provider.invalid/v1",
+    "https://provider.invalid/v1?account=example", "https://provider.invalid/v1#example"])(
+    "sends no credentials or messages when the provider base URL is unsuitable (%s)", async (baseUrl) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      expect(await callProvider({ ...config, baseUrl }, [])).toMatchObject({
+        ok: false, status: "not_configured",
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("aborts a stalled provider and returns a recoverable status", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn((_url: string, options: RequestInit) =>

@@ -35,7 +35,7 @@ describe("signup admission", () => {
     expect(second?.status).toBe(429);
   });
 
-  it.each([100, 200, 1000])("bounds a same-IP batch of %s requests and admits a different network", async (size) => {
+  it.each([100, 200, 1000, 10001])("bounds a same-IP batch of %s requests and admits a different network", async (size) => {
     const upstream = vi.fn(async () => Response.json({ id: "fixture" }));
     const handle = createPublicSignupHandler(upstream);
     const env = runtime(6);
@@ -47,7 +47,7 @@ describe("signup admission", () => {
     expect((await handle(signup("192.0.2.2"), env)).status).toBe(200);
   });
 
-  it.each([100, 200, 1000])("bounds upstream work for %s distinct clients while auth is slow", async (size) => {
+  it.each([100, 200, 1000, 10001])("bounds upstream work for %s distinct clients while auth is slow", async (size) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const upstream = vi.fn(async () => { await held; return Response.json({ id: "fixture" }); });
@@ -63,6 +63,20 @@ describe("signup admission", () => {
     expect(responses.filter((result) => result.status === 200)).toHaveLength(12);
     expect(responses.filter((result) => result.status === 429)).toHaveLength(size - 12);
     expect((await handle(signup("192.0.2.1"), env)).status).toBe(200);
+  });
+
+  it("applies the shared interactive burst limit across staff actions without charging provider callbacks against it", async () => {
+    let attempts = 0;
+    const env = { NEO_INTERACTIVE_LIMIT: { limit: async () => ({ success: ++attempts <= 300 }) } };
+    const options = { method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1" } };
+    const actions = ["/_serverFn/fixture", "/api/public/staff-pin-login"];
+    const responses = await Promise.all(Array.from({ length: 10001 }, (_, index) =>
+      limitInteractiveRequests(new Request(site + actions[index % 2], options), env)));
+    expect(responses.filter((response) => response === null)).toHaveLength(300);
+    expect(responses.filter((response) => response?.status === 429)).toHaveLength(9701);
+    expect(responses[300]?.headers.get("retry-after")).toBe("60");
+    expect(await limitInteractiveRequests(new Request(`${site}/api/public/mpesa/c2b-confirmation/fixture`, options), env)).toBeNull();
+    expect(attempts).toBe(10001);
   });
 
   it("passes the provider's session payload and approved return URL through without forwarding client headers", async () => {
