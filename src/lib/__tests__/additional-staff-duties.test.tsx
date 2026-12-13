@@ -6,7 +6,8 @@ import { AdditionalStaffDuties } from "@/components/admin/AdditionalStaffDuties"
 
 const rpc = vi.hoisted(() => vi.fn(async (_client: unknown, name: string) => ({
   data: name === "neo_staff_duties_list" ? [] : name === "neo_reporting_candidates"
-    ? [{ profile_id: "supervisor", full_name: "Duty manager", role_name: "Operations Manager" }] : "duty-id",
+    ? [{ profile_id: "supervisor", full_name: "Duty manager", role_name: "Operations Manager",
+      role_key: "operations-manager", branch_id: "hotel", department_id: null }] : "duty-id",
   error: null,
 })));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -26,7 +27,10 @@ vi.mock("@/lib/scoped-options", () => ({
 }));
 afterEach(() => { cleanup(); rpc.mockClear(); });
 
-it("uses a separate property, department, role and station list when saving a duty", async () => {
+it.each([
+  { selection: "automatic", expected: "supervisor" },
+  { selection: "none", expected: null },
+])("saves a separately scoped duty with the $selection reporting preference", async ({ selection, expected }) => {
   const queryClient = new QueryClient();
   render(<QueryClientProvider client={queryClient}>
     <AdditionalStaffDuties userId="staff" branches={[{ id: "hotel", name: "Hotel" }]}
@@ -47,12 +51,15 @@ it("uses a separate property, department, role and station list when saving a du
   fireEvent.change(screen.getByLabelText("Duty job title"), { target: { value: "Relief chef" } });
   fireEvent.change(screen.getByLabelText("Duty employment type"), { target: { value: "part-time" } });
   await screen.findByRole("option", { name: "Duty manager · Operations Manager" });
-  fireEvent.change(screen.getByLabelText("Duty reports to"), { target: { value: "supervisor" } });
+  expect(screen.getByLabelText("Duty reports to")).toHaveProperty("value", "supervisor");
+  if (selection === "none") {
+    fireEvent.change(screen.getByLabelText("Duty reports to"), { target: { value: "none" } });
+  }
   fireEvent.click(save);
   await waitFor(() => expect(rpc).toHaveBeenCalledWith({}, "neo_staff_duty_save_details", {
     _user: "staff", _role: "chef", _branch: "hotel", _department: "kitchen", _stations: ["grill", "prep"],
     _details: { id: null, job_title: "Relief chef", employment_status: "part-time",
-      duty_status: "available", reporting_manager_id: "supervisor" },
+      duty_status: "available", reporting_manager_id: expected },
   }));
   queryClient.clear();
 });

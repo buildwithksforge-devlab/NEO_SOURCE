@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { guardedRpc } from "@/lib/rpc-guard";
 import { requiresStation } from "@/lib/assignment-chain";
 import { useScopedDepartments, useScopedStations } from "@/lib/scoped-options";
+import { defaultReportingManager, type ReportingManagerCandidate } from "@/lib/reporting-manager-default";
 import {
   departmentsForBranch,
   rolesForDepartment,
@@ -36,6 +37,8 @@ const EMPLOYMENT_TYPES = {
   casual: "Casual",
   contract: "Contract",
 } as const;
+
+type DutyManagerCandidate = ReportingManagerCandidate & { full_name: string; role_name: string };
 
 export function AdditionalStaffDuties({
   userId, roles, roleScopes, branches, departments,
@@ -72,7 +75,7 @@ export function AdditionalStaffDuties({
     retry: false,
     queryFn: async () => {
       const choices = await Promise.all((stationIds.length ? stationIds : [null]).map(async (station) => {
-        const { data, error } = await guardedRpc<{ profile_id: string; full_name: string; role_name: string }[]>(
+        const { data, error } = await guardedRpc<DutyManagerCandidate[]>(
           supabase, "neo_reporting_candidates",
           { _user: userId, _branch: branch, _department: department, _station: station, _role_ids: [role] },
         );
@@ -84,6 +87,9 @@ export function AdditionalStaffDuties({
         list.some((item) => item.profile_id === candidate.profile_id)));
     },
   });
+  const suggestedManager = defaultReportingManager(reporting.data ?? [], branch, department);
+  const managerChoice = manager || suggestedManager;
+  const reportingManagerId = managerChoice === "none" ? null : managerChoice || null;
 
   const duties = useQuery({
     queryKey: ["staff-duty-records", userId],
@@ -102,7 +108,7 @@ export function AdditionalStaffDuties({
         : await guardedRpc<string>(supabase, "neo_staff_duty_save_details", {
           _user: userId, _role: role, _branch: branch, _department: department, _stations: stationIds,
           _details: { id: editing, job_title: title, employment_status: employment, duty_status: status,
-            reporting_manager_id: manager || null },
+            reporting_manager_id: reportingManagerId },
         });
       if (error) throw new Error(error.message);
       if (!data) throw new Error("The duty could not be changed. Refresh the duty list and try again.");
@@ -134,7 +140,7 @@ export function AdditionalStaffDuties({
     setTitle(duty.job_title ?? "");
     setEmployment(duty.employment_status);
     setStatus(duty.duty_status);
-    setManager(duty.reporting_manager_id ?? "");
+    setManager(duty.reporting_manager_id ?? "none");
   }
 
   if (!open) return <Button type="button" variant="outline" onClick={() => setOpen(true)}>Set up additional duties</Button>;
@@ -222,9 +228,10 @@ export function AdditionalStaffDuties({
             </label>
             <label className="text-xs">Duty reports to
               <select className="block min-h-10 w-full rounded border bg-background px-2 text-sm"
-                disabled={!role || reporting.isPending || reporting.isError}
-                value={manager} onChange={(event) => setManager(event.target.value)}>
-                <option value="">Unassigned</option>
+                disabled={!role || reporting.isPending}
+                value={managerChoice} onChange={(event) => setManager(event.target.value)}>
+                <option value="">Choose a reporting manager</option>
+                <option value="none">No reporting manager</option>
                 {(reporting.data ?? []).map((item) => <option key={item.profile_id} value={item.profile_id}>
                   {item.full_name} · {item.role_name}
                 </option>)}
@@ -240,7 +247,8 @@ export function AdditionalStaffDuties({
           </div>
           {role && reporting.isError ? <p role="alert" className="text-xs text-destructive">Reporting managers could not be loaded.</p> : null}
           <Button type="submit" size="sm"
-            disabled={change.isPending || !role || (stationRequired && !stationIds.length)}>Save duty</Button>
+            disabled={change.isPending || !role || reporting.isPending ||
+              (reporting.isError && managerChoice !== "none") || (stationRequired && !stationIds.length)}>Save duty</Button>
           {editing ? <Button type="button" size="sm" variant="ghost" onClick={() => {
             setRole(""); setStationIds([]); resetDetails();
           }}>Cancel duty edit</Button> : null}
