@@ -11,8 +11,9 @@ import { Label } from "@/components/ui/label";
 import { StationAccountSetup } from "@/components/auth/StationAccountSetup";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+type StationSetupSearch = { property?: string | undefined; stations?: string[] | undefined };
 export const Route = createFileRoute("/_shell/staff-display-code")({
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): StationSetupSearch => ({
     property: typeof search["property"] === "string" && uuid.test(search["property"])
       ? search["property"] : undefined,
     stations: Array.isArray(search["stations"])

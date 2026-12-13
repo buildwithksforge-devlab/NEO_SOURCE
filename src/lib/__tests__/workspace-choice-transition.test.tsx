@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   pair: vi.fn(),
   authorise: vi.fn(),
   dashboard: vi.fn(),
+  stations: vi.fn(),
   device: true,
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -60,8 +61,8 @@ vi.mock("@/components/hr/ClockDock", () => ({ ClockDock: () => null }));
 vi.mock("@/components/layout/MobileWorkToday", () => ({ MobileWorkToday: () => null }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { signOut: vi.fn() } } }));
 vi.mock("@/lib/kitchen-tickets", () => ({
-  useScopedStations: () => ({
-    stations: [{ id: "kitchen-a", name: "Hot Kitchen", station_type: "kitchen" }],
+  useScopedStations: (property: string) => ({
+    stations: m.stations(property),
     isLoading: false,
     error: null,
   }),
@@ -88,6 +89,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.search = { home: "1", property: "property-a" };
   m.device = true;
+  m.stations.mockReturnValue([
+    { id: "kitchen-a", name: "Hot Kitchen", station_type: "kitchen" },
+    { id: "bar-a", name: "Main Bar", station_type: "bar" },
+  ]);
 });
 afterEach(cleanup);
 describe("property entry and separate display setup", () => {
@@ -126,5 +131,18 @@ describe("property entry and separate display setup", () => {
     expect(screen.getByText("Configure Kitchen Display")).toBeTruthy();
     expect(m.dashboard).not.toHaveBeenCalled();
     expect(m.navigate).not.toHaveBeenCalled();
+  });
+  it("uses the property name for a combined screen and keeps a custom name", () => {
+    m.search = { ...m.search, setup: "display" };
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: /Set up Kitchen Display/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Bar Display" }));
+    fireEvent.click(screen.getByRole("button", { name: "Main Bar" }));
+    const label = screen.getByRole("textbox", { name: "Device name" });
+    expect(label).toHaveProperty("value", "Combined display · Test Property");
+    expect(m.stations).toHaveBeenCalledWith("property-a");
+    fireEvent.change(label, { target: { value: "Service pass" } });
+    fireEvent.click(screen.getByRole("button", { name: "Main Bar" }));
+    expect(label).toHaveProperty("value", "Service pass");
   });
 });
