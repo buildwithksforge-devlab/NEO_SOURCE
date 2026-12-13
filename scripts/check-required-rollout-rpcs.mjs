@@ -39,6 +39,7 @@ for(const [name,body] of [
  ["neo_station_login_destination",{_branch:uuid}],
  ["neo_staff_duties_list",{_user:uuid}],
  ["neo_staff_duty_save",{_user:uuid,_role:uuid,_branch:uuid,_department:uuid,_stations:[]}],
+ ["neo_staff_duty_save_details",{_user:uuid,_role:uuid,_branch:uuid,_department:uuid,_stations:[],_details:null}],
  ["neo_staff_duty_remove",{_user:uuid,_duty:uuid}],
  ["neo_order_production_coverage",{_order:uuid}],
  ["neo_simulation_recover_interrupted",{}],

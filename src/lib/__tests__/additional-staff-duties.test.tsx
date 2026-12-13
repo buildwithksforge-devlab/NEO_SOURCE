@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AdditionalStaffDuties } from "@/components/admin/AdditionalStaffDuties";
 
 const rpc = vi.hoisted(() => vi.fn(async (_client: unknown, name: string) => ({
-  data: name === "neo_staff_duties_list" ? [] : "duty-id",
+  data: name === "neo_staff_duties_list" ? [] : name === "neo_reporting_candidates"
+    ? [{ profile_id: "supervisor", full_name: "Duty manager", role_name: "Operations Manager" }] : "duty-id",
   error: null,
 })));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -43,9 +44,15 @@ it("uses a separate property, department, role and station list when saving a du
   expect(save.hasAttribute("disabled")).toBe(true);
   fireEvent.click(screen.getByLabelText("Grill"));
   fireEvent.click(screen.getByLabelText("Prep"));
+  fireEvent.change(screen.getByLabelText("Duty job title"), { target: { value: "Relief chef" } });
+  fireEvent.change(screen.getByLabelText("Duty employment type"), { target: { value: "part-time" } });
+  await screen.findByRole("option", { name: "Duty manager · Operations Manager" });
+  fireEvent.change(screen.getByLabelText("Duty reports to"), { target: { value: "supervisor" } });
   fireEvent.click(save);
-  await waitFor(() => expect(rpc).toHaveBeenCalledWith({}, "neo_staff_duty_save", {
+  await waitFor(() => expect(rpc).toHaveBeenCalledWith({}, "neo_staff_duty_save_details", {
     _user: "staff", _role: "chef", _branch: "hotel", _department: "kitchen", _stations: ["grill", "prep"],
+    _details: { id: null, job_title: "Relief chef", employment_status: "part-time",
+      duty_status: "available", reporting_manager_id: "supervisor" },
   }));
   queryClient.clear();
 });

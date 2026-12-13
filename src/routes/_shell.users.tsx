@@ -226,7 +226,7 @@ function UsersPage() {
     queryKey: ["branches", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await supabase.from("branches").select("id, name").order("name");
+      const { data, error } = await supabase.from("branches").select("id, name, active").order("name");
       if (error) throw error;
       return data ?? [];
     },

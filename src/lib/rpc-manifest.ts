@@ -765,6 +765,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_station_group_login_admin: "authenticated",
   neo_staff_duties_list: "authenticated",
   neo_staff_duty_save: "authenticated",
+  neo_staff_duty_save_details: "authenticated",
   neo_staff_duty_remove: "authenticated",
   neo_station_login_destination: "authenticated",
   neo_device_admin_allowed: "authenticated",
