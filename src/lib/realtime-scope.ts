@@ -25,6 +25,7 @@ import { recordActionSpan, RELEASE, newCorrelationId } from "@/lib/perf-telemetr
  */
 export type RealtimeBinding = {
   table: string;
+  filter?: string;
   onChange: () => void;
 };
 
@@ -115,7 +116,7 @@ export function useScopedRealtime(
 ) {
   const { organizationId } = useAuth();
   // Bindings are recreated per render; the table list is the stable identity.
-  const signature = bindings.map((b) => b.table).join("|");
+  const signature = bindings.map((b) => `${b.table}:${b.filter ?? ""}`).join("|");
 
   // Kept in a ref so a re-render never tears down a healthy socket just because
   // the handler identity changed.
@@ -151,7 +152,7 @@ export function useScopedRealtime(
             event: "*",
             schema: "public",
             table: binding.table,
-            filter: `organization_id=eq.${organizationId}`,
+            filter: binding.filter ?? `organization_id=eq.${organizationId}`,
           },
           (payload: ChangePayload) => {
             recordPropagation(binding.table, payload, latest.current.options.propertyId ?? null);

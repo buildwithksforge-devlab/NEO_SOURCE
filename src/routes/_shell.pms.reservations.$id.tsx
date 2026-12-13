@@ -42,6 +42,7 @@ import {
   CheckOutDialog,
   PostChargeDialog,
   RecordPaymentDialog,
+  FolioMpesaVerifyButton,
 } from "@/components/pms/ReservationActions";
 import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
 import { DepositPanel } from "@/components/pms/DepositPanel";
@@ -272,6 +273,11 @@ export function ReservationDetail() {
 
                         description={`Folio ${folio.folio_number}`}
                       />
+                    ) : null}
+                    {canWriteFolio && r.branch_id && folio.currency === "KES" && canonicalFolio && collections.data &&
+                      Math.min(canonicalFolio.outstanding, collections.data.headroom) > 0 ? (
+                      <FolioMpesaVerifyButton key={folio.id} folioId={folio.id} folioNumber={folio.folio_number}
+                        branchId={r.branch_id} balance={Math.min(canonicalFolio.outstanding, collections.data.headroom)} />
                     ) : null}
                   </div>
                 ) : null

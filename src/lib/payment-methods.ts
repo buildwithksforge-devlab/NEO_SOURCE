@@ -84,7 +84,7 @@ export const PAYMENT_METHOD_CATALOGUE: readonly PaymentMethodDefinition[] = [
     kind: "provider",
     provider: "card_terminal",
     configPath: "/platform/integrations",
-    hint: "A supported terminal or acquirer returns the authorisation and settlement reference. A browser cannot read a physical card on its own.",
+    hint: "A supported terminal or acquirer returns the collection result. Finance reconciles the payout separately.",
   },
   {
     value: "qr",
@@ -179,11 +179,11 @@ export type MpesaCollectionStatus = {
  * credential of any kind — only the booleans, the missing field names and a
  * plain-language reason.
  */
-export function useMpesaCollectionStatus() {
+export function useMpesaCollectionStatus(enabled = true) {
   const { organizationId } = useAuth();
   return useQuery<MpesaCollectionStatus>({
     queryKey: ["mpesa-collection-status", organizationId],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_mpesa_collection_status");

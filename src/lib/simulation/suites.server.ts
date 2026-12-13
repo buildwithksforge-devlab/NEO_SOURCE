@@ -13,6 +13,7 @@ import { SIMULATION_OPENING_FLOAT, TEST_CHICKEN_KG_PER_PORTION, type TestEnviron
 import { EXTENDED_SUITES } from "./suites-extended.server";
 import { SECOND_PROPERTY_SUITES } from "./suites-second-property.server";
 import { auditWindowFrom } from "@/lib/audit-window";
+import { addCalendarDays, propertyToday } from "@/lib/availability-search";
 import { selectStaffPosCatalogue } from "@/lib/menu-scoping";
 import type { PaymentTrace, ShiftReconciliation } from "@/lib/cash-routing";
 import { assertQuotationSubmitted, assertRfqCreated } from "@/lib/supplier-quotation-workflow";
@@ -31,8 +32,8 @@ export type SuiteContext = {
 };
 
 
-const today = () => new Date().toISOString().slice(0, 10);
-const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const today = () => propertyToday();
+const plusDays = (n: number) => addCalendarDays(today(), n);
 
 function client(ctx: SuiteContext, key: string): Client {
   const c = ctx.clientsA.get(key);
@@ -66,7 +67,66 @@ function testPhone(prefix: string, runRef: string) {
 export async function suiteGuestReservation(ctx: SuiteContext) {
   const { rec } = ctx;
   const reception = client(ctx, "receptionist");
+  const guest = ctx.clientsA.get("guest");
 
+  await rec.run("Guest → Reservation", 1, "guest.booking_handoff", "Guest app booking arrives at the correct Reception", async (t) => {
+    if (!guest) throw new Skipped("A fresh QA workspace with a signed-in test guest is required.");
+    const arrival = today();
+    const departure = addCalendarDays(arrival, 1);
+    const guestProfile = await expectOk(guest, "customer_register_self", {
+      _org: ctx.a.orgId, _branch: ctx.a.branchId, _full_name: "TEST Guest",
+      _phone: testPhone("712", ctx.runRef),
+    }) as { customer_id?: string } | null;
+    const guestId = guestProfile?.customer_id;
+    if (!guestId) throw new Error("Guest registration did not return a customer ID.");
+    const stay = { _org: ctx.a.orgId, _branch: ctx.a.branchId, _arrival: arrival, _departure: departure, _adults: 2, _children: 0 };
+    const offers = await expectOk(guest, "neo_guest_room_offers", stay) as
+      { room_type_id: string; rate_plan_id: string; nights: number; total_amount: number; currency: string }[];
+    const offer = offers.find((item) => item.room_type_id === ctx.a.seed["roomTypeId"]);
+    if (!offer) throw new Error("The test guest did not receive the seeded room offer.");
+    t.must("the offered room and amount match the seeded rate",
+      offer.rate_plan_id === ctx.a.seed["ratePlanId"] && Number(offer.nights) === 1 &&
+      offer.currency === "KES" && Number(offer.total_amount) === 11600, 11600, offer.total_amount);
+    const bookingArgs = {
+      ...stay, _room_type: offer.room_type_id, _special_requests: null, _intent_key: `${ctx.runRef}-guest-app`,
+    };
+    type Booking = { ok?: boolean; id?: string; confirmation_number?: string; idempotent?: boolean };
+    const booking = await expectOk(guest, "neo_guest_create_booking", bookingArgs) as Booking | null;
+    if (!booking?.ok || !booking.id || !booking.confirmation_number) throw new Error("The Guest app booking could not be verified.");
+    const reservationId = booking.id;
+    ctx.rec.artifact("reservations", reservationId);
+    const otherReception = ctx.clientsB.get("receptionist");
+    if (!otherReception) throw new Skipped("The second test property needs a Reception account for isolation proof.");
+    const [replayed, guestPosition, desk, outsideDesk] = await Promise.all([
+      expectOk(guest, "neo_guest_create_booking", bookingArgs) as Promise<Booking>,
+      expectOk(guest, "neo_guest_reservation_position", { _org: ctx.a.orgId, _reference: booking.confirmation_number }) as
+        Promise<{ ok?: boolean; reservation_id?: string; total_amount?: number }>,
+      reception.from("reservations")
+        .select("id,confirmation_number,customer_id,booking_source,arrival_date,departure_date,total_amount,balance")
+        .eq("id", reservationId).eq("branch_id", ctx.a.branchId).single(),
+      otherReception.from("reservations").select("id").eq("id", reservationId).maybeSingle(),
+    ]);
+    if (desk.error) throw new Error(desk.error.message);
+    t.must("the guest retry returns the same booking", replayed.idempotent === true && replayed.id === reservationId);
+    t.mustIsolate("another workspace's receptionist cannot read the booking",
+      !outsideDesk.data?.id, "not visible", outsideDesk.data?.id ?? outsideDesk.error?.message);
+    t.must("the guest and Reception read the same reservation and amount",
+      guestPosition.ok === true && guestPosition.reservation_id === reservationId &&
+      Number(guestPosition.total_amount) === Number(offer.total_amount) &&
+      desk.data?.id === reservationId && desk.data.confirmation_number === booking.confirmation_number &&
+      desk.data.customer_id === guestId && desk.data.booking_source === "guest-app" &&
+      desk.data.arrival_date === arrival && desk.data.departure_date === departure &&
+      Number(desk.data.total_amount) === Number(offer.total_amount) && Number(desk.data.balance) === Number(offer.total_amount));
+    ctx.state["reservationId"] = reservationId;
+    ctx.state["reservationArrival"] = arrival;
+    ctx.state["reservationDeparture"] = departure;
+    ctx.state["customerId"] = guestId;
+    t.note("reservation_id", reservationId);
+    t.note("confirmation_number", booking.confirmation_number);
+    t.note("booking_total", offer.total_amount);
+  });
+
+  if (!ctx.a.accounts.some((account) => account.key === "guest")) {
   await rec.run("Guest → Reservation", 1, "guest.created", "Test guest record is created", async (t) => {
     const { data, error } = await reception
       .from("customers")
@@ -95,7 +155,7 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
 
   await rec.run("Guest → Reservation", 1, "reservation.created", "Reservation is created and is repeat-safe", async (t) => {
     const arrival = today();
-    const departure = plusDays(1);
+    const departure = addCalendarDays(arrival, 1);
     const quote = (await expectOk(reception, "pms_quote_rate", {
       _rate_plan: ctx.a.seed["ratePlanId"], _arrival: arrival, _departure: departure, _adults: 2, _children: 0,
     })) as { ok?: boolean; nights?: number; nightly_rate?: number; tax_amount?: number; total_amount?: number } | null;
@@ -137,21 +197,27 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
     })) as { idempotent: boolean; id: string };
     t.must("repeating the same request does not duplicate", repeat.idempotent === true && repeat.id === first.id);
     const { data: saved, error: savedError } = await reception.from("reservations")
-      .select("nights, nightly_rate, tax_amount, total_amount, balance, deposit_paid")
+      .select("arrival_date, departure_date, nights, nightly_rate, tax_amount, total_amount, balance, deposit_paid")
       .eq("id", first.id).eq("branch_id", ctx.a.branchId).single();
     if (savedError) throw new Error(savedError.message);
+    t.must("the reservation saves the quoted property dates",
+      saved?.arrival_date === arrival && saved?.departure_date === departure);
     t.must("the reservation saves the quote and full unpaid booking balance", Number(saved?.nights) === 1 &&
       Number(saved?.nightly_rate) === Number(quote?.nightly_rate) && Number(saved?.tax_amount) === Number(quote?.tax_amount) &&
       Number(saved?.total_amount) === Number(quote?.total_amount) && Number(saved?.balance) === Number(quote?.total_amount) &&
       Number(saved?.deposit_paid) === 0);
     ctx.state["reservationId"] = first.id;
+    ctx.state["reservationArrival"] = arrival;
+    ctx.state["reservationDeparture"] = departure;
     t.note("booking_total", saved?.total_amount);
     t.note("booking_balance", saved?.balance);
     t.note("confirmation_number", first.confirmation_number);
     t.note("reservation_id", first.id);
   });
+  }
 
   await rec.run("Guest → Reservation", 1, "reservation.confirmed", "Reservation moves to confirmed", async (t) => {
+    if (!ctx.state["reservationId"]) throw new Skipped("A saved booking is required before confirmation.");
     const { error } = await reception
       .from("reservations")
       .update({ status: "confirmed" } as never)
@@ -165,39 +231,72 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
     t.must("status is confirmed", (data as { status: string } | null)?.status === "confirmed", "confirmed", (data as { status: string } | null)?.status);
   });
 
+  if (guest) await rec.run("Guest → Reservation", 1, "reservation.deposit", "Reception posts one deposit for the Guest booking", async (t) => {
+    const reservationId = ctx.state["reservationId"];
+    if (!reservationId) throw new Skipped("A saved Guest booking is required before recording its deposit.");
+    const amount = 4000;
+    const args = {
+      _reservation: reservationId, _amount: amount, _method: "cash", _reference: null,
+      _idempotency_key: `${ctx.runRef}-guest-deposit`, _notes: "System test simulated cash deposit",
+    };
+    type Deposit = { deposit_id?: string; idempotent?: boolean; finance?: { ok?: boolean; journal_id?: string } };
+    const deposit = await expectOk(reception, "neo_reservation_deposit_record", args) as Deposit;
+    const replay = await expectOk(reception, "neo_reservation_deposit_record", args) as Deposit;
+    if (!deposit.deposit_id) throw new Error("Deposit did not return a saved identity.");
+    ctx.state["guestBookingDepositId"] = deposit.deposit_id;
+    t.must("one deposit is saved and its retry returns the same record",
+      replay.idempotent === true && replay.deposit_id === deposit.deposit_id);
+    const { data: held, error } = await reception.from("reservation_deposits")
+      .select("amount,status,journal_id")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("reservation_id", reservationId).eq("id", deposit.deposit_id).single();
+    if (error) throw new Error(error.message);
+    t.must("Finance posts the cash deposit before check-in",
+      deposit.finance?.ok === true && Boolean(held?.journal_id) && held?.status === "held" && Number(held.amount) === amount);
+    t.note("deposit_id", deposit.deposit_id);
+    t.note("deposit_journal_id", held?.journal_id);
+  });
+
   await rec.run("Guest → Reservation", 1, "room.assigned", "An available room is assigned", async (t) => {
+    const reservationId = ctx.state["reservationId"];
+    const arrival = ctx.state["reservationArrival"];
+    const departure = ctx.state["reservationDeparture"];
+    if (!reservationId || !arrival || !departure) throw new Skipped("A saved reservation and its stay dates are required.");
     const rooms = (await expectOk(reception, "pms_available_rooms", {
       _branch: ctx.a.branchId,
-      _arrival: today(),
-      _departure: plusDays(1),
+      _arrival: arrival,
+      _departure: departure,
       _room_type: ctx.a.seed["roomTypeId"],
       _adults: 2,
       _children: 0,
     })) as { room_id: string }[];
     t.must("availability returns the test room", (rooms ?? []).some((r) => r.room_id === ctx.a.seed["roomId"]));
     await expectOk(reception, "pms_assign_room", {
-      _reservation: ctx.state["reservationId"],
+      _reservation: reservationId,
       _room: ctx.a.seed["roomId"],
       _reason: "System test assignment",
     });
     const { data } = await reception
       .from("reservations")
       .select("room_id")
-      .eq("id", ctx.state["reservationId"]!)
+      .eq("id", reservationId)
       .maybeSingle();
     t.must("reservation carries the room", (data as { room_id: string } | null)?.room_id === ctx.a.seed["roomId"]);
+    ctx.state["assignedReservationId"] = reservationId;
   });
 
   await rec.run("Guest → Reservation", 1, "checkin.folio", "Check-in occupies the room and opens a folio", async (t) => {
+    const reservationId = ctx.state["assignedReservationId"];
+    if (!reservationId) throw new Skipped("The test guest needs a verified room assignment before check-in.");
     await expectOk(reception, "pms_check_in", {
-      _reservation: ctx.state["reservationId"],
+      _reservation: reservationId,
       _keys: 1,
       _notes: "System test check-in",
     });
     const { data: res } = await reception
       .from("reservations")
       .select("status")
-      .eq("id", ctx.state["reservationId"]!)
+      .eq("id", reservationId)
       .maybeSingle();
     t.check("reservation is in house", /in.?house|checked.?in|arrived/i.test((res as { status: string } | null)?.status ?? ""), "in-house", (res as { status: string } | null)?.status);
 
@@ -206,12 +305,12 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
       .select("occupancy_status, housekeeping_status")
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
-    t.check("room is occupied", /occupied/i.test((room as { occupancy_status: string } | null)?.occupancy_status ?? ""), "occupied", (room as { occupancy_status: string } | null)?.occupancy_status);
+    t.must("room is occupied", room?.occupancy_status === "occupied", "occupied", room?.occupancy_status);
 
     const { data: folio } = await reception
       .from("folios")
       .select("id, status, balance, organization_id")
-      .eq("reservation_id", ctx.state["reservationId"]!)
+      .eq("reservation_id", reservationId)
       .maybeSingle();
     const f = folio as { id: string; status: string; organization_id: string } | null;
     t.must("a folio was opened", Boolean(f?.id));
@@ -219,6 +318,20 @@ export async function suiteGuestReservation(ctx: SuiteContext) {
     ctx.state["folioId"] = f!.id;
     ctx.rec.artifact("folios", f!.id);
     t.note("folio_id", f!.id);
+    const depositId = ctx.state["guestBookingDepositId"];
+    if (depositId) {
+      const { data: applied, error } = await reception.from("reservation_deposits")
+        .select("status,applied_folio_id").eq("id", depositId)
+        .eq("reservation_id", reservationId).single();
+      if (error) throw new Error(error.message);
+      const totals = await expectOk(reception, "neo_folio_projection", { _folio: f!.id }) as
+        { found?: boolean; gross_obligation?: number; collected?: number; outstanding?: number };
+      t.must("check-in applies the deposit once to the same folio",
+        applied?.status === "applied" && applied.applied_folio_id === f!.id &&
+        totals.found === true && Number(totals.gross_obligation) === 11600 &&
+        Number(totals.collected) === 4000 && Number(totals.outstanding) === 7600);
+      t.note("checkout_folio_opening_balance", totals.outstanding);
+    }
   });
 }
 
@@ -1207,12 +1320,15 @@ export async function suiteFinance(ctx: SuiteContext) {
   });
 
   await rec.run("Finance", 4, "payment.recorded", "A simulated payment settles the folio", async (t) => {
+    const folioId = ctx.state["folioId"];
+    if (!folioId) throw new Skipped("A folio is required before collecting the final payment.");
     const { data: before } = await ctx.admin
       .from("folios")
       .select("balance")
-      .eq("id", ctx.state["folioId"]!)
+      .eq("id", folioId)
       .maybeSingle();
     const due = Number((before as { balance: number } | null)?.balance ?? 0);
+    if (!Number.isFinite(due) || due <= 0) throw new Skipped("The folio has no positive remainder to collect.");
     t.note("balance_due", due);
     // Each cashier takes money from their own open till, so every candidate
     // opens one first — the same order a real desk works in.
@@ -1232,18 +1348,19 @@ export async function suiteFinance(ctx: SuiteContext) {
       .map((k) => [k, ctx.clientsA.get(k)] as const)
       .filter((x) => Boolean(x[1]));
     let settledBy: string | null = null;
+    let paymentId: string | null = null;
     const refusals: string[] = [];
     for (const [key, c] of settlers) {
-      const { error } = await rpc(c!, "pms_record_payment", {
-        _folio: ctx.state["folioId"],
+      const { data: payment, error } = await rpc(c!, "pms_record_payment", {
+        _folio: folioId,
         _amount: due,
         _method: "cash",
         _reference: `TEST-${ctx.runRef}-PAY`,
         _notes: "System test simulated settlement — no external provider used",
         _intent_key: `${ctx.runRef}-payment`,
       });
-      if (!error) { settledBy = key; break; }
-      refusals.push(`${key}: ${error.message}`);
+      if (!error && typeof payment === "string" && payment) { settledBy = key; paymentId = payment; break; }
+      refusals.push(`${key}: ${error?.message ?? "No saved payment ID"}`);
     }
     t.note("refusals", refusals);
     t.note("settled_by", settledBy);
@@ -1251,6 +1368,13 @@ export async function suiteFinance(ctx: SuiteContext) {
     t.must("a till-holding role can settle the bill", Boolean(settledBy));
     t.note("accountant_refusal", refusals.find((r) => r.startsWith("accountant")) ?? null);
     t.must("the bill was settled by an authorised role", Boolean(settledBy), "settled", refusals.join(" | "));
+    if (!paymentId || !settledBy) throw new Error("The final receipt was not verified.");
+    const { data: receipt, error: receiptError } = await ctx.admin.from("payments")
+      .select("receipt_number,status,amount").eq("id", paymentId).eq("folio_id", folioId)
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId).single();
+    if (receiptError) throw new Error(receiptError.message);
+    t.must("one final receipt belongs to the checked-in folio",
+      Boolean(receipt?.receipt_number) && receipt?.status === "confirmed" && Number(receipt.amount) === due);
     const { data: after } = await ctx.admin
       .from("folios")
       .select("balance, total_payments, status")
@@ -1259,22 +1383,31 @@ export async function suiteFinance(ctx: SuiteContext) {
     const folio = after as { balance: number; total_payments: number } | null;
     t.must("payment recorded", Number(folio?.total_payments ?? 0) > 0);
     t.must("balance cleared", Math.abs(Number(folio?.balance ?? 1)) < 0.01, 0, folio?.balance);
+    ctx.state["finalFolioPaymentId"] = paymentId;
+    ctx.state["finalFolioSettler"] = settledBy;
+    ctx.state["finalFolioAmount"] = String(due);
+    t.note("final_payment_id", paymentId);
+    t.note("final_receipt_number", receipt?.receipt_number);
   });
 
   await rec.run("Finance", 4, "payment.idempotent", "The same payment intent cannot be taken twice", async (t) => {
+    const paymentId = ctx.state["finalFolioPaymentId"];
+    const settler = ctx.state["finalFolioSettler"];
+    if (!paymentId || !settler) throw new Skipped("The final receipt is required before testing its retry.");
     const { data: before } = await ctx.admin
       .from("folios")
       .select("total_payments")
       .eq("id", ctx.state["folioId"]!)
       .maybeSingle();
-    await rpc(ctx.clientsA.get("owner")!, "pms_record_payment", {
+    const replay = await expectOk(client(ctx, settler), "pms_record_payment", {
       _folio: ctx.state["folioId"],
-      _amount: 100,
+      _amount: Number(ctx.state["finalFolioAmount"]),
       _method: "cash",
       _reference: `TEST-${ctx.runRef}-PAY`,
       _notes: "Repeat of the same intent",
       _intent_key: `${ctx.runRef}-payment`,
     });
+    t.must("retry returns the identical payment", replay === paymentId, paymentId, replay);
     const { data: after } = await ctx.admin
       .from("folios")
       .select("total_payments")
@@ -1417,6 +1550,22 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
     ctx.state["housekeepingJobId"] = jobId!;
   });
 
+  await rec.run("Housekeeping", 5, "task.notification", "The assigned housekeeper receives the cleaning notification", async (t) => {
+    const jobId = ctx.state["housekeepingJobId"];
+    const assignee = ctx.a.accounts.find((account) => account.key === "housekeeper");
+    if (!jobId || !assignee) throw new Skipped("A cleaning assignment is required before checking the notice.");
+    const { data: notice, error } = await housekeeper.from("notifications")
+      .select("id,link,action_required,user_id")
+      .eq("organization_id", ctx.a.orgId).eq("branch_id", ctx.a.branchId)
+      .eq("source_record_id", jobId).eq("event_type", "housekeeping.task.assigned")
+      .eq("user_id", assignee.userId).maybeSingle();
+    if (error) throw new Error(error.message);
+    t.must("the assignee can read the notice and its housekeeping link",
+      Boolean(notice?.id && notice.link === "/housekeeping/tasks" && notice.action_required === true));
+    t.note("notification_id", notice?.id);
+    t.note("notification_link", notice?.link);
+  });
+
   await rec.run("Housekeeping", 5, "task.cleaned", "The room is cleaned, inspected and released", async (t) => {
     const jobId = ctx.state["housekeepingJobId"];
     if (!jobId) throw new Skipped("Blocked by task.assigned. No assigned cleaning job was verified.");
@@ -1441,9 +1590,12 @@ export async function suiteHousekeeping(ctx: SuiteContext) {
       .eq("id", ctx.a.seed["roomId"]!)
       .maybeSingle();
     if (roomError) throw new Error(`The inspected room could not be read: ${roomError.message}`);
-    const r = room as { housekeeping_status: string; sellable: boolean } | null;
-    t.check("room is clean again", /clean|inspected/i.test(r?.housekeeping_status ?? ""), "clean", r?.housekeeping_status);
-    t.check("room is sellable", r?.sellable === true);
+    t.must("room is clean and vacant after inspection",
+      (room?.housekeeping_status === "clean" || room?.housekeeping_status === "inspected") &&
+      room.occupancy_status === "vacant");
+    t.must("room is sellable", room?.sellable === true);
+    t.note("released_reservation_id", ctx.state["verifiedCheckoutReservationId"]);
+    t.note("released_room_id", ctx.a.seed["roomId"]);
   });
 }
 

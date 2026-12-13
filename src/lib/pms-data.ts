@@ -112,11 +112,17 @@ export function useReservations(filters: {
 }) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
+  const search = filters.search?.trim() ?? "";
+  const searching = search.length >= 2;
   return useQuery({
     queryKey: ["pms", "reservations", organizationId, filters, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      let q = applyTo(supabase.from("reservations").select(RESERVATION_SELECT), "reservations");
+      // The empty embed participates in filtering and leaves the response columns unchanged.
+      const columns = (searching
+        ? `${RESERVATION_SELECT}, guest_match:customers()`
+        : RESERVATION_SELECT) as typeof RESERVATION_SELECT;
+      let q = applyTo(supabase.from("reservations").select(columns), "reservations");
       const on = filters.date ?? today();
       if (filters.scope === "arrivals") q = q.eq("arrival_date", on).in("status", ["confirmed", "guaranteed", "tentative", "pending-deposit"]);
       if (filters.scope === "departures") q = q.eq("departure_date", on).eq("status", "checked-in");
@@ -124,10 +130,11 @@ export function useReservations(filters: {
       if (filters.status && filters.status !== "all") q = q.eq("status", filters.status);
       if (filters.from) q = q.gte("arrival_date", filters.from);
       if (filters.to) q = q.lte("arrival_date", filters.to);
-      if (filters.search && filters.search.trim().length >= 2) {
-        q = q.or(
-          ilikeOrFilter(["confirmation_number", "external_reference", "special_requests"], filters.search),
-        );
+      if (searching) {
+        const reservationMatch = ilikeOrFilter(["confirmation_number", "external_reference", "special_requests"], search);
+        q = q
+          .or(ilikeOrFilter(["full_name"], search), { referencedTable: "guest_match" })
+          .or(`${reservationMatch},guest_match.not.is.null`);
       }
       const { data, error } = await q.order("arrival_date", { ascending: true }).limit(500);
       if (error) throw error;
@@ -733,17 +740,18 @@ export function useWaitlist(status: string) {
   });
 }
 
-export function useGuestRequests(status: string) {
+export function useGuestRequests(status: string, requestId?: string) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   return useQuery({
-    queryKey: ["pms", "guest-requests", organizationId, status, filterKey],
+    queryKey: ["pms", "guest-requests", organizationId, status, filterKey, requestId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
       let q = applyTo(supabase.from("guest_requests").select("*, customers(full_name), rooms(room_number), departments(name)"), "guest_requests")
         .order("due_at", { ascending: true, nullsFirst: false })
         .limit(200);
-      if (status !== "all") q = q.eq("status", status);
+      if (requestId) q = q.eq("id", requestId);
+      else if (status !== "all") q = q.eq("status", status);
       const { data, error } = await q;
       if (error) throw error;
       return data ?? [];

@@ -35,7 +35,7 @@ export type PaymentState = (typeof PAYMENT_STATES)[number];
 export const PAYMENT_STATE_LABEL: Record<PaymentState, string> = {
   requested: "Request sent",
   pending: "Awaiting confirmation",
-  confirmed: "Money received",
+  confirmed: "Collection confirmed",
   posted: "In the ledger",
   failed: "Failed",
   cancelled: "Cancelled",
@@ -46,9 +46,9 @@ export const PAYMENT_STATE_LABEL: Record<PaymentState, string> = {
 
 export const PAYMENT_STATE_HINT: Record<PaymentState, string> = {
   requested: "The collection was started. Nothing has been received.",
-  pending: "Waiting for the provider or the cashier to confirm. Not received yet.",
-  confirmed: "The money was received and receipted.",
-  posted: "Received and recognised in the accounts.",
+  pending: "Waiting for collection confirmation from the provider or cashier.",
+  confirmed: "The collection was confirmed and receipted. Check bank reconciliation for settlement.",
+  posted: "The collection is in the accounts. Check bank reconciliation for settlement.",
   failed: "The provider or the till refused it. No money moved.",
   cancelled: "Stopped before any money moved.",
   timed_out: "No answer arrived in time. Treat as not received until proven otherwise.",
@@ -99,7 +99,7 @@ export function usePaymentRegister(input: {
         _from: input.from ?? null,
         _to: input.to ?? null,
         _state: input.state ?? null,
-        _limit: 1000,
+        _limit: PAYMENT_REGISTER_LIMIT,
       });
       if (error) throw new Error(error.message);
       return parsePaymentRegister(data);
@@ -136,6 +136,7 @@ export function useVerifyManualTender() {
 
 export type PaymentRegisterTotals = {
   count: number;
+  receivedCount: number;
   received: number;
   posted: number;
   awaiting: number;
@@ -151,6 +152,7 @@ export function summarisePaymentRegister(rows: PaymentAttempt[]): PaymentRegiste
   const count = (states: PaymentState[]) => rows.filter((r) => states.includes(r.state)).length;
   return {
     count: rows.length,
+    receivedCount: count(["confirmed", "posted"]),
     received: total(["confirmed", "posted"]),
     posted: total(["posted"]),
     awaiting: total(["requested", "pending"]),
@@ -160,5 +162,35 @@ export function summarisePaymentRegister(rows: PaymentAttempt[]): PaymentRegiste
     unverified: rows.filter(
       (r) => r.manual_tender && !r.verified_at && (r.state === "confirmed" || r.state === "posted"),
     ).length,
+  };
+}
+
+export const PAYMENT_REGISTER_LIMIT = 1000;
+
+export function registerCurrency(currency: string | null | undefined): string | null {
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) && code !== "XXX" && code !== "XTS" ? code : null;
+}
+
+export function summarisePaymentRegisterByCurrency(rows: PaymentAttempt[]) {
+  const groups = new Map<string, PaymentAttempt[]>();
+  let unresolvedCurrencyCount = 0;
+
+  for (const row of rows) {
+    const currency = registerCurrency(row.currency);
+    if (!currency) {
+      unresolvedCurrencyCount++;
+      continue;
+    }
+    const group = groups.get(currency);
+    if (group) group.push(row);
+    else groups.set(currency, [row]);
+  }
+
+  return {
+    summaries: [...groups.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, group]) => ({ currency, totals: summarisePaymentRegister(group) })),
+    unresolvedCurrencyCount,
   };
 }

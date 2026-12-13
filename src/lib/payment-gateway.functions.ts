@@ -21,7 +21,9 @@
  * The processor may answer straight away:
  *   { "status": "approved" | "declined" | "cancelled" | "pending",
  *     "reference": "<their own reference>", "message": "..." }
- * or answer later by calling the callback_url with the same shape. Either way the
+ * For card, the adapter sends "approved" only after capture. An authorization
+ * alone stays pending. The processor can also answer later by calling
+ * callback_url with the same shape. Either way the
  * money is only ever settled by the processor's own answer — never by NEØ
  * assuming the request succeeded.
  *

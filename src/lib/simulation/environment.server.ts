@@ -321,6 +321,10 @@ export async function provisionEnvironment(
     throw new Error(`Test supplier access could not be set up: ${invitation.error?.message ?? supplierAccess?.reason ?? "access not granted"}`);
   }
   accounts.push(supplierContact);
+  const { account: guest } = await createAccount(admin, input.tag, {
+    key: "guest", roleName: "Guest", department: null, name: "TEST Guest",
+  });
+  accounts.push(guest);
 
   return { label: input.label, kind: input.kind, orgId: org, branchId, ownerUserId: owner.userId, accounts, seed };
 

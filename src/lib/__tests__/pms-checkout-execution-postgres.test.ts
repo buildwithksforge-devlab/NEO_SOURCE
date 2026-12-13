@@ -42,6 +42,11 @@ const repair = readFileSync(
   "supabase/migrations/20261116210000_pms_checkout_canonical_balance.sql",
   "utf8"
 );
+const nightly = readFileSync(
+  "supabase/migrations/20260814141422_db5e0bea-1012-4101-a3e8-51b9c176a02d.sql", "utf8",
+).match(/CREATE OR REPLACE FUNCTION public\.pms_post_accommodation\([\s\S]*?END; \$\$;/)?.[0];
+if (!nightly) throw new Error("Missing nightly posting routine");
+const nightlyPricing = readFileSync("supabase/migrations/20261116235500_pms_nightly_pricing_parity.sql", "utf8");
 
 describe("Real PostgreSQL checkout execution and rollback", () => {
   let db: PGlite;
@@ -62,7 +67,7 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
 
       CREATE FUNCTION public.has_permission(text,text)
       RETURNS boolean LANGUAGE sql STABLE
-      AS $$ SELECT $1='pms' AND $2='checkout.perform' $$;
+      AS $$ SELECT $1='pms' AND $2 IN ('checkout.perform','folios.post_charge') $$;
 
       CREATE FUNCTION public.is_org_admin()
       RETURNS boolean LANGUAGE sql STABLE
@@ -70,6 +75,7 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
 
       CREATE TABLE public.rooms (
         id uuid PRIMARY KEY,
+        room_number text DEFAULT 'TEST-101',
         occupancy_status text DEFAULT 'occupied',
         housekeeping_status text DEFAULT 'occupied',
         updated_at timestamptz
@@ -80,6 +86,10 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
         organization_id uuid,
         status text DEFAULT 'checked-in',
         payment_status text DEFAULT 'part-paid',
+        arrival_date date,
+        departure_date date,
+        nightly_rate numeric,
+        rate_plan_id uuid,
         updated_at timestamptz
       );
 
@@ -103,6 +113,7 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
         folio_type text DEFAULT 'guest',
         currency text DEFAULT 'KES',
         total_charges numeric DEFAULT 0,
+        total_taxes numeric DEFAULT 0,
         total_payments numeric DEFAULT 0,
         balance numeric DEFAULT 0,
         status text DEFAULT 'open',
@@ -120,8 +131,22 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
         net_amount numeric DEFAULT 0,
         tax_amount numeric DEFAULT 0,
         service_charge_amount numeric DEFAULT 0,
-        discount_amount numeric DEFAULT 0
+        discount_amount numeric DEFAULT 0,
+        branch_id uuid,
+        reservation_id uuid,
+        source_module text,
+        description text,
+        operational_date date,
+        quantity numeric,
+        unit_price numeric,
+        gross_amount numeric,
+        posted_by uuid
       );
+      CREATE UNIQUE INDEX fixture_nightly_charge ON public.folio_lines(reservation_id,operational_date)
+        WHERE line_type='charge' AND category='accommodation';
+      CREATE TABLE public.rate_plans(id uuid PRIMARY KEY,tax_rate numeric,service_charge_rate numeric,tax_treatment text);
+      CREATE FUNCTION public.pkg_allocate_folio_line(uuid,text)
+        RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
 
       CREATE TABLE public.payments (
         id uuid PRIMARY KEY,
@@ -205,6 +230,8 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
     // This is the critical test: actually run the staged
     // installation against the real original checkout function.
     await db.exec(repair);
+    await db.exec(nightly);
+    await db.exec(nightlyPricing);
 
     const installed = await db.query<{ definition: string }>(`
       SELECT pg_get_functiondef(
@@ -230,6 +257,7 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
         public.folios,
         public.stays,
         public.reservations,
+        public.rate_plans,
         public.rooms;
 
       INSERT INTO public.rooms(id)
@@ -346,6 +374,51 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
     await expect(checkOut()).rejects.toThrow(/not settled/i);
 
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("posts both nights once, applies the deposit and checks out only after the final receipt confirms", async () => {
+    const deposit = "00000000-0000-4000-8000-000000000110";
+    const ratePlan = "00000000-0000-4000-8000-000000000111";
+    await db.exec(`
+      DELETE FROM public.folio_lines;
+      INSERT INTO public.rate_plans VALUES ('${ratePlan}',16,0,'exclusive');
+      UPDATE public.reservations SET arrival_date='2026-12-11',departure_date='2026-12-13',
+        rate_plan_id='${ratePlan}',nightly_rate=10000 WHERE id='${reservation}';
+      UPDATE public.stays SET status='in-house' WHERE id='${stay}';
+    `);
+    for (const [date, count] of [["2026-12-11",1], ["2026-12-12",1], ["2026-12-12",0], ["2026-12-13",0]] as const) {
+      expect((await db.query("SELECT pms_post_accommodation($1) AS posted", [date])).rows).toEqual([{ posted:count }]);
+    }
+    expect((await db.query(`SELECT folio_id, operational_date::text AS night, tax_amount::int AS tax,
+      net_amount::int AS total FROM public.folio_lines ORDER BY operational_date`)).rows).toEqual([
+      { folio_id:folio,night:"2026-12-11",tax:1600,total:11600 },
+      { folio_id:folio,night:"2026-12-12",tax:1600,total:11600 },
+    ]);
+    await db.query("UPDATE public.stays SET status='checked-in' WHERE id=$1", [stay]);
+    await db.query(`
+      WITH applied AS (
+        INSERT INTO public.folio_lines(folio_id,organization_id,line_type,category,net_amount)
+        VALUES ($3,$2,'deposit','deposit',4000)
+        RETURNING id
+      )
+      INSERT INTO public.reservation_deposits
+        (id,organization_id,applied_folio_id,applied_folio_line_id,amount,currency,status)
+      SELECT $1,$2,$3,id,4000,'KES','applied' FROM applied`, [deposit,org,folio]);
+    await db.query(`INSERT INTO public.payments(id,organization_id,folio_id,amount,currency,status)
+      VALUES ($1,$2,$3,19200,'KES','pending')`, [payment,org,folio]);
+
+    await expect(checkOut()).rejects.toThrow(/not settled/i);
+    expect((await snapshot()).occupancy).toBe("occupied");
+
+    await db.query("UPDATE public.payments SET status='confirmed' WHERE id=$1", [payment]);
+    await db.query("INSERT INTO public.payment_allocations VALUES ($1,$2,19200)", [payment,folio]);
+    const response = await checkOut();
+    expect(response.rows[0]?.result?.["ok"]).toBe(true);
+    const settled = await snapshot();
+    expect(settled).toMatchObject({
+      folio_status:"settled", occupancy:"vacant", housekeeping:"dirty", workflow_count:"1",
+    });
+    expect(Number(settled.balance)).toBe(0);
   });
 
   it("refuses forced checkout without override authority", async () => {

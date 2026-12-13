@@ -391,7 +391,7 @@ export const useStatementEntries = (bankAccountId: string | null) =>
   useList(
     "statement-entries",
     "bank_statement_entries",
-    "*, bank_accounts(name, account_kind)",
+    "*, bank_accounts(name, account_kind, currency)",
     (q) => {
       let b = q.order("value_date", { ascending: false }).limit(300);
       if (bankAccountId) b = b.eq("bank_account_id", bankAccountId);

@@ -20,7 +20,6 @@ import { DepositPanel } from "@/components/pms/DepositPanel";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { useCheckoutPosition } from "@/lib/checkout-position";
 import { PermittedLink } from "@/components/common/PermittedLink";
-import { useMyOpenShift } from "@/lib/pos-data";
 import { useOpenCashShift } from "@/lib/frontdesk-ops";
 import { addCalendarDays, propertyToday } from "@/lib/availability-search";
 import { usePropertyClock } from "@/lib/use-property-clock";
@@ -30,6 +29,8 @@ import {
   useTillContext,
 } from "@/lib/cash-routing";
 import { PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
+import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
+import { FolioMpesaReceiptDialog } from "@/components/pos/DirectMpesaReceiptDialog";
 
 import {
   MANUAL_FOLIO_CATEGORIES,
@@ -64,6 +65,9 @@ type Reservation = {
   branch_id: string | null;
   group_booking_id?: string | null;
 };
+
+// Direct M-Pesa uses the provider verification action alongside this dialog.
+const RECEPTION_PAYMENT_METHODS = PAYMENT_METHODS.filter((method) => method.value !== "mpesa");
 
 function ActionDialog({
   trigger,
@@ -421,7 +425,7 @@ export function CheckOutDialog({
           <p className={folio.outstanding === 0 ? "font-semibold text-success" : "font-semibold text-destructive"}>
             {folio.outstanding < 0 ? "Credit / refund due: " : "Amount due: "}{moneyWithCode(Math.abs(folio.outstanding), folio.currency)}
           </p>
-          {folio.outstanding > 0 ? <RecordPaymentDialog folioId={folio.id} balance={folio.outstanding} /> : null}
+          {folio.outstanding > 0 ? <ReceptionFolioPaymentActions folioId={folio.id} folioNumber={folio.number} balance={folio.outstanding} branchId={reservation.branch_id} currency={folio.currency} /> : null}
         </div>)}
         {position.data.mixedCurrency ? <p role="alert" className="text-sm text-destructive">Reconcile mixed currencies before checkout.</p> : null}
         {hasCredit ? <p role="alert" className="text-sm text-destructive">Resolve each credit through a verified refund or transfer. It cannot cancel another folio's unpaid balance.</p> : null}
@@ -517,8 +521,43 @@ export function PostChargeDialog({ folioId }: { folioId: string }) {
   );
 }
 
-export function RecordPaymentDialog({ folioId, balance, balanceLabel = "Outstanding balance" }: { folioId: string; balance: number; balanceLabel?: string }) {
-  const { can } = useAuth();
+export function ReceptionFolioPaymentActions({ folioId, folioNumber, balance, branchId, currency }: {
+  folioId: string; folioNumber?: string | undefined; balance: number; branchId: string | null; currency: string;
+}) {
+  const { can, isAdmin } = useAuth();
+  if (!(isAdmin || can("pms", "payments.record")) || !Number.isFinite(balance) || balance <= 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <RecordPaymentDialog folioId={folioId} balance={balance} folioBranchId={branchId} />
+      {currency === "KES" && <MpesaPromptDialog sourceModule="folio" sourceRecordId={folioId} balance={balance} />}
+      {currency === "KES" && branchId && (
+        <FolioMpesaVerifyButton folioId={folioId} folioNumber={folioNumber} branchId={branchId} balance={balance} />
+      )}
+    </div>
+  );
+}
+
+export function FolioMpesaVerifyButton({ folioId, folioNumber, branchId, balance }: {
+  folioId: string; folioNumber?: string | undefined; branchId: string; balance: number;
+}) {
+  const { can, isAdmin } = useAuth();
+  const [open, setOpen] = useState(false);
+  if (!(isAdmin || can("pms", "payments.record"))) return null;
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Verify M-Pesa receipt</Button>
+      {open && (
+        <FolioMpesaReceiptDialog folioId={folioId} folioNumber={folioNumber} branchId={branchId} balance={balance}
+          onClose={() => setOpen(false)} onSubmitted={() => setOpen(false)} />
+      )}
+    </>
+  );
+}
+
+export function RecordPaymentDialog({ folioId, balance, folioBranchId, balanceLabel = "Outstanding balance" }: {
+  folioId: string; balance: number; folioBranchId?: string | null; balanceLabel?: string;
+}) {
+  const { can, isAdmin } = useAuth();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(balance > 0 ? balance : 0);
   const [method, setMethod] = useState("cash");
@@ -527,21 +566,21 @@ export function RecordPaymentDialog({ folioId, balance, balanceLabel = "Outstand
   const [float, setFloat] = useState("");
   const [account, setAccount] = useState<string>("");
   const pay = useRecordPayment();
-  const accounts = useReceivingAccounts();
+  const isCash = method === "cash";
+  const { branchId: activeBranchId } = useActivePropertyFilter();
+  const branchId = folioBranchId ?? activeBranchId;
+  const accounts = useReceivingAccounts(branchId, open && !isCash);
   // Keep the same key after an uncertain result, including closing and reopening.
   // Rotate only after the server returns evidence of a saved collection.
   const [intentKey, setIntentKey] = useState(() => crypto.randomUUID());
   const [freshCollection, setFreshCollection] = useState(true);
-  const myShift = useMyOpenShift();
   const openShift = useOpenCashShift();
-  const { branchId } = useActivePropertyFilter();
-  const till = useTillContext(branchId);
+  const till = useTillContext(branchId, open && isCash);
   const requestCash = useRequestCashPayment();
   const folioRequests = useFolioCashRequests(open ? folioId : null);
 
-  if (!can("pms", "folios.edit")) return null;
-  const selected = PAYMENT_METHODS.find((m) => m.value === method);
-  const isCash = method === "cash";
+  if (!(isAdmin || can("pms", "payments.record"))) return null;
+  const selected = RECEPTION_PAYMENT_METHODS.find((m) => m.value === method);
   const ctx = till.data;
   // Billing and cash handling are separate acts: a user holding their own till
   // settles directly, everyone else routes the cash to an active drawer.
@@ -568,7 +607,7 @@ export function RecordPaymentDialog({ folioId, balance, balanceLabel = "Outstand
           : "Records a payment for confirmation. Only confirmed money reduces the folio balance."
       }
       confirmLabel={isCash ? (selfService ? "Confirm cash received" : "Send to cashier") : "Record payment"}
-      disabled={!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || !selected || noTill || requestCash.isPending || pay.isPending}
+      disabled={!Number.isFinite(amount) || amount <= 0 || amount > balance || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001 || !selected || (isCash && (noTill || till.isLoading || till.isError)) || requestCash.isPending || pay.isPending}
       onConfirm={async () => {
         setFreshCollection(false);
         const collectionKey = 'pms-collection:' + folioId + ':' + intentKey;
@@ -622,7 +661,6 @@ export function RecordPaymentDialog({ folioId, balance, balanceLabel = "Outstand
                 disabled={openShift.isPending || float === ""}
                 onClick={async () => {
                   await openShift.mutateAsync({ branch: branchId, station: null, float: Number(float) });
-                  await myShift.refetch();
                   await till.refetch();
                 }}
               >
@@ -635,13 +673,10 @@ export function RecordPaymentDialog({ folioId, balance, balanceLabel = "Outstand
 
 
       <div className="space-y-2">
-        <PaymentMethodPicker methods={PAYMENT_METHODS} value={method} onChange={setMethod} />
-        {selected?.provider === "mpesa" ? (
-          <p className="text-xs text-muted-foreground">
-            This records money the customer has already sent. To ask the customer's phone for the payment, use the
-            M-Pesa prompt on the folio instead.
-          </p>
-        ) : null}
+        <PaymentMethodPicker methods={RECEPTION_PAYMENT_METHODS} value={method} onChange={setMethod} />
+        <p className="text-xs text-muted-foreground">
+          Use M-Pesa prompt for a new mobile payment or Verify M-Pesa receipt if the guest already paid.
+        </p>
 
       </div>
       {!isCash ? (

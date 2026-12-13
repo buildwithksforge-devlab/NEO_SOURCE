@@ -228,7 +228,7 @@ export function MpesaPromptDialog({
   }, [open, status.data, status.dataUpdatedAt, check.isPending, reconcileAttempt]);
 
   const amountValue = Number(amount);
-  const setup = useMpesaCollectionStatus();
+  const setup = useMpesaCollectionStatus(open);
   const setupReady =
     !availabilityBlocked && !setup.isPending && !setup.isError && setup.data?.ready === true;
   const blocked =

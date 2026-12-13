@@ -31,9 +31,11 @@ import { savePosItemSelection } from "@/lib/pos-item-selection";
 /** Advisory only: the database stock gate still validates quantities when sending. */
 export function usePosStockAvailability(branchId: string | null | undefined, channel?: string) {
   const { organizationId } = useAuth();
-  return useQuery({
+  const cache = useQueryClient();
+  const options = {
     queryKey: ["pos", "stock-availability", organizationId, branchId ?? "none", channel ?? "none"],
     enabled: Boolean(organizationId && branchId),
+    staleTime: 5_000,
     refetchInterval: 30_000,
     queryFn: async () => {
       type Availability = { menu_item_id: string; available: boolean; reason: string | null }[];
@@ -50,7 +52,9 @@ export function usePosStockAvailability(branchId: string | null | undefined, cha
       }
       return unavailable;
     },
-  });
+  };
+  const query = useQuery(options);
+  return { ...query, checkItem: async (id: string) => (await cache.fetchQuery(options)).get(id) ?? null };
 }
 
 /* ------------------------------------------------------------------ *
@@ -2462,10 +2466,11 @@ export function useMenuCatalogue(includeDrafts = false, branchOverride?: string 
   // A terminal always sells the catalogue of the property the order belongs to,
   // never the property currently selected in the shell: an order opened while
   // "All properties" is active must not expose another property's prices.
-  const branchId = branchOverride ?? activeBranch;
+  const branchId = branchOverride === undefined ? activeBranch : branchOverride;
   return useQuery({
     queryKey: ["pos", "menu-catalogue", organizationId, branchId ?? "all", includeDrafts, filterKey],
     enabled: Boolean(organizationId) && (branchOverride === undefined || Boolean(branchId)),
+    staleTime: includeDrafts ? 0 : 30_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_catalogue", {
         ...(branchId ? { _branch: branchId } : {}),

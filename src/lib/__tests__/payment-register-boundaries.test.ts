@@ -4,7 +4,7 @@ import {describe,it,expect,vi,beforeEach} from 'vitest';
 const m=vi.hoisted(()=>({rpc:vi.fn(),invalidate:vi.fn(),auth:{organizationId:'org',user:{id:'worker'},phase:'ready',permissions:new Set(['finance.view']),permissionsLoaded:true,accessLoaded:true,access:{accessScope:'branch',branchIds:['branch'],departmentIds:[],stationIds:[],roleIds:[]}}}));
 vi.mock('@/lib/auth',()=>({useAuth:()=>m.auth}));vi.mock('@/lib/rpc-guard',()=>({guardedRpc:m.rpc}));vi.mock('@/integrations/supabase/client',()=>({supabase:{}}));vi.mock('@tanstack/react-query',()=>({useQuery:(x:unknown)=>x,useMutation:(x:unknown)=>x,useQueryClient:()=>({invalidateQueries:m.invalidate})}));vi.mock('sonner',()=>({toast:{success:vi.fn(),warning:vi.fn(),error:vi.fn()}}));
 import {parsePaymentRegister,paymentEvidenceLabel,canVerifyRegisterRow} from '@/lib/payment-register-contract';
-import {usePaymentRegister,summarisePaymentRegister,type PaymentAttempt} from '@/lib/payment-register';
+import {usePaymentRegister,summarisePaymentRegister,summarisePaymentRegisterByCurrency,type PaymentAttempt} from '@/lib/payment-register';
 const row:PaymentAttempt={id:'deposit',branch_id:'branch',source_module:'deposit',source_record_id:'reservation',payment_table:'reservation_deposits',payment_id:'deposit',method:'cash',provider_code:null,environment:null,amount:100,currency:'KES',tendered:null,change_due:null,reference:'D-1',state:'confirmed',state_detail:'Recorded deposit',manual_tender:true,verified_at:null,posted_journal_id:null,requested_at:'2026-11-09T09:00:00Z',confirmed_at:'2026-11-09T09:00:00Z'};
 beforeEach(()=>{vi.clearAllMocks();m.rpc.mockResolvedValue({data:[row],error:null});m.auth.organizationId='org';m.auth.user.id='worker';m.auth.phase='ready';m.auth.permissionsLoaded=true;m.auth.accessLoaded=true;m.auth.permissions=new Set(['finance.view']);m.auth.access.branchIds=['branch'];});
 describe('payment register contracts',()=>{
@@ -22,6 +22,34 @@ describe('payment register contracts',()=>{
  it('never labels a manual deposit as provider-confirmed',()=>expect(paymentEvidenceLabel(row)).toBe('Deposit recorded'));
  it('never labels cash as provider-confirmed',()=>expect(paymentEvidenceLabel({...row,payment_table:'pos_payments',manual_tender:false})).toBe('Cash collection'));
  it('does not turn a timestamp error into a valid collection',()=>expect(()=>parsePaymentRegister([{...row,requested_at:'bad'}])).toThrow());
+});
+
+describe("payment register currency totals", () => {
+  it("keeps confirmed, posted and pending amounts in their own currency", () => {
+    const result = summarisePaymentRegisterByCurrency([
+      { ...row, amount: 510 },
+      { ...row, currency: " usd ", amount: 40, state: "posted" },
+      { ...row, currency: "USD", amount: 10, state: "pending" },
+      { ...row, currency: "KES", amount: 25, state: "cancelled" },
+    ]);
+    expect(result).toMatchObject({
+      summaries: [
+        { currency: "KES", totals: { received: 510, receivedCount: 1, posted: 0, unsuccessful: 25 } },
+        { currency: "USD", totals: { received: 40, receivedCount: 1, posted: 40, awaiting: 10 } },
+      ],
+      unresolvedCurrencyCount: 0,
+    });
+  });
+
+  it("keeps missing and unusable currency codes out of every total", () => {
+    const result = summarisePaymentRegisterByCurrency([
+      row, { ...row, amount: 900, currency: null }, { ...row, amount: 100, currency: "XXX" },
+    ]);
+    expect(result).toMatchObject({
+      summaries: [{ currency: "KES", totals: { received: 100, receivedCount: 1 } }],
+      unresolvedCurrencyCount: 2,
+    });
+  });
 });
 type Q={queryKey:unknown[];enabled:boolean;queryFn:()=>Promise<unknown>};const query=()=>usePaymentRegister({branchId:'branch'}) as unknown as Q;
 describe('payment register identity boundaries',()=>{

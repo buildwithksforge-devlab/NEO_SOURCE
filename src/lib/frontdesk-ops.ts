@@ -4,6 +4,7 @@ import { useActivePropertyFilter, useWriteBranchId } from "@/lib/branch-filter";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { readViewAccess, VISIBLE_VIEW_REFRESH } from "@/lib/view-freshness";
 import { useScopedDepartments, useScopedWorkerOptions } from "@/lib/scoped-options";
 
 /* ------------------------------------------------------------------ *
@@ -405,8 +406,10 @@ export function useAssignRequest() {
         _department: input.department,
         _reason: input.reason,
       }),
-    onSuccess: () => {
-      toast.success("Request reassigned — the new owner has been notified");
+    onSuccess: (result) => {
+      const saved = result as { assignee_id?: string | null };
+      if (saved.assignee_id) toast.success("Request assignment saved");
+      else toast.warning("Request is in the queue. No assignee is available.");
       invalidate();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -480,15 +483,20 @@ export function useFolioLines(folioId: string) {
   });
 }
 
-export function useFolioPayments(folioId: string) {
+export function useFolioPayments(folioId: string, enabled = true) {
   const { applyTo, filterKey } = useActivePropertyFilter();
+  const auth = useAuth();
+  const { identity, ready } = readViewAccess(auth);
   return useQuery({
-    queryKey: ["pms", "folio-payments", folioId, filterKey],
-    enabled: Boolean(folioId),
+    ...VISIBLE_VIEW_REFRESH,
+    queryKey: ["pms", "folio-payments", folioId, filterKey, auth.organizationId, identity],
+    enabled: enabled && ready && Boolean(folioId),
     queryFn: async () => {
-      const { data, error } = await applyTo(supabase.from("payments").select("*"), "payments")
+      const { data, error } = await applyTo(supabase.from("payments")
+        .select("id,paid_at,method,receipt_number,external_reference,status,amount,currency"), "payments")
+        .eq("organization_id", auth.organizationId!)
         .eq("folio_id", folioId)
-        .order("paid_at", { ascending: false });
+        .order("paid_at", { ascending: false, nullsFirst: false });
       if (error) throw error;
       return data ?? [];
     },

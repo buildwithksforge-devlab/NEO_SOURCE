@@ -15,6 +15,7 @@ import { DocumentPrintButton } from "@/components/common/DocumentPrintButton";
 import { FileWithKraButton } from "@/components/finance/FileWithKraButton";
 import { getPosFiscalStatus } from "@/lib/etims.functions";
 import { PageHeader, SectionCard, StatusPill } from "@/components/common/DataDisplay";
+import { PermittedLink } from "@/components/common/PermittedLink";
 import { AddItemDialog } from "@/components/pos/AddItemDialog";
 import { StockAwareMenuItem } from "@/components/pos/StockAwareMenuItem";
 import { Button } from "@/components/ui/button";
@@ -571,9 +572,17 @@ function OrderTerminal() {
                   />
                 </div>
 
+                {items.isError && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
+                    <span>{items.data ? "Showing the last loaded menu." : "The menu could not be loaded."}</span>
+                    <Button size="sm" variant="outline" disabled={items.isFetching} onClick={() => void items.refetch()}>
+                      Retry menu
+                    </Button>
+                  </div>
+                )}
                 <QueryState
                   isLoading={items.isLoading}
-                  error={items.error}
+                  error={items.data ? null : items.error}
                   isEmpty={menuRows.length === 0}
                   empty={
                     <EmptyState
@@ -603,9 +612,7 @@ function OrderTerminal() {
                         }
                         checkStock={async () => {
                           if (!data.branch_id) return "This bill has no property assigned, so stock cannot be verified.";
-                          const fresh = await stockOut.refetch();
-                          if (fresh.isError) throw fresh.error;
-                          return fresh.data?.get(m.id) ?? null;
+                          return stockOut.checkItem(m.id);
                         }}
                         onAvailable={() => {
                           setStockIssue(null);
@@ -898,7 +905,9 @@ function OrderTerminal() {
                     <dd>{roomTransfer.amountDue === null ? "Review money evidence" : money(balance)}</dd>
                   </div>
                   {roomTransfer.transferred && !roomTransfer.overlap ? <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Balance transferred to guest folio</dt><dd>{money(roomTransfer.transferredBalance ?? 0)}</dd>
+                    <dt className="text-muted-foreground">{data.folio_id ? (
+                      <PermittedLink to="/pms/folios/$id" params={{ id: data.folio_id }} className="underline">Balance transferred to guest folio</PermittedLink>
+                    ) : "Balance transferred to guest folio"}</dt><dd>{money(roomTransfer.transferredBalance ?? 0)}</dd>
                   </div> : null}
                   {roomTransfer.credit > 0 ? <div className="flex justify-between"><dt>POS credit / overpayment</dt><dd>{money(roomTransfer.credit)}</dd></div> : null}
                 </dl>

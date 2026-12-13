@@ -15,7 +15,7 @@ vi.mock("@/lib/pms-data",()=>({
 }));
 vi.mock("@/lib/reservation-collections",()=>({useReservationCollectionPosition:()=>({data:{currency:"KES",quote:30000,obligation:30000,collected:5000,deposit_paid:5000,pending:2000,outstanding:25000,credit:0,headroom:23000,payment_status:"part-paid"},isSuccess:true,isFetching:false,error:null})}));
 vi.mock("@/lib/checkout-position",()=>({useCheckoutPosition:()=>({isSuccess:state.verified,isError:!state.verified,isFetching:false,isPending:false,data:state.verified?{currency:"KES",mixedCurrency:false,amountDue:5000,creditDue:0,folios:[{id:"folio",currency:"KES",charges:10000,collected:5000,outstanding:5000}]}:undefined})}));
-vi.mock("@/components/pms/ReservationActions",()=>({AssignRoomDialog:()=>null,CheckInDialog:()=>null,CheckOutDialog:()=>null,PostChargeDialog:()=>null,
+vi.mock("@/components/pms/ReservationActions",()=>({AssignRoomDialog:()=>null,CheckInDialog:()=>null,CheckOutDialog:()=>null,PostChargeDialog:()=>null,FolioMpesaVerifyButton:()=>null,
  RecordPaymentDialog:(props:unknown)=>{state.payment(props);return <button>Record payment</button>;}}));
 vi.mock("@/components/pms/PmsShared",()=>({PmsGuard:({children}:any)=><>{children}</>,EmptyState:({title}:any)=><p>{title}</p>,FolioStatusBadge:()=>null,ReservationStatusBadge:()=>null,QueryState:({children}:any)=><>{children}</>}));
 vi.mock("@/components/pms/DepositPanel",()=>({DepositPanel:()=>null}));

@@ -58,6 +58,7 @@ export const RPC_MANIFEST: Record<string, RpcCaller> = {
   neo_pos_consumption_exception_queue: "authenticated",
   neo_mpesa_receipt_review_request: "authenticated",
   neo_pos_submit_direct_mpesa_receipt: "authenticated",
+  neo_pms_verify_direct_mpesa_receipt: "authenticated",
   neo_mpesa_direct_notice_matches: "authenticated",
   neo_simulation_recover_interrupted: "authenticated",
   neo_employee_pos_collection_evidence: "authenticated",
