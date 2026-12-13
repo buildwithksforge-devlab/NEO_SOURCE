@@ -12,8 +12,13 @@ vi.mock("@/lib/auth", () => ({ useAuth: () => ({ can: () => false }) }));
 vi.mock("@/lib/finance-data", () => ({
   useFinanceFactScope: () => ({ branchId: "property", from: "2026-12-01", to: "2026-12-13" }),
 }));
+const journal = vi.hoisted(() => ({ loading: false }));
 vi.mock("@/lib/payment-lifecycle", () => ({
-  usePaymentLifecycle: () => ({ error: new Error("Ledger unavailable"), data: undefined }),
+  usePaymentLifecycle: () => ({
+    error: journal.loading ? null : new Error("Ledger unavailable"),
+    isLoading: journal.loading,
+    data: undefined,
+  }),
 }));
 vi.mock("@/components/finance/DeliveryTillVerification", () => ({ DeliveryTillVerification: () => null }));
 vi.mock("@/lib/payment-register", async (importOriginal) => {
@@ -41,7 +46,10 @@ vi.mock("@/components/finance/FinanceShared", () => ({
   FinStatus: ({ value }: { value: string }) => <span>{value}</span>,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  journal.loading = false;
+});
 
 it("shows the confirmed collection and its currency when the ledger lookup fails", () => {
   const PaymentRegisterPage = Route.options.component as ComponentType;
@@ -53,4 +61,15 @@ it("shows the confirmed collection and its currency when the ledger lookup fails
   expect(screen.queryByText("KES 75.00")).toBeNull();
   expect(screen.getByText(/Ledger details could not be loaded/)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps a confirmed receipt visible while journal details load", () => {
+  journal.loading = true;
+  const PaymentRegisterPage = Route.options.component as ComponentType;
+  render(<PaymentRegisterPage />);
+
+  expect(screen.getByText("CARD-RECEIPT-7")).toBeTruthy();
+  expect(screen.getByText("Collection confirmed")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("Loading journal details");
+  expect(screen.queryByText(/Ledger details could not be loaded/)).toBeNull();
 });

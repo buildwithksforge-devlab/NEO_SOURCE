@@ -132,6 +132,8 @@ function PaymentsPage() {
             <p role="status" className="text-sm text-muted-foreground">
               Ledger details could not be loaded. Collection status comes from the Payment Register.
             </p>
+          ) : lifecycle.isLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading journal details…</p>
           ) : null}
           {register.data.length >= PAYMENT_REGISTER_LIMIT ? (
             <p role="status" className="text-sm text-muted-foreground">

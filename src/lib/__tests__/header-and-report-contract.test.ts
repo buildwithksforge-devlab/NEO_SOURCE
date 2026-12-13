@@ -107,7 +107,7 @@ describe("folio link and detail contract", () => {
     expect(detail).toContain("const { id } = Route.useParams();");
     expect(detail).toContain("useFolio(id)");
     expect(detail).toContain("useFolioLines(id)");
-    expect(detail).toContain("useFolioPayments(id)");
+    expect(detail).toContain('useFolioPayments(id, tab === "payments")');
   });
 
   it("the reservation folio tab also opens the folio by id", () => {
