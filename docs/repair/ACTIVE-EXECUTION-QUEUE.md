@@ -4,6 +4,8 @@
 
 ### Independent duty details and device scope — 13 December 2026
 
+Lovable returned `staff_duty_details_installed = true`. Cloudflare serves code revision `f4ce240` as build `391b41449872de77`, Worker version `c0e9b917-abec-40ae-af12-e695b23e9c3e`. The protected API preflight and served-build checks passed, including Users. Signed-in assignment acceptance remains open.
+
 The duty editor now saves a separate title, employment type, duty status and reporting manager alongside the role, property, department and stations. Enabled custom roles are accepted alongside active catalogue roles. The database still rejects an out-of-scope property, a department at a different property and an ineligible reporting manager. The main assignment keeps its own employment and reporting details.
 
 The internal duty resolver binds selection to the authenticated device session. The database fixture exercises two sessions for one staff ID and verifies that removing, editing or disabling the selected assignment blocks its use. The staff switch remains unavailable until the working routes and legacy access checks consistently enforce the selected duty.
