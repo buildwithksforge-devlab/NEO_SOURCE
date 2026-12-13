@@ -583,12 +583,14 @@ export function useCampaigns(status?: string) {
 }
 
 export function useCampaign(id: string | undefined) {
+  const { organizationId, user } = useAuth();
   const { applyTo, filterKey } = useActivePropertyFilter();
   return useQuery({
-    queryKey: [KEY, "campaign", id, filterKey],
-    enabled: Boolean(id),
+    queryKey: [KEY, "campaign", organizationId, user?.id, filterKey, id],
+    enabled: Boolean(organizationId && user?.id && id),
     queryFn: async () => {
-      const { data, error } = await applyTo(sb.from("campaigns").select("*"), "campaigns").eq("id", id).maybeSingle();
+      const { data, error } = await applyTo(sb.from("campaigns").select("*"), "campaigns")
+        .eq("organization_id", organizationId).eq("id", id).maybeSingle();
       fail(error);
       return data ? normaliseCampaign(data as Row) : null;
     },
@@ -673,13 +675,15 @@ export function useCampaignStatus() {
 }
 
 export function useCampaignAudience(campaignId: string | undefined) {
+  const { organizationId, user } = useAuth();
   return useQuery({
-    queryKey: [KEY, "audience", campaignId],
-    enabled: Boolean(campaignId),
+    queryKey: [KEY, "audience", organizationId, user?.id, campaignId],
+    enabled: Boolean(organizationId && user?.id && campaignId),
     queryFn: async () => {
       const { data, error } = await sb
         .from("campaign_audiences")
-        .select("*, customers(full_name, customer_number, email, phone)")
+        .select("id,eligible,status,exclusion_reason,customers(full_name)")
+        .eq("organization_id", organizationId)
         .eq("campaign_id", campaignId)
         .order("created_at", { ascending: false })
         .limit(500);
@@ -687,6 +691,18 @@ export function useCampaignAudience(campaignId: string | undefined) {
       return (data ?? []) as Row[];
     },
   });
+}
+
+async function checkCampaignEligibility(customerId: string, channel: string) {
+  const { data, error } = await guardedRpc(sb, "mkt_can_send", {
+    _customer: customerId,
+    _channel: channel,
+    _marketing: true,
+  });
+  fail(error);
+  const verdict = data as { allowed?: boolean; reason?: string } | null;
+  if (typeof verdict?.allowed !== "boolean") throw new Error("Consent could not be verified. Try again.");
+  return verdict;
 }
 
 /**
@@ -732,12 +748,7 @@ export function useBuildAudience() {
       let reachable = 0;
       for (const m of members) {
         const customerId = String(m["customer_id"]);
-        const { data: verdict } = await guardedRpc(sb, "mkt_can_send", {
-          _customer: customerId,
-          _channel: channel,
-          _marketing: true,
-        });
-        const v = (verdict ?? {}) as { allowed?: boolean; reason?: string };
+        const v = await checkCampaignEligibility(customerId, channel);
         const allowed = Boolean(v.allowed);
         if (allowed) reachable += 1;
         rows.push({
@@ -842,28 +853,33 @@ export function useSendTest() {
 
 /** Queues the frozen, eligible audience through the Phase 6 communication queue. */
 export function useLaunchCampaign() {
-  const { organizationId, user } = useAuth();
+  const { organizationId, user, can } = useAuth();
   const invalidate = useInvalidate();
   const audit = useMarketingAudit();
   return useMutation({
-    mutationFn: async ({
-      campaign,
-      subject,
-      body,
-    }: {
-      campaign: Row;
-      subject: string;
-      body: string;
-    }) => {
-      const campaignId = String(campaign["id"]);
-      const { data, error } = await sb
+    mutationFn: async (campaignId: string) => {
+      if (!organizationId || !can("marketing", "approve")) {
+        throw new Error("Campaign approval permission is required to launch.");
+      }
+      const campaignResult = await sb.from("campaigns")
+        .select("id,channel,name,subject,body,status,approval_status")
+        .eq("organization_id", organizationId).eq("id", campaignId).single();
+      fail(campaignResult.error);
+      const campaign = campaignResult.data;
+      if (campaign?.status !== "approved" || campaign.approval_status !== "approved") {
+        throw new Error("This campaign needs current approval before launch.");
+      }
+      const { data, error, count } = await sb
         .from("campaign_audiences")
-        .select("id, customer_id, channel, customers(email, phone)")
+        .select("id, customer_id, channel, customers(email, phone)", { count: "exact" })
+        .eq("organization_id", organizationId)
         .eq("campaign_id", campaignId)
+        .eq("channel", campaign.channel)
         .eq("eligible", true)
         .eq("status", "pending");
       fail(error);
       const audience = (data ?? []) as Row[];
+      if (count !== audience.length) throw new Error("The complete audience could not be loaded. No messages were queued.");
       if (!audience.length) throw new Error("No eligible recipients — freeze an audience first");
 
       // A recipient with no address on the chosen channel cannot be reached.
@@ -875,13 +891,29 @@ export function useLaunchCampaign() {
           (String(a["channel"]) === "email" ? contact["email"] : contact["phone"]) ?? "",
         ).trim();
       };
-      const reachable = audience.filter((a) => addressOf(a).length > 0);
-      const unreachable = audience.filter((a) => addressOf(a).length === 0);
-      if (!reachable.length) {
-        throw new Error(
-          "No recipient has a contact address on this channel — add their email or phone first.",
-        );
+      const reachable: Row[] = [];
+      const excluded = new Map<string, string[]>();
+      for (let offset = 0; offset < audience.length; offset += 8) {
+        const batch = audience.slice(offset, offset + 8);
+        const reasons = await Promise.all(batch.map(async (recipient) => {
+          if (!addressOf(recipient)) return "no_contact_address";
+          const verdict = await checkCampaignEligibility(String(recipient["customer_id"]), campaign.channel);
+          return verdict.allowed ? null : (verdict.reason ?? "not_eligible");
+        }));
+        batch.forEach((recipient, index) => {
+          const reason = reasons[index];
+          if (!reason) reachable.push(recipient);
+          else excluded.set(reason, [...(excluded.get(reason) ?? []), String(recipient["id"])]);
+        });
       }
+
+      for (const [reason, ids] of excluded) {
+        const result = await sb.from("campaign_audiences")
+          .update({ status: "excluded", eligible: false, exclusion_reason: reason })
+          .eq("organization_id", organizationId).eq("campaign_id", campaignId).in("id", ids);
+        fail(result.error);
+      }
+      if (!reachable.length) return { campaignId, queued: 0 };
 
       const queueRows = reachable.map((a) => {
         const channel = String(a["channel"]);
@@ -891,8 +923,8 @@ export function useLaunchCampaign() {
           customer_id: a["customer_id"],
           channel,
           recipient: addressOf(a),
-          subject,
-          rendered_body: body,
+          subject: campaign.subject ?? campaign.name,
+          rendered_body: campaign.body ?? "",
           is_marketing: true,
           consent_verified: true,
           status: "queued",
@@ -909,24 +941,26 @@ export function useLaunchCampaign() {
         .upsert(queueRows, { onConflict: "organization_id,idempotency_key", ignoreDuplicates: true });
       fail(qErr);
 
-      if (unreachable.length) {
-        await sb
-          .from("campaign_audiences")
-          .update({ status: "excluded", eligible: false, exclusion_reason: "no_contact_address" })
-          .in("id", unreachable.map((a) => String(a["id"])));
-      }
-
-      await sb
+      const audienceUpdate = await sb
         .from("campaign_audiences")
         .update({ status: "queued" })
+        .eq("organization_id", organizationId).eq("campaign_id", campaignId)
         .in("id", reachable.map((a) => String(a["id"])));
-      await sb
+      fail(audienceUpdate.error);
+      const campaignUpdate = await sb
         .from("campaigns")
         .update({ status: "running", launched_at: new Date().toISOString() })
-        .eq("id", campaignId);
+        .eq("organization_id", organizationId).eq("id", campaignId).eq("status", "approved")
+        .select("id").single();
+      fail(campaignUpdate.error);
       return { campaignId, queued: queueRows.length };
     },
     onSuccess: async (res) => {
+      if (!res.queued) {
+        invalidate();
+        toast.info("No eligible recipients remained after checking consent and contact details.");
+        return;
+      }
       await audit("marketing.campaign.launched", res.campaignId, res);
       invalidate();
       toast.success(`${res.queued} message(s) queued for delivery`);

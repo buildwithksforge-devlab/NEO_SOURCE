@@ -2,6 +2,16 @@
 
 ## Current checkpoint — 13 December 2026
 
+### HR, Marketing and final operational handoffs
+
+| Chain | Connected in code | Evidence still required |
+| --- | --- | --- |
+| HR → workforce → Payroll → Finance | The staff record links to property, department, schedules, attendance and leave. Payroll reads approved attendance, overtime and leave, and stops before saving on a failed or incomplete read. Payroll calculation, posting and payslip release use guarded routines. | Use one scoped employee and period to reconcile approved work, leave, gross pay, deductions and net pay to the journal, released payslip and separate payout evidence. Verify leave crossing period boundaries, high-volume inputs and access by employee, supervisor, Payroll and Finance. |
+| Guest and Sales → CRM → Marketing | CRM manages customer records and preferences. Campaigns freeze an audience, retain exclusion reasons and check saved approval and current consent again before queuing through the staff app. Queue keys protect message retries. The drawer reads the saved campaign and keeps recipient contact details out of the audience preview. | Move campaign approval and launch to an atomic database command with authorization and a final consent check at dispatch. Verify revocation, freeze replacement, large audiences, valid provider delivery and outcome updates. Prove attributed conversion through the same guest, promotion, booking or POS sale, and customer history. |
+| Sales and Procurement → stock, collections and profit | POS and receiving have separate stock and posting tests. Finance journals, Cost of Sales, supplier AP and collections provide the source for actual reporting. | Reconcile a linked purchase and linked sale through the physical counts, payment registers, bank settlement and period P&L. Campaign queue counts do not establish sales or profit. |
+
+Keep the shared Horizon publication, fresh-workspace workflows, provider settlement, authenticated capacity and final staff-role walkthrough open. Perform payroll and messaging acceptance with QA records and authorized providers. Staff sign-in remains the final walkthrough.
+
 ### Procurement, customer apps, Delivery and Banqueting
 
 - Supplier onboarding starts in Admin → Partner Access with the supplier, property and invited contact email. The quotation request appears in the supplier portal once the contact has access. The active RFQ list refreshes every 20 seconds in the foreground and displays a read error when requests cannot be retrieved. Record any external invitation separately from the portal invitation.
