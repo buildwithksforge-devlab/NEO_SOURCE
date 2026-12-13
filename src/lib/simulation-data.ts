@@ -59,6 +59,7 @@ export type TestEnvironmentRow = {
   kind: string;
   status: string;
   test_org_id: string | null;
+  fixture_revision: string | null;
   created_at: string;
 };
 
@@ -70,7 +71,7 @@ export function useTestEnvironments() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("neo_test_environments" as never)
-        .select("id, label, kind, status, test_org_id, created_at")
+        .select("id, label, kind, status, test_org_id, created_at, fixture_revision:seed->>fixtureRevision")
         .eq("control_org_id", organizationId!)
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);

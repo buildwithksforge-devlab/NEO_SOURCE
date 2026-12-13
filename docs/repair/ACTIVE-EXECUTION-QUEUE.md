@@ -4,6 +4,7 @@
 
 ### Department and staff-role acceptance
 
+- Simulation now selects current fixtures in both the screen and server. Older QA environments and saved reports stay available. The managed health check advertises its fixture revision, and the relay checks it before sending Create or Run. Publish the matching Horizon runner before deploying the matching Cloudflare screen, then capture the authenticated health result and linked run IDs.
 - The full local Simulation command passed 858 checks in 78 files and 27 readiness checks. The explicit role matrix now includes Head Pastry Chef, Pastry Chef, Laundry Manager, Laundry Supervisor and Laundry Attendant. It checks both the pages and actions they need and the neighboring authority they must lack.
 - The additional-duty editor now uses the same reporting default as the main assignment. It prefers a unique eligible department manager, then a unique eligible Operations Manager, and preserves an explicit no-manager selection. Saved extra duties remain pending until runtime access is scoped consistently.
 - Local Simulation reports an invalid server credential. The linked fresh-workspace stay, mixed Mawimbi bill, supplier settlement, staff-role walkthrough, provider settlement and managed runner revision still require their existing acceptance evidence.

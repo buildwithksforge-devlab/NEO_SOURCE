@@ -189,11 +189,21 @@ describe("managed Simulation", () => {
     expect(fetchHorizon.mock.calls[0]![0]).toBe(horizon + health);
   });
 
+  it("rejects a healthy older runner before forwarding a test action", async () => {
+    const fetchHorizon = vi.fn<typeof fetch>().mockResolvedValue(Response.json(
+      { available: true },
+      { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" } },
+    ));
+    expect((await forwardManagedServiceRequest(req(run), actions, fetchHorizon))?.status).toBe(503);
+    expect(fetchHorizon).toHaveBeenCalledOnce();
+  });
+
   it("sends the original request once after Horizon verifies the Simulation contract", async () => {
     const fetchHorizon = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(
         { available: true },
-        { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" } },
+        { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1",
+          "x-neo-simulation-fixtures": "linked-stay-sale-and-purchase-v1" } },
       ))
       .mockResolvedValueOnce(Response.json({ state: "completed" }));
     const body = '{"data":{}}';
@@ -217,7 +227,8 @@ describe("managed Simulation", () => {
     try {
       const fetchHorizon = vi.fn<typeof fetch>()
         .mockResolvedValueOnce(Response.json({}, {
-          headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" },
+          headers: { "x-neo-simulation-contract": "routed-cash-journal-v1",
+            "x-neo-simulation-fixtures": "linked-stay-sale-and-purchase-v1" },
         }))
         .mockImplementationOnce((_request, options) => new Promise((resolve, reject) => {
           const signal = options?.signal;

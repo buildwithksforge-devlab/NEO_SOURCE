@@ -13,6 +13,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   SIMULATION_BRIDGE_CONTRACT,
   SIMULATION_BRIDGE_HEADER,
+  SIMULATION_FIXTURE_REFRESH,
+  SIMULATION_FIXTURE_HEADER,
+  SIMULATION_FIXTURE_REVISION,
   assertSimulationWorkspace,
   simulationConfigurationIssue,
   simulationConnectionActions,
@@ -69,8 +72,14 @@ export const checkSimulationService = createServerFn({ method: "GET" })
     if (configurationIssue) return { available: false, issue: configurationIssue, checkedAt };
     try {
       const { error, status } = await (await admin()).from("neo_test_environments").select("id", { head: true }).limit(0);
-      if (!error) setResponseHeader(SIMULATION_BRIDGE_HEADER, SIMULATION_BRIDGE_CONTRACT);
-      return { available: !error, issue: error ? simulationRegistryIssue(status, error.code) : null, checkedAt };
+      if (!error) {
+        setResponseHeader(SIMULATION_BRIDGE_HEADER, SIMULATION_BRIDGE_CONTRACT);
+        setResponseHeader(SIMULATION_FIXTURE_HEADER, SIMULATION_FIXTURE_REVISION);
+      }
+      return {
+        available: !error, issue: error ? simulationRegistryIssue(status, error.code) : null, checkedAt,
+        fixtureRevision: !error ? SIMULATION_FIXTURE_REVISION : null,
+      };
     } catch {
       return { available: false, issue: "unreachable" as const, checkedAt };
     }
@@ -113,22 +122,22 @@ export const runSystemTest = createServerFn({ method: "POST" })
       .eq("status", "active")
       .order("created_at", { ascending: false });
     if (error) throw new Error("Simulation could not read the test registry. Check the server database connection in Simulation Centre.");
-    const rows = (data ?? []) as unknown as runnerRow[];
+    const rows = runner.currentSimulationEnvironments(
+      (data ?? []) as unknown as Parameters<typeof runner.currentSimulationEnvironments>[0], org,
+    );
     const primary = rows.find((r) => r.kind === "primary");
     const secondary = rows.find((r) => r.kind === "secondary");
     if (!primary || !secondary)
-      throw new Error("No test environment is available. Create the test environment first.");
+      throw new Error(SIMULATION_FIXTURE_REFRESH);
 
     const result = await runner.runFullSystemTest(supabaseAdmin, {
       controlOrg: org,
       createdBy: (context as unknown as Ctx).userId,
-      primary: primary as never,
-      secondary: secondary as never,
+      primary,
+      secondary,
     });
     return { runId: result.runId, runRef: result.runRef, status: result.status, totals: result.totals };
   });
-
-type runnerRow = { id: string; kind: string; status: string };
 
 /** Removes the QA workspaces and their temporary accounts. */
 export const cleanTestEnvironment = createServerFn({ method: "POST" })

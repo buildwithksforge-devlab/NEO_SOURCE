@@ -34,7 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { simulationConnectionActions, simulationRunIsActive } from "@/lib/simulation/connection-status";
+import { SIMULATION_FIXTURE_REVISION, simulationConnectionActions, simulationRunIsActive } from "@/lib/simulation/connection-status";
 import {
   useCleanTestEnvironment,
   useCreateTestEnvironment,
@@ -172,10 +172,12 @@ function SimulationCentre() {
   const current = (runs.data ?? []).find((r) => r.id === activeRun) ?? null;
   const running = (runs.data ?? []).some((entry) => simulationRunIsActive(entry));
   const busy = create.isPending || run.isPending || clean.isPending || running;
-  const hasPair = active.some((entry) => entry.kind === "primary" && entry.test_org_id) &&
-    active.some((entry) => entry.kind === "secondary" && entry.test_org_id);
+  const currentEnvironments = active.filter((entry) => entry.fixture_revision === SIMULATION_FIXTURE_REVISION);
+  const hasPair = currentEnvironments.some((entry) => entry.kind === "primary" && entry.test_org_id) &&
+    currentEnvironments.some((entry) => entry.kind === "secondary" && entry.test_org_id);
   const cannotReachRegistry = service.data?.available === false;
-  const registryReady = service.isSuccess && service.data.available;
+  const runnerIsOutdated = service.data?.available === true && service.data.fixtureRevision !== SIMULATION_FIXTURE_REVISION;
+  const registryReady = service.isSuccess && service.data.available && !runnerIsOutdated;
 
   const rows = results.data ?? [];
   const totals = (current?.status === "running" || current?.status === "interrupted") && rows.length > 0
@@ -306,9 +308,10 @@ function SimulationCentre() {
         {service.isPending ? <p role="status" className="mb-3 text-sm text-muted-foreground">Checking the test registry…</p> : null}
         {service.data || service.isError ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-            <p role={cannotReachRegistry || service.isError ? "alert" : "status"}>
+            <p role={cannotReachRegistry || service.isError || runnerIsOutdated ? "alert" : "status"}>
               {service.data?.issue ? simulationConnectionActions[service.data.issue]
                 : service.isError ? sanitizeErrorMessage(service.error)
+                : runnerIsOutdated ? "Horizon is running an older Simulation version. Publish the matching runner before starting a test."
                 : "The server can read the isolated test registry."}
             </p>
             <Button size="sm" variant="outline" onClick={() => void service.refetch()} disabled={service.isFetching}>Recheck connection</Button>
@@ -327,8 +330,7 @@ function SimulationCentre() {
           <div className="space-y-2">
             {!hasPair ? (
               <p className="text-sm text-warning">
-                Two workspaces are needed to prove that one hotel can never see another. Create the
-                test environment before running.
+                Create the current test environment to check both workspaces. Older QA workspaces and saved reports are retained.
               </p>
             ) : null}
             <ul className="space-y-1 text-sm">
@@ -338,7 +340,7 @@ function SimulationCentre() {
                   <li key={env.id} className="text-muted-foreground">
                     {env.label} —{" "}
                     {env.status === "active"
-                      ? "in use"
+                      ? env.fixture_revision === SIMULATION_FIXTURE_REVISION ? "current fixtures" : "older fixtures"
                       : env.status === "purged"
                         ? "removed and verified"
                         : env.status === "cleanup_failed"

@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { Recorder } from "./harness.server";
 import { SUITES, type SuiteContext } from "./suites.server";
 import { issueSessions, provisionEnvironment, purgeEnvironment, type TestAccount, type TestEnvironment } from "./environment.server";
+import { SIMULATION_FIXTURE_REFRESH, SIMULATION_FIXTURE_REVISION } from "./connection-status";
 
 type Admin = SupabaseClient;
 
@@ -26,6 +27,13 @@ export type EnvironmentRow = {
   seed: Record<string, string>;
   status: string;
 };
+
+export function currentSimulationEnvironments(rows: EnvironmentRow[], controlOrg: string) {
+  return rows.filter((row) =>
+    row.status === "active" && row.control_org_id === controlOrg &&
+    row.test_org_id && row.test_org_id !== controlOrg && row.branch_id && row.owner_user_id &&
+    row.seed?.["fixtureRevision"] === SIMULATION_FIXTURE_REVISION);
+}
 
 /**
  * Invented house names for QA workspaces only. Two distinct names are drawn per
@@ -73,7 +81,7 @@ export async function createEnvironment(
     .eq("status", "active")
     .order("created_at", { ascending: false });
   if (readError) throw new Error(`The test registry could not be read: ${readError.message}`);
-  const rows = (existing ?? []) as EnvironmentRow[];
+  const rows = currentSimulationEnvironments((existing ?? []) as EnvironmentRow[], controlOrg);
   const tag = crypto.randomUUID().slice(0, 6);
   const [primaryName, secondaryName] = pickTestHouseNames();
 
@@ -92,7 +100,7 @@ export async function createEnvironment(
         owner_user_id: built.ownerUserId,
         branch_id: built.branchId,
         accounts: built.accounts,
-        seed: built.seed,
+        seed: { ...built.seed, fixtureRevision: SIMULATION_FIXTURE_REVISION },
         status: "active",
         created_by: createdBy,
       } as never)
@@ -205,6 +213,9 @@ export async function runFullSystemTest(
     primary.test_org_id === secondary.test_org_id
   ) {
     throw new Error("Select two distinct, active test workspaces registered to this workspace.");
+  }
+  if (currentSimulationEnvironments([primary, secondary], controlOrg).length !== 2) {
+    throw new Error(SIMULATION_FIXTURE_REFRESH);
   }
   const runRef = shortRef();
   const started = Date.now();

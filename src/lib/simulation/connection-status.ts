@@ -1,4 +1,7 @@
 export const SIMULATION_BRIDGE_CONTRACT = "routed-cash-journal-v1";
+export const SIMULATION_FIXTURE_REVISION = "linked-stay-sale-and-purchase-v1";
+export const SIMULATION_FIXTURE_HEADER = "x-neo-simulation-fixtures";
+export const SIMULATION_FIXTURE_REFRESH = "Create the updated test environment before running these checks. Older QA workspaces and reports remain available.";
 export const SIMULATION_BRIDGE_HEADER = "x-neo-simulation-contract";
 export const SIMULATION_STALE_AFTER_MS = 15 * 60 * 1000;
 

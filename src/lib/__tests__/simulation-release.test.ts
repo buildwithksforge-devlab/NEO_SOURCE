@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { simulationConfigurationIssue, simulationRegistryIssue, simulationRunIsActive } from "@/lib/simulation/connection-status";
-import { cleanEnvironment, createEnvironment, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
+import { SIMULATION_FIXTURE_REVISION, simulationConfigurationIssue, simulationRegistryIssue, simulationRunIsActive } from "@/lib/simulation/connection-status";
+import { cleanEnvironment, createEnvironment, currentSimulationEnvironments, runFullSystemTest, simulationRunStatus, type EnvironmentRow } from "@/lib/simulation/runner.server";
 import { readFileSync } from "node:fs";
 import { Recorder } from "@/lib/simulation/harness.server";
 
@@ -91,11 +91,14 @@ describe("Simulation run evidence and isolation", () => {
   it("resumes a partial QA pair without creating another primary workspace", async () => {
     const primary: EnvironmentRow = {
       id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
-      kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [], seed: {}, status: "active",
+      kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [],
+      seed: { fixtureRevision: SIMULATION_FIXTURE_REVISION }, status: "active",
     };
     const secondary = { ...primary, id: "qa-b", test_org_id: "test-b", kind: "secondary" };
     const insert = vi.fn(() => ({ select: () => ({ single: async () => ({ data: secondary, error: null }) }) }));
-    const active = { eq: vi.fn().mockReturnThis(), order: async () => ({ data: [primary], error: null }) };
+    const legacy = { ...primary, id: "retained", test_org_id: "old-test-b", kind: "secondary", seed: {} };
+    expect(currentSimulationEnvironments([primary, legacy], "operator")).toEqual([primary]);
+    const active = { eq: vi.fn().mockReturnThis(), order: async () => ({ data: [legacy, primary], error: null }) };
     const admin = { from: () => ({ select: () => active, insert }) };
     provisionEnvironment.mockResolvedValue({ orgId: "test-b", kind: "secondary", accounts: [], seed: {} });
     await expect(createEnvironment(admin as unknown as Parameters<typeof createEnvironment>[0], "operator", "admin"))
@@ -103,7 +106,9 @@ describe("Simulation run evidence and isolation", () => {
     expect(active.eq).toHaveBeenCalledWith("control_org_id", "operator");
     expect(provisionEnvironment).toHaveBeenCalledTimes(1);
     expect(provisionEnvironment).toHaveBeenCalledWith(admin, expect.objectContaining({ kind: "secondary" }));
-    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ test_org_id: "test-b", control_org_id: "operator" }));
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      test_org_id: "test-b", control_org_id: "operator", seed: { fixtureRevision: SIMULATION_FIXTURE_REVISION },
+    }));
   });
 
   it("releases the Run button for a stale heartbeat and preserves the deadline for a fresh run", () => {
@@ -134,10 +139,24 @@ describe("Simulation run evidence and isolation", () => {
     expect(admin.from).not.toHaveBeenCalled();
   });
 
-  it.each(["ready", "reset refused", "interrupted"])("checks Simulation setup and progress before starting cases (%s)", async (scenario) => {
+  it("refuses an older QA fixture before writing any run data", async () => {
+    const admin = { from: vi.fn() };
     const primary: EnvironmentRow = {
       id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
       kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [], seed: {}, status: "active",
+    };
+    await expect(runFullSystemTest(admin as unknown as Parameters<typeof runFullSystemTest>[0], {
+      controlOrg: "operator", createdBy: "admin", primary,
+      secondary: { ...primary, kind: "secondary", id: "qa-b", test_org_id: "test-b" },
+    })).rejects.toThrow(/Create the updated test environment/);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  it.each(["ready", "reset refused", "interrupted"])("checks Simulation setup and progress before starting cases (%s)", async (scenario) => {
+    const primary: EnvironmentRow = {
+      id: "qa-a", control_org_id: "operator", test_org_id: "test-a", label: "QA A",
+      kind: "primary", owner_user_id: "owner-a", branch_id: "branch-a", accounts: [],
+      seed: { fixtureRevision: SIMULATION_FIXTURE_REVISION }, status: "active",
     };
     const secondary: EnvironmentRow = {
       ...primary, id: "qa-b", test_org_id: "test-b", branch_id: "branch-b", kind: "secondary",
