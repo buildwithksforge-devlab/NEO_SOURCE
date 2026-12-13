@@ -177,7 +177,11 @@ export function useRestaurantRevenueAccount() {
     },
     onSuccess: (code) => {
       toast.success(`Restaurant revenue account saved as ${code}`);
-      void queryClient.invalidateQueries({ queryKey: ["finance"] });
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          (queryKey[0] === "finance" || queryKey[0] === "finance-posting") &&
+          queryKey[2] === organizationId,
+      });
     },
     onError: (error) => toast.error(error.message),
   });
