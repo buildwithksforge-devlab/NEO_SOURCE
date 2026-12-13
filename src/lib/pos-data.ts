@@ -55,7 +55,11 @@ export function usePosStockAvailability(branchId: string | null | undefined, cha
     },
   };
   const query = useQuery(options);
-  return { ...query, checkItem: async (id: string) => (await cache.fetchQuery(options)).get(id) ?? null };
+  return {
+    ...query,
+    checkItem: async (id: string) =>
+      (await cache.fetchQuery({ ...options, staleTime: 0 })).get(id) ?? null,
+  };
 }
 
 /* ------------------------------------------------------------------ *

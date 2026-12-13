@@ -15,9 +15,16 @@ import { Label } from "@/components/ui/label";
 
 type StationAccount = { id: string; name: string | null; email: string | null; display_pin_set: boolean; opens_station: boolean; entry_station_id?: string };
 
-export function StationAccountSetup() {
+export function StationAccountSetup({ initialProperty, initialStationIds }: {
+  initialProperty?: string | undefined;
+  initialStationIds?: string[] | undefined;
+} = {}) {
   const { user, organizationId } = useAuth();
   const { activeBranch, branches, setActiveBranchId } = useBranchScope();
+  const [propertyOverride, setPropertyOverride] = useState(initialProperty);
+  const property = propertyOverride
+    ? branches.find((branch) => branch.id === propertyOverride && branch.active)
+    : activeBranch;
   const allowed = useQuery({
     queryKey: ["station-account-admin", organizationId, user?.id],
     enabled: Boolean(organizationId && user),
@@ -34,17 +41,21 @@ export function StationAccountSetup() {
         <div className="space-y-1">
           <Label htmlFor="station-entry-property">Property</Label>
           <select id="station-entry-property" className="block min-h-11 w-full rounded-md border bg-background px-3"
-            value={activeBranch?.id ?? ""} onChange={(event) => setActiveBranchId(event.target.value || "all")}>
+            value={property?.id ?? ""} onChange={(event) => {
+              setPropertyOverride(undefined);
+              setActiveBranchId(event.target.value || "all");
+            }}>
             <option value="">Choose a property</option>
             {branches.filter((branch) => branch.active).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
         </div>
-        {activeBranch?.active ? <PropertyStationAccounts key={activeBranch.id} branchId={activeBranch.id} /> : null}
+        {property?.active ? <PropertyStationAccounts key={property.id} branchId={property.id}
+          initialStationIds={property.id === initialProperty ? initialStationIds : undefined} /> : null}
         <div className="flex flex-wrap gap-2 border-t pt-4">
           <Button asChild variant="outline"><Link to="/users">Manage staff accounts and station access</Link></Button>
           <Button asChild variant="outline"><Link to="/device-authorisation">Authorise staff PIN device</Link></Button>
-          {activeBranch?.active ? <Button asChild variant="outline">
-            <Link to="/workspace" search={{ home: "1", setup: "display", property: activeBranch.id }}>Set up a shared display</Link>
+          {property?.active ? <Button asChild variant="outline">
+            <Link to="/workspace" search={{ home: "1", setup: "display", property: property.id }}>Set up a shared display</Link>
           </Button> : null}
         </div>
       </div>
@@ -52,9 +63,12 @@ export function StationAccountSetup() {
   );
 }
 
-function PropertyStationAccounts({ branchId }: { branchId: string }) {
+function PropertyStationAccounts({ branchId, initialStationIds }: {
+  branchId: string;
+  initialStationIds?: string[] | undefined;
+}) {
   const scope = useScopedStations(branchId);
-  const [stationIds, setStationIds] = useState<string[]>([]);
+  const [stationIds, setStationIds] = useState<string[]>(initialStationIds ?? []);
   const stations = scope.stations.filter((station) => stationDepartment(station));
   const selected = stationIds.filter((id) => stations.some((station) => station.id === id));
   return (

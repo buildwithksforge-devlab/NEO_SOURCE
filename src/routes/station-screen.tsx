@@ -70,7 +70,9 @@ function SharedScreen() {
   });
   const enter = useMutation({
     mutationFn: async () => {
-      const result = await sharedDisplayEntry(token, entryPin);
+      const result = await sharedDisplayEntry(token, entryPin).catch(() => {
+        throw new Error("Display access could not be checked. Reconnect and try again.");
+      });
       if (result?.ready !== true) throw new Error(result?.message ?? "Display PIN not accepted.");
     },
     onSuccess: () => entry.refetch(),
@@ -146,9 +148,10 @@ function SharedScreen() {
           A production supervisor must sign in, choose a property and station display, then pair
           this screen.
         </p>
-        <Link to="/auth" search={{ redirect: "/production-displays" }}>
-          Supervisor sign in
-        </Link>
+        <div className="flex flex-wrap gap-4">
+          <Link to="/auth" search={{ mode: "pin" }} className="text-primary underline">Use an activation code</Link>
+          <Link to="/auth" search={{ redirect: "/production-displays" }}>Supervisor sign in</Link>
+        </div>
       </main>
     );
   if (entry.isError || (entry.isPending && !entry.data)) return (
@@ -163,14 +166,20 @@ function SharedScreen() {
   if (entry.data?.ready !== true) return (
     <main className="mx-auto max-w-lg space-y-4 p-8">
       <h1 className="text-2xl font-semibold">Open station display</h1>
+      <p className="text-sm text-muted-foreground">
+        Enter the six-digit display PIN saved for this property. Ask a supervisor to set it up if you were given only an activation code.
+      </p>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
         if (entryPin.length === 6 && !enter.isPending && online) enter.mutate();
       }}>
         <Label htmlFor="station-display-entry-pin">Display PIN</Label>
         <Input id="station-display-entry-pin" type="password" inputMode="numeric" autoComplete="off"
-          value={entryPin} maxLength={6} disabled={enter.isPending} onChange={(event) => setEntryPin(event.target.value.replace(/\D/g, ""))} />
-        {enter.isError ? <p role="alert">The display could not be opened. Check the PIN and try again.</p> : null}
+          value={entryPin} maxLength={6} disabled={enter.isPending} onChange={(event) => {
+            enter.reset();
+            setEntryPin(event.target.value.replace(/\D/g, ""));
+          }} />
+        {enter.isError ? <p role="alert">{enter.error.message}</p> : null}
         <Button type="submit" disabled={enter.isPending || !online || entryPin.length !== 6}>Open display</Button>
       </form>
     </main>

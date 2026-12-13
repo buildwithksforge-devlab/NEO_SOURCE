@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Monitor, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { resolveWorkHome } from "@/lib/work-home";
@@ -481,6 +481,12 @@ function WorkspaceEntrance({
               This device will be restricted to the selected property and stations. The supervisor
               account signs out when pairing succeeds.
             </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Before pairing, set the display PIN for an eligible staff account in{" "}
+              <Link to="/staff-display-code" search={{ property: propertyId, stations: selectedStationIds }}
+                className="font-medium text-primary underline">Display sign-in setup</Link>.
+              Staff use their own personal PIN for ticket actions.
+            </p>
           </div>
 
           <label className="block space-y-2">
@@ -580,7 +586,12 @@ function WorkspaceEntrance({
             <aside className="space-y-2 rounded-xl border p-4" role="status">
               <p className="font-semibold">One-use station activation code</p>
               <code className="block select-all break-all">{displayActivation.code}</code>
-              <p className="text-sm">Enter it on the PIN screen of the new device. Expires {new Date(displayActivation.expires_at).toLocaleTimeString()}.</p>
+              <p className="text-sm">On the new device, open{" "}
+                <Link to="/auth" search={{ mode: "pin" }} className="font-medium text-primary underline">Staff PIN sign-in</Link>
+                {" "}and choose Enter an activation code. Keep the full code, including its prefix.
+                It expires at {new Date(displayActivation.expires_at).toLocaleTimeString()}.
+              </p>
+              <p className="text-sm">If the paired screen asks for a display PIN, use the six-digit PIN saved under Display sign-in setup.</p>
             </aside>
           ) : null}
         </section>

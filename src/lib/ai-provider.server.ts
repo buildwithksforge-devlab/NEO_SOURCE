@@ -106,6 +106,7 @@ export async function callProvider(
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify({ model: config.model, temperature: 0.2, max_tokens: maxTokens, messages }),
       signal: controller.signal,
+      redirect: "error",
     });
 
     if (res.ok) {

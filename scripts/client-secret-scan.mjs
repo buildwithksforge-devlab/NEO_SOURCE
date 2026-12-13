@@ -2,10 +2,14 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const root = process.argv[2] || '.output/public';
-const sentinel = process.env.NEO_SECRET_LEAK_SENTINEL || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const sentinelNames = ["NEO_SECRET_LEAK_SENTINEL", "SUPABASE_SERVICE_ROLE_KEY",
+  "LOVABLE_API_KEY", "OPENAI_API_KEY", "MPESA_CONSUMER_KEY", "MPESA_CONSUMER_SECRET",
+  "MPESA_PASSKEY", "NEO_CONNECTOR_CARD_TERMINAL_API_KEY", "NEO_CONNECTOR_QR_API_KEY"];
+const sentinels = sentinelNames.flatMap((name) =>
+  process.env[name] ? [{ name, value: Buffer.from(process.env[name]) }] : []);
 
-if (!sentinel) {
-  console.error('Set NEO_SECRET_LEAK_SENTINEL or SUPABASE_SERVICE_ROLE_KEY to a non-production sentinel before running this check.');
+if (!sentinels.length) {
+  console.error('Set at least one non-production secret sentinel before running this check.');
   process.exit(2);
 }
 
@@ -27,16 +31,18 @@ try {
     const info = await stat(file);
     if (info.size > 20 * 1024 * 1024) continue;
     const buf = await readFile(file);
-    if (buf.includes(Buffer.from(sentinel))) hits.push(file);
+    for (const { name, value } of sentinels) {
+      if (buf.includes(value)) hits.push({ file, name });
+    }
   }
 
   if (hits.length) {
     console.error('CLIENT SECRET LEAK DETECTED. Sentinel found in public build output:');
-    for (const hit of hits) console.error(`- ${hit}`);
+    for (const { name, file } of hits) console.error(`- ${name} in ${file}`);
     process.exit(1);
   }
 
-  console.log(`Client secret boundary PASS: sentinel not found in ${files.length} public build files.`);
+  console.log(`Client secret boundary PASS: ${sentinels.length} sentinels checked across ${files.length} public build files.`);
 } catch (error) {
   console.error(`Unable to scan ${root}:`, error?.message || error);
   process.exit(1);
