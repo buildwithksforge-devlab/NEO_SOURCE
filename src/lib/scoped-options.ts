@@ -206,13 +206,13 @@ export function pruneScopeSelection(
  * Hooks — the property scope always comes from the header selection
  * ------------------------------------------------------------------ */
 
-export function useScopedDepartments(branchOverride?: string | null) {
+export function useScopedDepartments(branchOverride?: string | null, enabled = true) {
   const { organizationId } = useAuth();
   const { branchId: active } = useActivePropertyFilter();
   const branchId = branchOverride !== undefined ? branchOverride : active;
   return useQuery({
     queryKey: ["scope", "departments", organizationId, branchId],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "neo_scoped_departments", { _branch: branchId ?? null });
       if (error) throw new Error(error.message);
@@ -221,13 +221,13 @@ export function useScopedDepartments(branchOverride?: string | null) {
   });
 }
 
-export function useScopedStations(departmentId?: string | null, branchOverride?: string | null) {
+export function useScopedStations(departmentId?: string | null, branchOverride?: string | null, enabled = true) {
   const { organizationId } = useAuth();
   const { branchId: active } = useActivePropertyFilter();
   const branchId = branchOverride !== undefined ? branchOverride : active;
   return useQuery({
     queryKey: ["scope", "stations", organizationId, branchId, departmentId ?? null],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "neo_scoped_stations", {
         _branch: branchId ?? null,

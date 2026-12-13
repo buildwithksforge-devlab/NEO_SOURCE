@@ -147,6 +147,43 @@ export function useMenuSalesTaxProfile(itemId: string) {
 export const useAccountMappings = () =>
   useList("mappings", "account_mappings", "*", (q) => q.order("source_module").order("event_key"));
 
+export function useRestaurantRevenueAccount() {
+  const { organizationId } = useFinanceCtx();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["finance", "restaurant-revenue-account", organizationId],
+    enabled: Boolean(organizationId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("account_mappings")
+        .select("credit_account_id")
+        .eq("organization_id", organizationId!)
+        .eq("source_module", "restaurant")
+        .eq("event_key", "revenue")
+        .eq("active", true)
+        .is("branch_id", null)
+        .is("payment_method", null)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.credit_account_id ?? null;
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (accountId: string) => {
+      const { data, error } = await guardedRpc<string>(db, "neo_finance_set_restaurant_revenue_account", {
+        _account: accountId,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (code) => {
+      toast.success(`Restaurant revenue account saved as ${code}`);
+      void queryClient.invalidateQueries({ queryKey: ["finance"] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  return { query, save };
+}
+
 export const useFinancialYears = () =>
   useList("years", "financial_years", "*", (q) => q.order("starts_on", { ascending: false }));
 

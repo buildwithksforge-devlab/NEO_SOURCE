@@ -1,4 +1,5 @@
 import { guardedRpc } from "@/lib/rpc-guard";
+import { AdditionalStaffDuties } from "@/components/admin/AdditionalStaffDuties";
 import { useEffect, useMemo, useState } from "react";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { OpsGuard } from "@/components/operations/OpsShared";
@@ -2558,6 +2559,8 @@ function EditAssignmentDialog({
             </Button>
           </DialogFooter>
         </form>
+        {open ? <AdditionalStaffDuties key={current.user_id} userId={current.user_id} roles={roles}
+          roleScopes={roleScopes} branches={branches} departments={departments} /> : null}
       </DialogContent>
     </Dialog>
   );

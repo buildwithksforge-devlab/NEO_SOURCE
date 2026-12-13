@@ -27,6 +27,7 @@ for(const [name,body,expected] of [
 }
 for(const [name,body] of [
  ["neo_recipe_sheet_save",{_recipe:{},_components:[],_attempt:null}],
+ ["neo_finance_set_restaurant_revenue_account",{_account:uuid}],
  ["neo_minibar_post_once",{_folio:uuid,_location:uuid,_lines:[],_room:null,_notes:null,_attempt:null}],
  ["neo_platform_run_checks",{_branch:uuid}],
  ["neo_platform_public_app_targets",{_branch:uuid}],
@@ -34,7 +35,11 @@ for(const [name,body] of [
  ["neo_delivery_dispatch_claim",{_job:uuid}],
  ["neo_payment_intent_claim_dispatch",{_intent:uuid,_token:""}],
  ["neo_station_login_admin",{_branch:uuid,_station:uuid}],
+ ["neo_station_group_login_admin",{_branch:uuid,_stations:[uuid]}],
  ["neo_station_login_destination",{_branch:uuid}],
+ ["neo_staff_duties_list",{_user:uuid}],
+ ["neo_staff_duty_save",{_user:uuid,_role:uuid,_branch:uuid,_department:uuid,_stations:[]}],
+ ["neo_staff_duty_remove",{_user:uuid,_duty:uuid}],
  ["neo_order_production_coverage",{_order:uuid}],
  ["neo_simulation_recover_interrupted",{}],
  ["neo_procurement_create_rfq",{_request:uuid,_suppliers:[],_closes_at:null,_attempt:uuid,_title:null,_notes:null}],

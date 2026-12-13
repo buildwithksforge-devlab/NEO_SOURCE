@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-type StationAccount = { id: string; name: string | null; email: string | null; display_pin_set: boolean; opens_station: boolean };
+type StationAccount = { id: string; name: string | null; email: string | null; display_pin_set: boolean; opens_station: boolean; entry_station_id?: string };
 
 export function StationAccountSetup() {
   const { user, organizationId } = useAuth();
@@ -61,7 +61,7 @@ function PropertyStationAccounts({ branchId }: { branchId: string }) {
     <div className="space-y-4">
       <div className="space-y-1">
         <p className="text-sm font-medium">Display stations</p>
-        <p className="text-sm text-muted-foreground">Choose one station for its own display, or combine stations on this screen. The assigned account must have access to every selected station.</p>
+        <p className="text-sm text-muted-foreground">Choose one station or combine several on this screen. Staff assigned to any selected station can be set up to open the shared display.</p>
         {scope.isLoading ? <p role="status">Loading stations…</p> : null}
         <div className="grid gap-2 sm:grid-cols-2">
           {stations.map((station) => (
@@ -104,8 +104,10 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
     mutationFn: async (action: "route" | "remove" | "pin" | "disable-pin") => {
       if (!account) throw new Error("Choose a staff account assigned to this station.");
       if (action === "pin" && (pin.length !== 6 || pin !== confirmPin)) throw new Error("Enter and confirm the same six-digit PIN.");
+      const entryStation = singleStation ? stationId : account.entry_station_id;
+      if (!entryStation) throw new Error("This account's entry station could not be verified. Reload the staff list and try again.");
       const { data, error } = action === "pin" || action === "disable-pin"
-        ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_display_pin_admin", { ...args, _user: account.id, _pin: action === "pin" ? pin : null })
+        ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_display_pin_admin", { _branch: branchId, _station: entryStation, _user: account.id, _pin: action === "pin" ? pin : null })
         : singleStation
           ? await guardedRpc<{ ok: boolean }>(supabase, "neo_station_login_admin", { ...args, _user: account.id, _remove: action === "remove" })
           : await guardedRpc<{ ok: boolean }>(supabase, "neo_station_group_login_admin",
@@ -134,7 +136,7 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
       <Button variant="outline" onClick={() => void accounts.refetch()}>Retry loading assigned staff</Button>
     </div>;
   }
-  if (!accounts.data?.length) return <p className="text-sm">Assign a staff account to every selected station in <Link className="underline" to="/users">Users</Link> to configure this display login.</p>;
+  if (!accounts.data?.length) return <p className="text-sm">Assign a staff account to at least one selected station in <Link className="underline" to="/users">Users</Link> to configure this display login.</p>;
   return (
     <div className="space-y-3">
       <Label htmlFor="station-entry-account">Assigned staff account</Label>
@@ -144,10 +146,10 @@ function StationAccounts({ branchId, stationIds }: { branchId: string; stationId
         {accounts.data.map((staff) => <option key={staff.id} value={staff.id}>{staff.name ?? staff.email ?? "Staff account"}{staff.name && staff.email ? ` · ${staff.email}` : ""}</option>)}
       </select>
       {account ? <>
-        <p className="text-sm text-muted-foreground">Save the selected stations as this account's display entry. Its display PIN opens that selection on an authorised device. Staff use their personal PIN to authorize work or approve as a supervisor when permitted.</p>
+        <p className="text-sm text-muted-foreground">Save this display entry, then use its display PIN to open the queue on an authorised device. Each worker uses their own personal PIN for ticket actions in their assigned scope.</p>
         <Button type="button" variant={account.opens_station ? "outline" : "default"} disabled={save.isPending}
           onClick={() => save.mutate(account.opens_station ? "remove" : "route")}>
-          {account.opens_station ? "Remove direct display entry" : "Open selected stations after sign-in"}
+          {account.opens_station ? "Remove direct display entry" : singleStation ? "Open station after sign-in" : "Save combined display entry"}
         </Button>
         <form className="space-y-3 border-t pt-3" onSubmit={(event) => { event.preventDefault(); save.mutate("pin"); }}>
           <p className="text-sm font-medium">{account.display_pin_set ? "Display PIN active" : "Display PIN not set"}</p>
