@@ -70,12 +70,13 @@ function SharedScreen() {
   });
   const enter = useMutation({
     mutationFn: async () => {
-      const result = await sharedDisplayEntry(token, entryPin).catch(() => {
-        throw new Error("Display access could not be checked. Reconnect and try again.");
-      });
-      if (result?.ready !== true) throw new Error(result?.message ?? "Display PIN not accepted.");
+      const result = await sharedDisplayEntry(token, entryPin);
+      if (result?.ready === true) return "opened";
+      return result?.message === "Too many attempts. Try again later." ? "blocked" : "refused";
     },
-    onSuccess: () => entry.refetch(),
+    onSuccess: (result) => {
+      if (result === "opened") void entry.refetch();
+    },
     onSettled: () => setEntryPin(""),
   });
   const snapshot = useQuery({
@@ -179,7 +180,9 @@ function SharedScreen() {
             enter.reset();
             setEntryPin(event.target.value.replace(/\D/g, ""));
           }} />
-        {enter.isError ? <p role="alert">{enter.error.message}</p> : null}
+        {enter.isError ? <p role="alert">Display access could not be checked. Reconnect and try again.</p> : null}
+        {enter.data === "blocked" ? <p role="alert">Too many attempts. Try again later.</p> : null}
+        {enter.data === "refused" ? <p role="alert">Display PIN not accepted. Check the PIN saved for this property.</p> : null}
         <Button type="submit" disabled={enter.isPending || !online || entryPin.length !== 6}>Open display</Button>
       </form>
     </main>
