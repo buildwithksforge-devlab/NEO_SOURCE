@@ -467,12 +467,18 @@ function validateFormat(field: DomainField, value: string): string | null {
       const n = parseNumberValue(value);
       if (n === null || !Number.isInteger(n)) return `"${value}" is not a whole number`;
       if (n < 0) return `"${value}" cannot be negative`;
+      if (field.minValue !== undefined && (n < field.minValue || (field.minExclusive && n === field.minValue))) {
+        return `"${value}" must be ${field.minExclusive ? "greater than" : "at least"} ${field.minValue}`;
+      }
       return null;
     }
     case "money": {
       const n = parseNumberValue(value);
       if (n === null) return `"${value}" is not an amount`;
       if (n < 0) return `"${value}" cannot be negative`;
+      if (field.minValue !== undefined && (n < field.minValue || (field.minExclusive && n === field.minValue))) {
+        return `"${value}" must be ${field.minExclusive ? "greater than" : "at least"} ${field.minValue}`;
+      }
       return null;
     }
     case "date":
