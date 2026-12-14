@@ -27,6 +27,7 @@ import {
   type SharedDisplayAction,
 } from "@/lib/shared-production-display";
 import { titleCase } from "@/lib/kitchen";
+import { sharedDisplayHeading } from "@/lib/production-displays";
 
 export const Route = createFileRoute("/station-screen")({
   beforeLoad: ensureSharedScreenSignedOut,
@@ -195,7 +196,7 @@ function SharedScreen() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">{data?.property ?? "Production"}</p>
-          <h1 className="text-2xl font-semibold">{data?.label ?? "Shared production display"}</h1>
+          <h1 className="text-2xl font-semibold">{sharedDisplayHeading(data)}</h1>
           <p className="text-sm">
             {data?.read_only ? "View only" : "Enter your personal PIN for every production action."}
           </p>

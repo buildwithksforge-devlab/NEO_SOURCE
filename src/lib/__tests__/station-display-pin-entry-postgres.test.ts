@@ -26,6 +26,7 @@ it("routes personal and display PINs on authorised devices and revokes station a
       CREATE FUNCTION is_active_staff() RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
       CREATE FUNCTION neo_device_admin_allowed() RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('test.device_admin',true) = 'on' $$;
       CREATE FUNCTION neo_branch_in_scope(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1 = '${branch}'::uuid $$;
+      CREATE TABLE branches(id uuid PRIMARY KEY, organization_id uuid, name text);
       CREATE TABLE operational_stations(id uuid PRIMARY KEY,organization_id uuid,branch_id uuid,active boolean,department_id uuid,name text,code text,station_type text);
       CREATE TABLE departments(id uuid,organization_id uuid,catalogue_key text);
       CREATE TABLE profiles(id uuid PRIMARY KEY,organization_id uuid,account_type text,account_status text,full_name text,email text,staff_id text);
@@ -61,6 +62,7 @@ it("routes personal and display PINs on authorised devices and revokes station a
       CREATE FUNCTION neo_production_require_session(text) RETURNS neo_production_display_sessions LANGUAGE sql AS $$
         SELECT * FROM neo_production_display_sessions LIMIT 1
       $$;
+      INSERT INTO branches VALUES ('${branch}','${org}','Test Property');
       INSERT INTO operational_stations VALUES ('${station}','${org}','${branch}',true,NULL,'Main Bar','BAR','bar');
       INSERT INTO operational_stations VALUES ('${otherStation}','${org}','${branch}',true,NULL,'Grill','GRILL','grill');
       INSERT INTO operational_stations VALUES ('${foreignStation}','${org}',gen_random_uuid(),true,NULL,'Other Bar','BAR','bar');
@@ -116,6 +118,8 @@ it("routes personal and display PINs on authorised devices and revokes station a
       )).rows[0]?.result;
     const stationFor = async (displayToken: string | undefined) =>
       (await db.query("SELECT (neo_production_require_session($1)).station_ids AS stations", [displayToken])).rows;
+    const labelFor = async (displayToken: string | undefined) =>
+      (await db.query("SELECT (neo_production_require_session($1)).label AS label", [displayToken])).rows;
     await db.exec("SET ROLE anon");
     await expect(signIn("135790")).rejects.toThrow(/permission denied/);
     await db.exec("SET ROLE service_role");
@@ -153,6 +157,18 @@ it("routes personal and display PINs on authorised devices and revokes station a
     expect(await stationFor(combined?.display_token)).toEqual([{stations:[otherStation,station]}]);
     const cookDisplay = await signIn("357902", cookDevice);
     expect(await stationFor(cookDisplay?.display_token)).toEqual([{stations:[station,otherStation]}]);
+    expect(await labelFor(combined?.display_token)).toEqual([{ label: "Main Bar" }]);
+    await db.query(`INSERT INTO neo_production_display_sessions (organization_id,branch_id,station_ids,token_hash,label)
+      VALUES($1,$2,$3,'fixture-custom-paired-label','Restaurant wall display')`, [org,branch,[station,otherStation]]);
+    const naming = readFileSync("supabase/migrations/20261214100000_name_combined_production_displays.sql", "utf8");
+    await db.exec(naming);
+    await db.exec(naming);
+    expect(await labelFor(combined?.display_token)).toEqual([{ label: "Combined display · Test Property" }]);
+    expect(await labelFor(cookDisplay?.display_token)).toEqual([{ label: "Combined display · Test Property" }]);
+    expect((await db.query("SELECT label FROM neo_production_display_sessions WHERE token_hash='fixture-custom-paired-label'")).rows)
+      .toEqual([{ label: "Restaurant wall display" }]);
+    const newCombined = await signIn("135790");
+    expect(await labelFor(newCombined?.display_token)).toEqual([{ label: "Combined display · Test Property" }]);
     await db.exec(`UPDATE neo_production_display_sessions SET entry_actor=NULL, station_ids=ARRAY['${otherStation}'::uuid,'${station}'::uuid] WHERE token_hash=md5('${token}')`);
     expect((await enter("135790")).rows).toMatchObject([{ result: { ready: true } }]);
     await db.exec(`
@@ -176,13 +192,14 @@ it("routes personal and display PINs on authorised devices and revokes station a
     await db.query("DELETE FROM user_stations WHERE station_id=$1 AND user_id=$2",[otherStation,cook]);
     expect(await signIn("357902", cookDevice)).toMatchObject({reason:"credentials"});
     await expect(stationFor(cookDisplay?.display_token)).rejects.toMatchObject({code:"42501"});
-    expect(await stationFor(combined?.display_token)).toEqual([{stations:[otherStation,station]}]);
+    expect(await stationFor(newCombined?.display_token)).toEqual([{stations:[otherStation,station]}]);
     await db.query("UPDATE operational_stations SET active=false WHERE id=$1",[otherStation]);
-    await expect(stationFor(combined?.display_token)).rejects.toMatchObject({code:"42501"});
+    await expect(stationFor(newCombined?.display_token)).rejects.toMatchObject({code:"42501"});
     await db.query("UPDATE operational_stations SET active=true WHERE id=$1",[otherStation]);
     await db.query("SELECT neo_station_login_admin($1,$2,$3)",[branch,station,worker]);
     const separated = await signIn("135790");
     expect(await stationFor(separated?.display_token)).toEqual([{stations:[station]}]);
+    expect(await labelFor(separated?.display_token)).toEqual([{ label: "Main Bar" }]);
     await configure("135791");
     await expect(stationFor(display?.display_token)).rejects.toMatchObject({ code: "42501" });
     expect(await signIn("135790")).toMatchObject({ reason: "credentials" });

@@ -19,6 +19,7 @@ import { QueryState, EmptyState } from "@/components/kitchen/KitchenShared";
 import {
   DISPLAY_LABELS,
   DISPLAY_ROUTES,
+  combinedDisplayLabel,
   displayStations,
   selectedDisplayStation,
   stationDepartment,
@@ -162,7 +163,7 @@ function DisplayBoard({
   const { branchId } = useActivePropertyFilter();
   const [pairing, setPairing] = useState(false);
   const [pairStationIds, setPairStationIds] =
-    useState<string[]>([stationId]);
+    useState<string[]>(() => combined ? stations.map((station) => station.id) : [stationId]);
 
   const permittedPairStationIds = pairStationIds.filter(
     (id) => pairableStations.some((station) => station.id === id),
@@ -207,7 +208,7 @@ function DisplayBoard({
   return (
     <div ref={panel} className="space-y-4 bg-background p-4 fullscreen:overflow-auto">
       <PageHeader
-        title={DISPLAY_LABELS[department]}
+        title={combined ? combinedDisplayLabel(propertyName) : DISPLAY_LABELS[department]}
         eyebrow={propertyName}
         description={
           readOnly
@@ -254,7 +255,9 @@ function DisplayBoard({
                           : permittedPairStationIds,
                         department === "overview"
                           ? `${propertyName} - Production Overview`
-                          : `${propertyName} - ${selectedPairStations.map((station) => station.name).join(" + ")}`,
+                          : permittedPairStationIds.length > 1
+                            ? combinedDisplayLabel(propertyName)
+                            : `${propertyName} - ${selectedPairStations.map((station) => station.name).join(" + ")}`,
                         department === "overview",
                       );
                     } catch (error) {

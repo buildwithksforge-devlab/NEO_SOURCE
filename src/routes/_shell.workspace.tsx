@@ -26,6 +26,7 @@ import {
   displayStations,
   DISPLAY_LABELS,
   DISPLAY_ROUTES,
+  combinedDisplayLabel,
   stationAccountSignInPath,
   stationDepartment,
   type DisplayDepartment,
@@ -332,7 +333,9 @@ function WorkspaceEntrance({
   const [pairingDisplay, setPairingDisplay] = useState(false);
   const [displayActivation, setDisplayActivation] = useState<{ code: string; expires_at: string } | null>(null);
   const combinedDisplay = selectedStationIds.length > 1;
-  const defaultDisplayLabel = `${combinedDisplay ? "Combined display" : selectedDisplay?.label ?? "Production display"} · ${propertyName}`.slice(0, 80);
+  const defaultDisplayLabel = combinedDisplay
+    ? combinedDisplayLabel(propertyName)
+    : `${selectedDisplay?.label ?? "Production display"} · ${propertyName}`.slice(0, 80);
   const displayLabel = customDisplayLabel ?? defaultDisplayLabel;
 
   const availableStations = useMemo(

@@ -2,6 +2,8 @@
 
 ## Department source review — 14 December 2026
 
+**Combined display naming.** PIN sign-in used the custodian's assigned station for the display title even when the device was issued a multi-station queue. The screen now shows a combined property title for that older label. Migration `20261214100000` renames active PIN-created combined displays and generates the correct label on future sign-ins. One-station labels, custom supervisor-paired names, PINs and action permissions are preserved. Rehearse in the managed database before release and verify the reopened display at Mawimbi.
+
 This pass follows the primary workflows and their existing test fixtures. The rest of the repository remains open for line-by-line review.
 
 | Department and app | Source reviewed and result | Deployed evidence still needed |
