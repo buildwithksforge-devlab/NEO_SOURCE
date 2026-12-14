@@ -24,7 +24,7 @@ function makeQuery(result: unknown, calls: unknown[][]) {
       return query;
     };
   }
-  query.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+  query["then"] = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
     Promise.resolve(result).then(resolve, reject);
   return query;
 }

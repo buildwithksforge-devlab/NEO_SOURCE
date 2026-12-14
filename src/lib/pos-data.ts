@@ -966,6 +966,9 @@ export function usePosOrderHistory(
       // Search must happen before pagination.
       if (search) {
         if (searchBy === "menu-item") {
+          if (!organizationId) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
           // Item rows are protected by RLS through their parent order. The
           // final order query applies its own scope, ownership and date rules
           // again, so this lookup can only narrow the visible result set.
