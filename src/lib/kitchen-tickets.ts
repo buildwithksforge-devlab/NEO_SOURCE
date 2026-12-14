@@ -624,6 +624,16 @@ export function useScopedStations(propertyId?: string): ScopedStations {
   const propertyFilter = useActivePropertyFilter();
   const branchId = propertyId ?? propertyFilter.branchId;
 
+  const scope = useQuery({
+    queryKey: ["kitchen", "access-scope", organizationId, user?.id],
+    enabled: Boolean(organizationId),
+    queryFn: async () => {
+      const { data, error } = await guardedRpc<string | null>(supabase, "current_access_scope");
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const stations = useQuery({
     queryKey: ["kitchen", "scoped-stations", organizationId, user?.id, branchId ?? "all"],
     enabled: Boolean(organizationId),
@@ -652,8 +662,8 @@ export function useScopedStations(propertyId?: string): ScopedStations {
     },
   });
 
-  const loaded = Boolean(organizationId && accessLoaded && stations.isSuccess && visible.isSuccess);
-  const stationScoped = access.accessScope === "station";
+  const loaded = Boolean(organizationId && accessLoaded && scope.isSuccess && stations.isSuccess && visible.isSuccess);
+  const stationScoped = scope.data === "station";
   const list = stationScoped
     ? (stations.data ?? []).filter((s) => access.stationIds.includes(s.id))
     : (stations.data ?? []);
@@ -661,8 +671,8 @@ export function useScopedStations(propertyId?: string): ScopedStations {
   return {
     stations: loaded ? list.filter((station) => visible.data?.includes(station.id)) : [],
     allowAll: loaded && !stationScoped,
-    isLoading: (Boolean(organizationId) && !accessLoaded) || stations.isLoading || visible.isLoading,
-    error: (stations.error || visible.error) as Error | null,
+    isLoading: (Boolean(organizationId) && !accessLoaded) || scope.isLoading || stations.isLoading || visible.isLoading,
+    error: (scope.error || stations.error || visible.error) as Error | null,
   };
 }
 

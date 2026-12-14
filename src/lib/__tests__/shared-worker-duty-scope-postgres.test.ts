@@ -14,7 +14,7 @@ it("keeps primary and additional duties selectable and validates the same recipi
       CREATE FUNCTION neo_branch_in_scope(uuid) RETURNS boolean LANGUAGE sql AS
         $$ SELECT coalesce($1 IN (${id("east")},${id("west")}), false) $$;
       CREATE TABLE profiles(id uuid, organization_id uuid, department_id uuid, branch_id uuid, full_name text,
-        staff_id text, job_title text, account_status text, employment_status text, is_active boolean);
+        staff_id text, job_title text, account_status text, employment_status text);
       CREATE TABLE employees(profile_id uuid, organization_id uuid, department_id uuid, branch_id uuid,
         job_title text, employment_status text, system_access_status text, id uuid DEFAULT gen_random_uuid(), updated_at timestamptz);
       CREATE TABLE roles(id uuid, organization_id uuid, department_id uuid, name text, active boolean, role_status text);
@@ -35,7 +35,7 @@ it("keeps primary and additional duties selectable and validates the same recipi
         (${id("clerk")},current_org_id(),${id("receiving")},'Clerk',true,'active'),
         (${id("chef")},current_org_id(),${id("kitchen")},'Chef',true,'active');
       INSERT INTO profiles VALUES
-        (${id("worker")},current_org_id(),${id("receiving")},${id("east")},'Example Worker','TEST-01','Clerk','active','active',true);
+        (${id("worker")},current_org_id(),${id("receiving")},${id("east")},'Example Worker','TEST-01','Clerk','active','active');
       INSERT INTO employees(profile_id,organization_id,department_id,branch_id,job_title,employment_status,system_access_status)
       VALUES (${id("worker")},current_org_id(),${id("receiving")},${id("east")},'Clerk','active','active');
       INSERT INTO user_roles VALUES (${id("worker")},${id("clerk")},current_org_id());
@@ -46,7 +46,19 @@ it("keeps primary and additional duties selectable and validates the same recipi
     const start = picker.indexOf("CREATE OR REPLACE FUNCTION public.neo_scoped_workers(");
     await db.exec(picker.slice(start, picker.indexOf("$function$;", start) + "$function$;".length));
     await db.exec(read("20260831151148_b73c3473-4717-4a0b-8f82-b73b6e6a7b00"));
+    await db.exec(`
+      REVOKE ALL ON FUNCTION neo_scoped_workers(uuid,uuid,text) FROM PUBLIC, anon;
+      GRANT EXECUTE ON FUNCTION neo_scoped_workers(uuid,uuid,text) TO authenticated;
+    `);
     const migration = read("20261214111000_shared_worker_selectors_additional_duties");
+    if (process.env["NEO_VERIFY_DUTY_RELEASE_SQL"] === "1") {
+      const rehearsal = readFileSync(".wrangler/neo-shared-worker-duties-corrected-rehearsal.sql", "utf8");
+      expect((await db.exec(rehearsal)).at(-1)?.rows).toEqual([{ rehearsal_passed: true }]);
+      expect((await db.query("SELECT to_regprocedure('neo_worker_available_duties(uuid,uuid)') AS helper")).rows)
+        .toEqual([{ helper: null }]);
+      const installer = readFileSync(".wrangler/neo-shared-worker-duties-corrected-install.sql", "utf8");
+      expect((await db.exec(installer)).at(-1)?.rows).toEqual([{ release_installed: true }]);
+    }
     await db.exec(migration);
     await db.exec(migration);
     const options = (property: string, dept: string) => db.query(

@@ -15,7 +15,6 @@ AS $function$
   JOIN public.roles role ON role.id = duty.role_id AND role.organization_id = _org
   JOIN public.profiles p ON p.id = duty.user_id AND p.organization_id = _org
   WHERE duty.organization_id = _org AND (_worker IS NULL OR duty.user_id = _worker)
-    AND coalesce(p.is_active, true)
     AND coalesce(p.employment_status, 'active') NOT IN ('terminated','exited','resigned','suspended','inactive')
     AND coalesce(dep.department_status, 'active') <> 'archived'
     AND EXISTS (

@@ -21,7 +21,7 @@
  *    so the previous screen never flashes through;
  *  - reduced motion gets a single short cross-fade of the complete lockup;
  *  - it is aria-hidden, holds no focus and traps nothing;
- *  - a hard safety timer removes it even if hydration never happens.
+ *  - a stalled launch offers a reload even if hydration never happens.
  */
 
 /** Milliseconds the complete lockup stays up on a cold launch. */
@@ -65,6 +65,10 @@ export const LAUNCH_SPLASH_MARKUP = `
       </span>
     </div>
     <span class="neo-launch__bar"><i></i></span>
+    <div id="neo-launch-recovery" hidden>
+      <p role="status">NEØ is taking longer to open.</p>
+      <button id="neo-launch-retry" type="button">Reload app</button>
+    </div>
   </div>
   <div class="neo-launch__credit">
     ${INSTAGRAM_GLYPH}
@@ -118,6 +122,9 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
 #neo-launch .neo-launch__bar i{display:block;height:100%;width:40%;border-radius:2px;
   background:linear-gradient(90deg,rgba(200,169,107,0),#C8A96B,rgba(200,169,107,0));
   animation:neo-launch-track 1.15s .75s cubic-bezier(.45,0,.35,1) infinite}
+#neo-launch-recovery{pointer-events:auto;font:inherit}
+#neo-launch-retry{margin-top:.5rem;padding:.55rem .9rem;border:1px solid #D6D1C8;border-radius:.4rem;
+  background:#0B0D0F;color:#F7F2E8;font:inherit;cursor:pointer}
 #neo-launch .neo-launch__credit{position:absolute;left:0;right:0;bottom:max(1.25rem,env(safe-area-inset-bottom));
   display:flex;align-items:center;justify-content:center;gap:.4rem;padding:0 1.25rem;
   font-size:.68rem;color:#D6D1C8;opacity:0;animation:neo-launch-rise .4s .78s ease-out forwards;
@@ -208,6 +215,15 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
     bundleStartedAt: null,
     buildVersion: document.documentElement.getAttribute('data-build') || null
   };
-  // Hard safety net only: nobody is ever trapped on the splash.
-  window.setTimeout(hide, 8000);
+  // If the app is still blank underneath, leave a working recovery control.
+  var retry = document.getElementById('neo-launch-retry');
+  if (retry) retry.addEventListener('click', function(){ window.location.reload(); });
+  window.setTimeout(function(){
+    if (removed) return;
+    var recovery = document.getElementById('neo-launch-recovery');
+    if (!recovery) return;
+    el.removeAttribute('aria-hidden');
+    el.removeAttribute('role');
+    recovery.hidden = false;
+  }, 5000);
 })();`;

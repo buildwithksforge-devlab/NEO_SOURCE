@@ -28,7 +28,6 @@ AS $function$
   JOIN public.roles r ON r.id = a.role_id AND r.organization_id = _org
   WHERE coalesce(p.account_type, 'staff') = 'staff'
     AND coalesce(p.account_status, 'active') = 'active'
-    AND coalesce(p.is_active, true)
     AND coalesce(p.employment_status, 'active') NOT IN ('terminated','resigned','suspended','inactive')
     AND coalesce(r.active, true) AND coalesce(r.role_status, 'active') IN ('active','custom')
     AND (r.normalized_role_key IN ('rider','driver') OR EXISTS (
@@ -143,6 +142,7 @@ DO $install$
 DECLARE
   entry record;
   definition text;
+  updated text;
 BEGIN
   FOR entry IN SELECT * FROM (VALUES
     ('public.neo_delivery_dispatch_candidates(uuid)', 'neo_rider_holds_capability(r.profile_id, _org)', 'neo_delivery_rider_capability_at(r.profile_id, _org, r.branch_id)'),
@@ -152,11 +152,19 @@ BEGIN
   ) AS checks(signature, before_patch, after_patch)
   LOOP
     definition := pg_get_functiondef(entry.signature::regprocedure);
+    updated := definition;
     IF strpos(definition, entry.before_patch) > 0 THEN
-      EXECUTE replace(definition, entry.before_patch, entry.after_patch);
+      updated := replace(definition, entry.before_patch, entry.after_patch);
     ELSIF strpos(definition, entry.after_patch) = 0 THEN
       RAISE EXCEPTION 'Rider capability check differs in %', entry.signature;
     END IF;
+    IF entry.signature = 'public.neo_delivery_dispatch_candidates(uuid)' THEN
+      -- Some installed dispatch definitions still reference a retired column.
+      -- Preserve an explicit inactive flag where older schemas have one.
+      updated := regexp_replace(updated, 'coalesce\s*\(\s*p\.is_active\s*,\s*true\s*\)',
+        $replacement$coalesce((to_jsonb(p)->>'is_active')::boolean, true)$replacement$, 'gi');
+    END IF;
+    IF updated IS DISTINCT FROM definition THEN EXECUTE updated; END IF;
   END LOOP;
 END;
 $install$;
