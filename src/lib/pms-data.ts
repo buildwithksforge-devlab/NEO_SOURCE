@@ -413,6 +413,7 @@ export function useAssignRoom() {
         _reason: input.reason,
       });
       if (error) throw error;
+      requireSavedRecord({ assignmentId: data }, ["assignmentId"], "The room assignment was not confirmed. Refresh the reservation before retrying.");
       return data;
     },
     onSuccess: () => {
@@ -434,6 +435,7 @@ export function useTransferRoom() {
         _move_type: input.moveType,
       });
       if (error) throw error;
+      requireSavedRecord({ assignmentId: data }, ["assignmentId"], "The room move was not confirmed. Refresh the reservation before retrying.");
       return data;
     },
     onSuccess: () => {
