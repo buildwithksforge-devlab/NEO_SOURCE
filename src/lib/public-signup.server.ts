@@ -169,15 +169,16 @@ export const handlePublicSignup = createPublicSignupHandler();
 
 export async function limitInteractiveRequests(request: Request, env: Runtime) {
   const { hostname, pathname } = new URL(request.url);
-  const limiter = env["NEO_INTERACTIVE_LIMIT"] as RateLimit | undefined;
   const ip = request.headers.get("CF-Connecting-IP");
   const pinSignIn = pathname === "/api/public/staff-pin-login";
+  // Do not make every worker at a hotel compete for the small PIN-attempt
+  // budget. Ordinary authenticated server actions have a separate, higher
+  // network ceiling; the backend still authorizes each action independently.
+  const limiter = env[pinSignIn ? "NEO_PIN_LIMIT" : "NEO_INTERACTIVE_LIMIT"] as RateLimit | undefined;
   if (hostname !== NEO_PREVIEW_HOST || !limiter || !ip || request.method !== "POST"
     || !(pathname.startsWith("/_serverFn/") || pinSignIn)) return null;
   try {
-    // Keep PIN entry available when a hotel sharing one IP is busy with staff actions.
-    const key = pinSignIn ? `pin:${ip}` : ip;
-    if ((await limiter.limit({ key })).success) return null;
+    if ((await limiter.limit({ key: ip })).success) return null;
     if (pinSignIn) {
       return failure(429, "over_request_rate_limit", "PIN sign-in is busy on this network. Try again in one minute.", 60);
     }

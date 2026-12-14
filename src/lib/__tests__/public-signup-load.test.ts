@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { createPublicSignupHandler, limitInteractiveRequests } from "../public-signup.server";
 import { NEO_PREVIEW_HOST, PUBLIC_SIGNUP_PATH, SIGNUP_READINESS_PATH } from "../public-signup-path";
 import { neoPaymentWorkerEvents } from "../../server";
@@ -27,6 +28,12 @@ function runtime(limit: number) {
 }
 
 describe("signup admission", () => {
+  it("keeps the deployed shared-IP action budget separate from the PIN-guess budget", () => {
+    const deploy = readFileSync("scripts/connect-payment-worker.mjs", "utf8");
+    expect(deploy).toMatch(/name:\s*"NEO_INTERACTIVE_LIMIT"[^\n]*limit:\s*12_000,\s*period:\s*60/);
+    expect(deploy).toMatch(/name:\s*"NEO_PIN_LIMIT"[^\n]*limit:\s*300,\s*period:\s*60/);
+  });
+
   it("uses the binding on the native Cloudflare entry before passing traffic to SSR", async () => {
     const env = runtime(1);
     const first = await neoPaymentWorkerEvents.fetch(signup("192.0.2.1", "{}"), env);
@@ -65,24 +72,31 @@ describe("signup admission", () => {
     expect((await handle(signup("192.0.2.1"), env)).status).toBe(200);
   });
 
-  it("keeps PIN entry available during a staff-action burst and leaves provider callbacks outside both limits", async () => {
+  it("admits 10,001 staff actions behind one hotel IP while keeping PIN attempts separately bounded", async () => {
     const attempts = new Map<string, number>();
-    const env = { NEO_INTERACTIVE_LIMIT: { limit: async ({ key }: { key: string }) => {
-      const count = (attempts.get(key) ?? 0) + 1;
-      attempts.set(key, count);
-      return { success: count <= 300 };
-    } } };
+    const makeLimiter = (name: string, ceiling: number) => ({ limit: async ({ key }: { key: string }) => {
+      const bucket = `${name}:${key}`;
+      const count = (attempts.get(bucket) ?? 0) + 1;
+      attempts.set(bucket, count);
+      return { success: count <= ceiling };
+    } });
+    const env = {
+      NEO_INTERACTIVE_LIMIT: makeLimiter("staff", 12_000),
+      NEO_PIN_LIMIT: makeLimiter("pin", 300),
+    };
     const options = { method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1" } };
     const post = (path: string) => limitInteractiveRequests(new Request(site + path, options), env);
-    const responses = await Promise.all(Array.from({ length: 10001 }, (_, index) =>
-      post(index < 9700 ? "/_serverFn/fixture" : "/api/public/staff-pin-login")));
-    expect(responses.slice(0, 9700).filter((response) => response === null)).toHaveLength(300);
-    expect(responses.slice(9700).filter((response) => response === null)).toHaveLength(300);
-    expect(responses.filter((response) => response?.status === 429)).toHaveLength(9401);
-    expect(responses[10000]?.headers.get("retry-after")).toBe("60");
-    expect(await responses[10000]?.json()).toMatchObject({ code: "over_request_rate_limit" });
+    const staffBurst = await Promise.all(Array.from({ length: 10_001 }, () => post("/_serverFn/fixture")));
+    expect(staffBurst.filter((response) => response === null)).toHaveLength(10_001);
+    expect(staffBurst.some((response) => response?.status === 429)).toBe(false);
+    const pinBurst = await Promise.all(Array.from({ length: 301 }, () => post("/api/public/staff-pin-login")));
+    expect(pinBurst.filter((response) => response === null)).toHaveLength(300);
+    expect(pinBurst.filter((response) => response?.status === 429)).toHaveLength(1);
+    expect(pinBurst[300]?.headers.get("retry-after")).toBe("60");
+    expect(await pinBurst[300]?.json()).toMatchObject({ code: "over_request_rate_limit" });
     expect(await post("/api/public/mpesa/c2b-confirmation/fixture")).toBeNull();
-    expect([...attempts.values()]).toEqual([9700, 301]);
+    expect(attempts.get("staff:192.0.2.1")).toBe(10_001);
+    expect(attempts.get("pin:192.0.2.1")).toBe(301);
   });
 
   it("passes the provider's session payload and approved return URL through without forwarding client headers", async () => {

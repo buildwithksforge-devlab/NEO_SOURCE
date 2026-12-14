@@ -1,5 +1,11 @@
 # Active execution queue
 
+## Shared hotel Wi-Fi request admission — 14 December 2026
+
+The Worker previously gave every staff action from one public hotel IP a shared **300 requests/minute** ceiling. Normal page actions and refreshes from staff could consume that pool together. The release configuration now allows **12,000 staff server actions/minute per IP** and moves personal-PIN attempts to a separate **300/minute per-IP** binding. Workspace signup retains its separate 6/minute control. Backend authentication, property scope and permission checks still run for each action.
+
+The isolated regression sends 10,001 staff actions through one simulated IP and confirms all reach the application, then confirms the independent PIN bucket still rejects attempt 301. This verifies the admission logic only; it is not a live capacity test of the managed database, and Cloudflare's Worker rate-limit counters are approximate and local to each location. Measure authenticated response latency, database saturation, errors and recovery with a controlled deployment load before claiming system capacity.
+
 ## POS stock-read responsiveness - 14 December 2026
 
 The signed-in availability snapshot now stays fresh for 25 seconds instead of 5, aligned with its 30-second foreground refresh. Repeated item taps reuse the property/channel cache; the order-send database check remains authoritative and still blocks insufficient stock. Focused stock UI/load tests and TypeScript passed. This reduces redundant requests from one browser; it does not prove server RPC latency or concurrent capacity. Earlier public channel checks reached 1.76-2.00 seconds sequentially and timed out with `57014` when all three channels were checked concurrently. Keep the installed per-item commitment check unchanged until its exact live definition and workload are measured; measure POS stock RPC p50/p95 and run channel/property concurrency against an isolated backend before claiming a throughput target.
