@@ -492,6 +492,12 @@ function ReturnDialog({ batch, onClose }: { batch: LaundryRow | null; onClose: (
 
   const rows = (items.data ?? []) as LaundryRow[];
   const valueFor = (id: string, issued: number) => counts[id] ?? { returned: issued, damaged: 0 };
+  const invalidCounts = rows.some((row) => {
+    const issued = num(row["quantity"]);
+    const { returned, damaged } = valueFor(String(row["id"]), issued);
+    return !Number.isFinite(returned) || !Number.isFinite(damaged)
+      || returned < 0 || damaged < 0 || returned + damaged > issued;
+  });
 
   return (
     <Dialog
@@ -578,9 +584,12 @@ function ReturnDialog({ batch, onClose }: { batch: LaundryRow | null; onClose: (
             })}
           </div>
         </QueryState>
+        {invalidCounts ? (
+          <p className="text-sm text-destructive" role="status">Returned and damaged counts must be zero or more and add up to no more than the issued quantity.</p>
+        ) : null}
         <DialogFooter>
           <Button
-            disabled={back.isPending || rows.length === 0}
+            disabled={back.isPending || items.isError || items.isLoading || rows.length === 0 || invalidCounts}
             onClick={() =>
               back.mutate(
                 {

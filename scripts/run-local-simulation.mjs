@@ -38,6 +38,7 @@ const fixtures = [
   "manual-provider-payment-guard-postgres", "payment-register-pos-mpesa-postgres",
   "mpesa-payment-target-integrity-postgres", "mpesa-financial-closure-postgres",
   "payment-queue-burst", "public-signup-load", "hr-marketing-handoff",
+  "bar-queue-handoff", "laundry-durable-mutations", "laundry-batch-scope-postgres",
 ];
 
 const paths = fixtures.map((name) => {

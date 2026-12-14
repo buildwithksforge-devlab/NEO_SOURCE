@@ -1,6 +1,7 @@
 import { beforeEach,describe,expect,it,vi } from "vitest";
 import { useCreateLaundryOrder,usePostLaundryCharge,useAdvanceLaundryOrder } from "@/lib/operations-data";
 import { laundryCatalogueRate } from "@/lib/laundry-intake";
+import { useAssignLaundryBatch, useReturnLaundryBatch } from "@/lib/laundry-department";
 const mocks=vi.hoisted(()=>({rpc:vi.fn(),from:vi.fn(),success:vi.fn(),warning:vi.fn(),error:vi.fn(),invalidate:vi.fn(),branch:"branch-1" as string|null}));
 vi.mock("@/integrations/supabase/client",()=>({supabase:{from:mocks.from}}));
 vi.mock("@/lib/rpc-guard",()=>({guardedRpc:mocks.rpc}));
@@ -47,6 +48,24 @@ describe("laundry mutation durable boundaries",()=>{
  it("rejects a missing canonical status rather than echoing the requested action",async()=>{
   mocks.rpc.mockResolvedValue({data:{ok:true},error:null});await expect((useAdvanceLaundryOrder() as unknown as Mutation).mutationFn({id:"order-1",status:"delivered"})).rejects.toThrow("saved laundry status");
  });
+});
+describe("linen assignment and handback", () => {
+  it("rejects acceptance for a different batch or attendant", async () => {
+    mocks.rpc.mockResolvedValue({ data: { ok: true, batch: "batch-1", attendant: "other" }, error: null });
+    const mutation = useAssignLaundryBatch() as unknown as Mutation;
+    await expect(mutation.mutationFn({ batchId: "batch-1", attendantId: "expected" })).rejects.toThrow("did not confirm");
+  });
+
+  it("does not announce a handback without a confirmed incident count", async () => {
+    const mutation = useReturnLaundryBatch() as unknown as Mutation;
+    mocks.rpc.mockResolvedValueOnce({ data: { ok: true }, error: null })
+      .mockResolvedValueOnce({ data: { ok: true, incidents: 1 }, error: null });
+    const input = { batchId: "batch-1", lines: [] };
+    await expect(mutation.mutationFn(input)).rejects.toThrow("did not confirm");
+    expect(mocks.success).not.toHaveBeenCalled();
+    mutation.onSuccess(await mutation.mutationFn(input));
+    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining("1 linen incident"));
+  });
 });
 describe("laundry catalogue rate display",()=>{
  const item={normal_price:100,express_price:150};

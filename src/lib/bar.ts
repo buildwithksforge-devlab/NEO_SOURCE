@@ -14,6 +14,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { useScopedWorkerOptions } from "@/lib/scoped-options";
+import { requireSavedRecord } from "@/lib/durable-command-result";
+import { useScopedRealtime } from "@/lib/realtime-scope";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
@@ -46,10 +48,20 @@ export function useBarMetrics() {
 
 export function useBarQueue(view: BarQueueView = "live", scope: BarQueueScope = "all") {
   const { organizationId, branchId } = useBarContext();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const queueKey = ["bar", "queue", organizationId, branchId, user?.id];
+  const enabled = Boolean(organizationId && user?.id);
+  useScopedRealtime("bar-queue-live", [{
+    table: "station_tickets",
+    ...(branchId ? { filter: `branch_id=eq.${branchId}` } : {}),
+    onChange: () => void qc.invalidateQueries({ queryKey: queueKey }, { cancelRefetch: false }),
+  }], enabled, { propertyId: branchId });
   return useQuery({
-    queryKey: ["bar", "queue", organizationId, branchId, view, scope],
-    enabled: Boolean(organizationId),
+    queryKey: [...queueKey, view, scope],
+    enabled,
     refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "neo_bar_queue", {
         _branch: branchId ?? null,
@@ -77,7 +89,10 @@ export function useAcceptBarTicket() {
     mutationFn: async (ticketId: string) => {
       const { data, error } = await guardedRpc(db, "neo_bar_accept_ticket", { _ticket: ticketId });
       if (error) throw new Error(error.message);
-      return (data ?? {}) as BarRow;
+      const message = "The server did not confirm that this ticket was accepted. Refresh the queue before retrying.";
+      const saved = requireSavedRecord(data, ["ticket_id", "status"], message);
+      if (saved["ticket_id"] !== ticketId || saved["status"] !== "accepted") throw new Error(message);
+      return saved;
     },
     onSuccess: () => {
       invalidate();
@@ -97,7 +112,10 @@ export function useAdvanceBarTicket() {
         _reason: input.reason ?? null,
       });
       if (error) throw new Error(error.message);
-      return (data ?? {}) as BarRow;
+      const message = "The server did not confirm the requested ticket status. Refresh the queue before retrying.";
+      const saved = requireSavedRecord(data, ["ticket_status"], message);
+      if (saved["ticket_status"] !== input.to) throw new Error(message);
+      return saved;
     },
     onSuccess: (_d, vars) => {
       invalidate();
@@ -117,7 +135,10 @@ export function useReassignBarTicket() {
         _reason: input.reason,
       });
       if (error) throw new Error(error.message);
-      return (data ?? {}) as BarRow;
+      const message = "The server did not confirm the new ticket assignment. Refresh the queue before retrying.";
+      const saved = requireSavedRecord(data, ["ticket_id", "assigned_to"], message);
+      if (saved["ticket_id"] !== input.ticketId || saved["assigned_to"] !== input.toUser) throw new Error(message);
+      return saved;
     },
     onSuccess: () => {
       invalidate();
@@ -232,6 +253,7 @@ export function nextBarStatus(status: string): string | null {
     case "accepted":
       return "preparing";
     case "preparing":
+    case "partially-ready":
       return "ready";
     case "ready":
       return "served";

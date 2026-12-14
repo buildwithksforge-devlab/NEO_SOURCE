@@ -1,5 +1,21 @@
 # Active execution queue
 
+## Department source review — 14 December 2026
+
+This pass follows the primary workflows and their existing test fixtures. The rest of the repository remains open for line-by-line review.
+
+| Department and app | Source reviewed and result | Deployed evidence still needed |
+| --- | --- | --- |
+| Restaurant, Bar, Coffee, Pastry and Kitchen | Reviewed POS order actions, dispatch and serve checks, bar queue, shared Kitchen tickets, and Coffee production entry. In the Bar queue, restored the next action for partially ready tickets, added property-scoped Realtime with foreground polling fallback, and required acknowledgement of accept, advance and reassign actions before showing success. | One mixed station bill and one last-portion stock race, including the waiter notification, item and station identity, shared-display scope, correct store movements, payment and both Finance journals. |
+| Front Office and Guest app | Reviewed the guest booking command and Reception checkout client. Local fixtures exercise property-bound booking and balances, nightly amounts, room move and checkout controls. | One linked stay from a Guest booking through two business dates to checkout and a sellable room. Keep group folio splits and live Reception payment separate. |
+| Procurement, Supplier portal and Receiving | Reviewed invoice acceptance and accrual retry wiring. Local fixtures exercise quotation, supplier access to the issued LPO, receiving and supplier settlement evidence. | One invited supplier through approved quotation, LPO, counted delivery, accepted stock, matched invoice and payment. |
+| Finance and Cashier | Reviewed Payment Register scope, refresh and manual verification. The register fixture checks exact linked provider and receipt identities and retains separate amounts or references for review. | Match the live provider confirmation and journal to one receipt and bill. Reconcile the cashier shift and provider settlement separately. |
+| Inventory and Stores | Reviewed transfer and adjustment result checks and cross-module receiving invalidation. Local fixtures exercise accepted stock, lot cost, scoped stock and transfers. | Count stock at source and destination, check replay and compare movements and valuation against the same live records. |
+| Housekeeping and Laundry | Checkout and housekeeping use the existing room handoff. Laundry now requires confirmed assignment and returned-incident evidence before reporting success. The new migration scopes assignment to an eligible Laundry worker at the batch property, requires every returned line exactly once, and refuses completed batch replays. The rollback-safe fixture exercises wrong-property access, duplicate and incomplete counts, negative quantities and a confirmed fractional return. | Rehearse and install `20261214080000`, then prove cleaning, inspection, linen handback and the linked guest laundry folio charge in an isolated deployed workspace. |
+| Delivery, Guest ordering and Rider app | Reviewed the public checkout and Guest app adapters against their shared order-result contract, plus the Rider delivery confirmation path. Local fixtures cover intake, guest receipt isolation and a Till claim that remains pending on replay. | Trace one public purchase through property stock, production, rider handoff, proof, collection and Finance. Keep cancellation, refund and actual provider confirmation open. |
+
+The live phase still requires the role and notification walkthrough, provider confirmation, and signed-in timing on devices. The protected release continues to depend on verifying the matching Horizon Simulation runner.
+
 ## Current checkpoint — 13 December 2026
 
 ### Final release verification
