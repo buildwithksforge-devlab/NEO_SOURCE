@@ -237,7 +237,7 @@ export function ReceiveStockDialog({
         </div>
 
         <div className="grid gap-1.5">
-          <Label htmlFor="receive-cost">Unit cost</Label>
+          <Label htmlFor="receive-cost">Cost per {effectiveUnit || "unit"}</Label>
           <Input
             id="receive-cost"
             inputMode="decimal"
@@ -245,6 +245,9 @@ export function ReceiveStockDialog({
             onChange={(e) => setUnitCost(e.target.value)}
             placeholder="Leave blank to keep the current average cost"
           />
+          <p className="text-xs text-muted-foreground">
+            Enter the price for the selected unit. Stock and average cost are converted to {String(selected?.["base_unit"] ?? "the stock unit")} automatically.
+          </p>
         </div>
 
         <div className="grid gap-1.5">
