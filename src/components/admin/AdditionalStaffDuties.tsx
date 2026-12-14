@@ -148,7 +148,7 @@ export function AdditionalStaffDuties({
   return (
     <section className="space-y-3 rounded-lg border p-3" aria-label="Additional duties">
       <h3 className="text-sm font-medium">Additional duties</h3>
-      <p className="text-xs text-muted-foreground">Saved duties are pending activation. Staff access is determined by the main assignment.</p>
+      <p className="text-xs text-muted-foreground">Saved duties record the role, property, department and stations. Staff sign-in still uses the main assignment; per-device duty switching is not enabled yet.</p>
       {duties.isPending ? <p role="status" className="text-sm">Loading duties…</p> : null}
       {duties.isError ? <p role="alert" className="text-sm text-destructive">{duties.error.message}</p> : null}
       {duties.data?.length ? (

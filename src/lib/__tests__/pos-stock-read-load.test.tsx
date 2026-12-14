@@ -18,7 +18,7 @@ function makeClient() {
 
 beforeEach(() => rpc.mockReset());
 
-it("coalesces 10,001 same-session menu checks and refreshes after the freshness window", async () => {
+it("coalesces 10,001 same-session menu checks and reuses the snapshot through 25 seconds", async () => {
   const { client, wrapper } = makeClient();
   const key = ["pos", "stock-availability", "hotel", "waiter", "property-a", "dine-in"];
   rpc.mockResolvedValue({ data: [{ menu_item_id: "dish", available: false, reason: "Out of stock" }], error: null });
@@ -28,7 +28,11 @@ it("coalesces 10,001 same-session menu checks and refreshes after the freshness 
   expect(outcomes.every((value) => value === "Out of stock")).toBe(true);
   expect(rpc).toHaveBeenCalledTimes(1);
 
-  client.setQueryData(key, client.getQueryData(key), { updatedAt: Date.now() - 6_000 });
+  client.setQueryData(key, client.getQueryData(key), { updatedAt: Date.now() - 24_000 });
+  await expect(result.current.checkItem("dish")).resolves.toBe("Out of stock");
+  expect(rpc).toHaveBeenCalledTimes(1);
+
+  client.setQueryData(key, client.getQueryData(key), { updatedAt: Date.now() - 26_000 });
   rpc.mockResolvedValueOnce({ data: [], error: null });
   await expect(result.current.checkItem("dish")).resolves.toBeNull();
   expect(rpc).toHaveBeenCalledTimes(2);

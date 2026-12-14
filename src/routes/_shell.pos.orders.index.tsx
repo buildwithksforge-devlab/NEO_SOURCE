@@ -275,6 +275,11 @@ function OrdersPage() {
           }}
         />
       </div>
+      {scope === "open" ? (
+        <p className="-mt-2 mb-4 text-xs text-muted-foreground">
+          Settled orders leave Open orders. Choose Closed orders or All orders to find them again; the ownership filter still applies.
+        </p>
+      ) : null}
 
       <div className="mb-4 flex flex-wrap gap-1.5">
         <ChannelChip

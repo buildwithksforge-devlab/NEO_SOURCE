@@ -36,7 +36,11 @@ export function usePosStockAvailability(branchId: string | null | undefined, cha
   const options = {
     queryKey: ["pos", "stock-availability", organizationId, user?.id, branchId ?? "none", channel ?? "none"],
     enabled: Boolean(allowed && organizationId && user?.id && branchId),
-    staleTime: 5_000,
+    // The whole-menu read is expensive and the server already validates stock
+    // when an order is sent. Keep one property/channel snapshot fresh through
+    // most of the 30-second foreground polling window so item taps don't each
+    // wait for another full-menu availability RPC.
+    staleTime: 25_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     queryFn: async () => {

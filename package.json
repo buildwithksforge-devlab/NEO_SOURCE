@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "verify": "npm run check:migrations && npm run typecheck && npm run test:offline && npm run test:repair-db && npm run test:print-agent && npm run smoke",
     "check:migrations": "node scripts/check-migration-versions.mjs",
+    "check:public-runtime": "node scripts/check-system-public-runtime.mjs",
     "test:repair-db": "node scripts/test-device-capability-catalog.mjs",
     "test:simulation:local": "node scripts/run-local-simulation.mjs",
     "check:simulation": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env.local scripts/check-simulation-connection.mjs",

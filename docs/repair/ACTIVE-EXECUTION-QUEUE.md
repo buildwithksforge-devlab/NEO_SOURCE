@@ -1,5 +1,11 @@
 # Active execution queue
 
+## POS stock-read responsiveness - 14 December 2026
+
+The signed-in availability snapshot now stays fresh for 25 seconds instead of 5, aligned with its 30-second foreground refresh. Repeated item taps reuse the property/channel cache; the order-send database check remains authoritative and still blocks insufficient stock. Focused stock UI/load tests and TypeScript passed. This reduces redundant requests from one browser; it does not prove server RPC latency or concurrent capacity. Earlier public channel checks reached 1.76-2.00 seconds sequentially and timed out with `57014` when all three channels were checked concurrently. Keep the installed per-item commitment check unchanged until its exact live definition and workload are measured; measure POS stock RPC p50/p95 and run channel/property concurrency against an isolated backend before claiming a throughput target.
+
+**Order visibility and additional duties.** Paid/settled bills are intentionally excluded from the Open orders filter; the Orders & Bills screen now says to use Closed or All orders to find them again. This explains a normal status transition but does not identify the specific Guinness bill without a live order reference. Additional-duty records are saved, but active duty selection is not wired: `neo_staff_duty_select(uuid)` is revoked from `authenticated`, and no frontend calls it. Sign-in therefore continues using the primary assignment. The UI now states this plainly. Do not count multi-duty access as complete until the per-device picker, permission refresh/cache clearing, and scoped authorization have been installed and verified.
+
 ## Department source review — 14 December 2026
 
 **Combined display naming.** PIN sign-in used the custodian's assigned station for the display title even when the device was issued a multi-station queue. The screen now shows a combined property title for that older label. Migration `20261214100000` renames active PIN-created combined displays and generates the correct label on future sign-ins. One-station labels, custom supervisor-paired names, PINs and action permissions are preserved. Rehearse in the managed database before release and verify the reopened display at Mawimbi.
