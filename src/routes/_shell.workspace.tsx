@@ -102,6 +102,8 @@ function Dashboard() {
     branches,
     activeBranchId,
     loading: branchesLoading,
+    failed: branchesFailed,
+    refetch: reloadBranches,
     setActiveBranchId,
   } = useBranchScope();
   const navigate = useNavigate();
@@ -220,6 +222,17 @@ function Dashboard() {
       toast.error(error instanceof Error ? error.message : "This device could not be authorised.");
       setAuthorizingDevice(false);
     }
+  }
+
+  if (branchesFailed && branches.length === 0) {
+    return (
+      <section className="mx-auto mt-8 max-w-2xl rounded-xl border border-border p-6" aria-label="Property loading error">
+        <p role="status">Your properties could not load.</p>
+        <Button className="mt-4" variant="outline" onClick={() => void reloadBranches()}>
+          Retry properties
+        </Button>
+      </section>
+    );
   }
 
   if (askedForHome) {

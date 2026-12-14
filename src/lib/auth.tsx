@@ -1,5 +1,6 @@
 import {clearChangedAccessViews} from "@/lib/view-access-cache";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { withStartupDeadline } from "@/lib/startup-deadline";
 import {
   createContext,
   useCallback,
@@ -244,6 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCanRecoverWorkspace(false);
     setPhaseDetail(null);
     permissionVersion.current = null;
+    bootstrapped.current = false;
     try {
       supabase.removeAllChannels();
     } catch {
@@ -346,7 +348,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * the full resolver — and still cannot run one moment on stale authority.
    */
   const loadAccess = useCallback(
-    async (roleIdsFallback: string[], userId?: string | null) => {
+    async (
+      roleIdsFallback: string[],
+      userId?: string | null,
+      publishAccess = applyAccess,
+    ) => {
       const stillSignedIn = () => !userId || activeUserId.current === userId;
       // Session guard: `my_permission_version` and `my_effective_access` are
       // authenticated routines. Dispatching them anonymously produces a
@@ -373,17 +379,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      let servedFromCache = false;
       if (userId) {
         const cached = readCachedAccess<EffectiveAccess>(userId);
-        if (cached) {
-          applyAccess(cached.payload);
-          servedFromCache = true;
-          perfMark("access:cache-hit");
+        if (cached?.version) {
           // Revalidate cheaply; only re-resolve when authority actually changed.
           const { value: version, error: versionError } = await readPermissionFingerprint();
           if (!stillSignedIn()) return;
           if (!versionError && version === cached.version) {
+            publishAccess(cached.payload);
+            perfMark("access:cache-hit");
             perfMark("access:revalidated");
             return;
           }
@@ -391,7 +395,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      if (!servedFromCache) setPhase("resolving-access");
+      setPhase("resolving-access");
       perfMark("access:fetch-start");
       const startedAt = Date.now();
       const { data, error } = await guardedRpc(
@@ -422,7 +426,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         // Degrade gracefully rather than locking every screen: fall back to the
         // raw role grants, and say plainly that access could not be confirmed.
-        if (servedFromCache) return;
         if (roleIdsFallback.length) {
           const { data: perms } = await supabase
             .from("role_permissions")
@@ -449,7 +452,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
       const a = data as unknown as EffectiveAccess;
-      applyAccess(a);
+      publishAccess(a);
       if (userId) writeCachedAccess(userId, a.access_version ?? null, a);
     },
     [applyAccess],
@@ -469,10 +472,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       //
       // The profile read and the access contract are independent, so they are
       // resolved together rather than one after the other.
+      let resolvedAccess: EffectiveAccess | undefined;
       const [{ data: prof, error: profileError }] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", activeUser.id)
           .abortSignal(AbortSignal.timeout(8_000)).maybeSingle(),
-        loadAccess([], activeUser.id),
+        loadAccess([], activeUser.id, (result) => { resolvedAccess = result; }),
       ]);
       if (activeUserId.current !== activeUser.id) return;
       if (profileError) {
@@ -484,8 +488,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!prof && !bootstrapped.current) {
         bootstrapped.current = true;
-        const { data: link } = await guardedRpc(supabase, "neo_workspace_link_status");
+        const { data: link, error: linkError } = await guardedRpc(
+          supabase, "neo_workspace_link_status", undefined, undefined, undefined, AbortSignal.timeout(8_000),
+        );
         if (activeUserId.current !== activeUser.id) return;
+        if (linkError) {
+          bootstrapped.current = false;
+          setPhase("error");
+          setPhaseDetail("Workspace setup status could not be checked. Try again.");
+          return;
+        }
         const status = (link ?? null) as {
           attempt_recorded?: boolean;
           recoverable?: boolean;
@@ -514,12 +526,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // from the previous organisation and must be discarded before the new
         // workspace renders anything.
         const previousOrg = recallOrganizationId(activeUser.id);
-        const nextOrg = resolved.organization_id ?? null;
+        const nextOrg = resolved.active_organization_id ?? resolved.organization_id ?? null;
         if (previousOrg !== undefined && previousOrg !== null && previousOrg !== nextOrg) {
           clearWorkspaceState();
+          if (resolvedAccess) writeCachedAccess(activeUser.id, resolvedAccess.access_version, resolvedAccess);
         }
         rememberOrganizationId(activeUser.id, nextOrg);
-        setProfile(resolved);
 
         const meta = (activeUser.user_metadata ?? {}) as Record<string, string>;
         const patch: Record<string, string> = {};
@@ -539,6 +551,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           stampedFor.current = activeUser.id;
           patch["last_login_at"] = new Date().toISOString();
         }
+        setProfile({ ...resolved, ...patch });
+        if (resolvedAccess) applyAccess(resolvedAccess);
 
         // The workspace is already usable; the stamp is written in the
         // background so it never delays the first screen.
@@ -547,18 +561,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             .from("profiles")
             .update(patch as never)
             .eq("id", activeUser.id)
-            .select("*")
-            .maybeSingle()
-            .then(({ data: updated }) => {
-              if (updated && activeUserId.current === activeUser.id) setProfile(updated as unknown as Profile);
-            });
+            .abortSignal(AbortSignal.timeout(8_000))
+            .then(() => {});
         }
       } else {
         setProfile(null);
       }
       perfMark("login:ready");
     },
-    [loadAccess, clearWorkspaceState],
+    [loadAccess, clearWorkspaceState, applyAccess],
   );
 
   /**
@@ -580,7 +591,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const existing = inflightContext.current;
       if (existing && existing.userId === activeUser.id) return existing.promise;
-      const promise = runLoadContext(activeUser).finally(() => {
+      const promise = runLoadContext(activeUser).catch(() => {
+        if (activeUserId.current !== activeUser.id) return;
+        setPhase("error");
+        setPhaseDetail("Your account could not be loaded. Try again to open your workspace.");
+      }).finally(() => {
         if (inflightContext.current?.promise === promise) inflightContext.current = null;
       });
       inflightContext.current = { userId: activeUser.id, promise };
@@ -609,17 +624,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   const refresh = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    setSession(data.session);
-    if (data.session?.user) {
-      activeUserId.current = data.session.user.id;
-      await loadContext(data.session.user);
-    } else {
-      activeUserId.current = null;
-      setPhase("signed-out");
+    const userAtStart = activeUserId.current;
+    try {
+      const { data, error } = await withStartupDeadline(supabase.auth.getSession());
+      if (error) throw error;
+      const nextUserId = data.session?.user.id ?? null;
+      if (activeUserId.current !== userAtStart && activeUserId.current !== nextUserId) return;
+      if (activeUserId.current && activeUserId.current !== nextUserId) clearWorkspaceState();
+      activeUserId.current = nextUserId;
+      setSession(data.session);
+      if (data.session?.user) {
+        await loadContext(data.session.user);
+      } else {
+        setPhase("signed-out");
+      }
+    } catch {
+      if (activeUserId.current !== userAtStart) return;
+      setPhase("error");
+      setPhaseDetail("Your session could not be restored. Try again to open your workspace.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, [loadContext]);
+  }, [loadContext, clearWorkspaceState]);
 
   const recoverWorkspace = useCallback(async () => {
     setLoading(true);
@@ -651,6 +677,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearWorkspaceState();
         clearPendingActions();
         setPhase("signed-out");
+        setLoading(false);
         /**
          * A lapsed or unrefreshable session also arrives here. Without leaving
          * the workspace route the mounted screens keep refetching anonymously,
@@ -684,7 +711,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPhase("authenticating");
         // Defer async work out of the auth callback.
         setTimeout(() => {
-          void loadContext(nextSession.user).finally(() => setLoading(false));
+          if (!cancelled && activeUserId.current === nextSession.user.id) {
+            void loadContext(nextSession.user).finally(() => setLoading(false));
+          }
         }, 0);
       }
     });
@@ -754,7 +783,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error || cancelled) return;
 
       if (permissionVersion.current !== null && next !== permissionVersion.current) {
-        await refreshPermissions();
+        // A change can come from a workspace switch on another device.
+        await refresh();
       } else {
         permissionVersion.current = next;
       }
@@ -769,7 +799,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [session, refreshPermissions]);
+  }, [session, refresh]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

@@ -161,11 +161,8 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 /**
- * The launch coordinator's only exit point. The launch shell leaves once the
- * session has been restored, the router has settled on a destination and that
- * destination has painted a stable frame — never merely because the bundle
- * loaded. Offline and error launches still resolve, so nobody is stranded on
- * the splash.
+ * The route owns its loading and error UI. Dismiss the launch frame when
+ * that route paints, even if background staff-session resolution is pending.
  */
 function LaunchGate() {
   const { loading } = useAuth();
@@ -184,11 +181,10 @@ function LaunchGate() {
   }, []);
 
   useEffect(() => {
-    if (loading) {
-      setLaunchState("restoring-session");
-      return;
-    }
-    markLaunch({ sessionResolvedAt: Math.round(performance.now()) });
+    if (!loading) markLaunch({ sessionResolvedAt: Math.round(performance.now()) });
+  }, [loading]);
+
+  useEffect(() => {
     if (routerStatus !== "idle") {
       setLaunchState("resolving-context");
       return;
@@ -196,11 +192,15 @@ function LaunchGate() {
     markLaunch({ contextResolvedAt: Math.round(performance.now()) });
     // Two frames: the destination has committed and the browser has painted it
     // underneath the launch shell before the cross-fade starts.
-    const frame = requestAnimationFrame(() =>
-      requestAnimationFrame(() => completeLaunch(destination)),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [loading, routerStatus, destination]);
+    let painted: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      painted = requestAnimationFrame(() => completeLaunch(destination));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (painted !== undefined) cancelAnimationFrame(painted);
+    };
+  }, [routerStatus, destination]);
 
   return null;
 }
@@ -210,8 +210,8 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <TenantProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <TenantProvider>
           <SessionProvider>
             <AppInstallationProvider>
               <LaunchGate />
@@ -220,8 +220,8 @@ function RootComponent() {
               <Toaster richColors position="top-right" />
             </AppInstallationProvider>
           </SessionProvider>
-        </AuthProvider>
-      </TenantProvider>
+        </TenantProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

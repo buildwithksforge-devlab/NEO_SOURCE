@@ -26,7 +26,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
 import { neoSignOut } from "@/lib/session-exit";
 import {
   fetchMyEntrances,
@@ -89,40 +89,29 @@ const SERVICE_FILTERS: { key: string; label: string }[] = [
 
 export function FrontDoorScreen() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [term, setTerm] = useState("");
   const [search, setSearch] = useState("");
   const [place, setPlace] = useState<string | null>(null);
   const [service, setService] = useState<string | null>(null);
-  const [name, setName] = useState<string | null>(null);
-  const [signedIn, setSignedIn] = useState(false);
+  const [browserReady, setBrowserReady] = useState(false);
+  const signedIn = Boolean(user);
+  const metadata = user?.user_metadata;
+  const name = [metadata?.["full_name"], metadata?.["name"], user?.email]
+    .find((value): value is string => typeof value === "string" && Boolean(value.trim())) ?? null;
 
   useEffect(() => {
     const id = window.setTimeout(() => setSearch(term.trim()), 300);
     return () => window.clearTimeout(id);
   }, [term]);
 
-  useEffect(() => {
-    let live = true;
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!live) return;
-      const user = data.user;
-      const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
-      const display =
-        (typeof meta["full_name"] === "string" && meta["full_name"]) ||
-        (typeof meta["name"] === "string" && meta["name"]) ||
-        user?.email ||
-        null;
-      setName(display ? String(display) : null);
-      setSignedIn(Boolean(user));
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+  useEffect(() => setBrowserReady(true), []);
 
   const directory = useQuery({
     queryKey: ["neo-front-door", search, place, service],
-    queryFn: () => fetchPublicDirectory({ search, place, service }),
+    queryFn: ({ signal }) => fetchPublicDirectory({ search, place, service }, signal),
+    enabled: browserReady,
+    retry: 1,
     staleTime: 60_000,
   });
   /**
@@ -148,9 +137,10 @@ export function FrontDoorScreen() {
   }, [directory.data]);
 
   const mine = useQuery({
-    queryKey: ["neo-my-entrances"],
-    queryFn: fetchMyEntrances,
+    queryKey: ["neo-my-entrances", user?.id],
+    queryFn: ({ signal }) => fetchMyEntrances(signal),
     enabled: signedIn,
+    retry: 1,
     staleTime: 60_000,
   });
   const places = (mine.data ?? []).filter((c) => c.work || c.rider || c.partner);
@@ -167,7 +157,9 @@ export function FrontDoorScreen() {
   /** Every destination on the platform, not only those in this page of results. */
   const destinationQuery = useQuery({
     queryKey: ["neo-front-door-destinations"],
-    queryFn: fetchPublicDestinations,
+    queryFn: ({ signal }) => fetchPublicDestinations(signal),
+    enabled: browserReady,
+    retry: 1,
     staleTime: 300_000,
   });
   /**
@@ -434,6 +426,12 @@ export function FrontDoorScreen() {
                 <div className="neo-pub-card h-36 animate-pulse" />
                 <div className="neo-pub-card hidden h-36 animate-pulse lg:block" />
               </div>
+            ) : mine.isError && places.length === 0 ? (
+              <PublicPanel className="mt-6">
+                <p className="text-sm text-white/70">Your linked hotels could not load.</p>
+                <button type="button" className="mt-2 text-sm text-white underline" disabled={mine.isFetching}
+                  onClick={() => void mine.refetch()}>Retry linked hotels</button>
+              </PublicPanel>
             ) : places.length === 0 ? (
               <PublicPanel className="mt-6">
                 <p className="text-sm leading-relaxed text-white/70">
@@ -496,14 +494,14 @@ export function FrontDoorScreen() {
         <section className="pt-16" id="stays">
           <div className="flex items-baseline justify-between gap-4">
             <Eyebrow>{search ? "Search results" : signedIn ? "Discover more" : "Stays"}</Eyebrow>
-            {!directory.isLoading && !directory.isError ? (
+            {!directory.isPending && !directory.isError ? (
               <span className="text-xs text-white/70">
                 {results.length} {results.length === 1 ? "hotel" : "hotels"}
               </span>
             ) : null}
           </div>
 
-          {directory.isLoading ? (
+          {directory.isPending ? (
             <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="neo-pub-card h-72 animate-pulse" />
@@ -514,12 +512,14 @@ export function FrontDoorScreen() {
           {directory.isError ? (
             <PublicPanel className="mt-6">
               <p className="text-sm text-white/70">
-                The hotel list could not be loaded right now. Please try again shortly.
+                The hotel list could not load.
               </p>
+              <button type="button" className="mt-2 text-sm text-white underline" disabled={directory.isFetching}
+                onClick={() => void directory.refetch()}>Retry hotel list</button>
             </PublicPanel>
           ) : null}
 
-          {!directory.isLoading && !directory.isError && results.length === 0 ? (
+          {!directory.isPending && !directory.isError && results.length === 0 ? (
             <PublicPanel className="mt-6">
               <p className="text-base font-semibold text-white">Nothing to show here yet.</p>
               <p className="mt-2 text-sm leading-relaxed text-white/65">

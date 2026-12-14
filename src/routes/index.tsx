@@ -11,7 +11,6 @@ import { FrontDoorScreen } from "@/components/front-door/FrontDoorScreen";
 import { canonicalLink, canonicalUrl, robotsDirective } from "@/lib/route-visibility";
 
 export const Route = createFileRoute("/")({
-  ssr: false,
   head: () => ({
     meta: [
       { title: "NEØ — hospitality, connected" },

@@ -52,6 +52,7 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
     accessLoaded,
     canRecoverWorkspace,
     recoverWorkspace,
+    refresh,
     signOut,
     organizationId,
     user,
@@ -175,8 +176,11 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
           "The system could not confirm your permissions. This is a recoverable error — no data is shown until access is confirmed."
         }
       >
-        <Button className="mt-6" onClick={() => window.location.reload()}>
-          Try again
+        <Button className="mt-6" disabled={recovering} onClick={() => {
+          setRecovering(true);
+          void refresh().finally(() => setRecovering(false));
+        }}>
+          {recovering ? "Connecting…" : "Try again"}
         </Button>
       </BootPanel>
     );
