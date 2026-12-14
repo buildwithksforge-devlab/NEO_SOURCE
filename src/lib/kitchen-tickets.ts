@@ -620,19 +620,9 @@ export type ScopedStations = {
 };
 
 export function useScopedStations(propertyId?: string): ScopedStations {
-  const { organizationId, user } = useAuth();
+  const { organizationId, user, access, accessLoaded } = useAuth();
   const propertyFilter = useActivePropertyFilter();
   const branchId = propertyId ?? propertyFilter.branchId;
-
-  const scope = useQuery({
-    queryKey: ["kitchen", "access-scope", organizationId, user?.id],
-    enabled: Boolean(organizationId),
-    queryFn: async () => {
-      const { data, error } = await guardedRpc(supabase, "current_access_scope");
-      if (error) throw error;
-      return (data as string | null) ?? "organisation";
-    },
-  });
 
   const stations = useQuery({
     queryKey: ["kitchen", "scoped-stations", organizationId, user?.id, branchId ?? "all"],
@@ -652,19 +642,6 @@ export function useScopedStations(propertyId?: string): ScopedStations {
     },
   });
 
-  const mine = useQuery({
-    queryKey: ["kitchen", "my-station-ids", organizationId, user?.id],
-    enabled: Boolean(organizationId && user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("user_stations")
-        .select("station_id")
-        .eq("user_id", user?.id as string);
-      if (error) throw error;
-      return (data ?? []).map((r) => (r as { station_id: string }).station_id);
-    },
-  });
-
   const visible = useQuery({
     queryKey: ["kitchen", "visible-station-ids", organizationId, user?.id, branchId],
     enabled: Boolean(organizationId && user?.id),
@@ -675,17 +652,17 @@ export function useScopedStations(propertyId?: string): ScopedStations {
     },
   });
 
-  const loaded = Boolean(organizationId && scope.isSuccess && stations.isSuccess && mine.isSuccess && visible.isSuccess);
-  const stationScoped = scope.data === "station";
+  const loaded = Boolean(organizationId && accessLoaded && stations.isSuccess && visible.isSuccess);
+  const stationScoped = access.accessScope === "station";
   const list = stationScoped
-    ? (stations.data ?? []).filter((s) => (mine.data ?? []).includes(s.id))
+    ? (stations.data ?? []).filter((s) => access.stationIds.includes(s.id))
     : (stations.data ?? []);
 
   return {
     stations: loaded ? list.filter((station) => visible.data?.includes(station.id)) : [],
     allowAll: loaded && !stationScoped,
-    isLoading: scope.isLoading || stations.isLoading || mine.isLoading || visible.isLoading,
-    error: (scope.error || stations.error || mine.error || visible.error) as Error | null,
+    isLoading: (Boolean(organizationId) && !accessLoaded) || stations.isLoading || visible.isLoading,
+    error: (stations.error || visible.error) as Error | null,
   };
 }
 
@@ -702,28 +679,14 @@ export function useScopedStations(propertyId?: string): ScopedStations {
  * honest so a control is never offered that the backend would refuse.
  */
 export function useStationAuthority() {
-  const { organizationId, user, can } = useAuth();
-  const allStations = can("kitchen", "all_stations", "view");
-
-  const mine = useQuery({
-    queryKey: ["kitchen", "my-station-ids", organizationId, user?.id],
-    enabled: Boolean(organizationId && user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("user_stations")
-        .select("station_id")
-        .eq("user_id", user?.id as string);
-      if (error) throw error;
-      return (data ?? []).map((r) => (r as { station_id: string }).station_id);
-    },
-  });
-
-  const myStationIds = mine.data ?? [];
+  const { access, accessLoaded, can } = useAuth();
+  const allStations = accessLoaded && can("kitchen", "all_stations", "view");
+  const myStationIds = accessLoaded ? access.stationIds : [];
   return {
     myStationIds,
     /** True when the person may run production on this ticket's station. */
     canWorkStation: (stationId: string | null | undefined) =>
       allStations || (stationId != null && myStationIds.includes(stationId)),
-    isLoading: mine.isLoading,
+    isLoading: !accessLoaded,
   };
 }

@@ -373,15 +373,18 @@ export function useScopedWorkerOptions(options?: {
     ...(options?.branch !== undefined ? { branch: options.branch } : {}),
     ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
   });
-  const { branchId } = useActivePropertyFilter();
+  const { branchId: activeBranchId } = useActivePropertyFilter();
+  const branchId = options?.branch !== undefined ? options.branch : activeBranchId;
   const rows = query.data;
+  const departmentId = options?.departmentId ?? null;
+  const departmentKey = options?.departmentKey ?? null;
   const pattern = options?.jobTitlePattern ?? null;
   const data = useMemo<ScopedWorker[]>(() => {
     const scoped = scopeWorkers(
       rows ?? [],
       branchId,
-      options?.departmentId ?? null,
-      options?.departmentKey ?? null,
+      departmentId,
+      departmentKey,
     );
     if (!pattern) return scoped;
     const test = new RegExp(pattern, "i");
@@ -390,6 +393,8 @@ export function useScopedWorkerOptions(options?: {
   }, [
     rows,
     branchId,
+    departmentId,
+    departmentKey,
     pattern,
   ]);
   return { ...query, data } as Omit<typeof query, "data"> & { data: ScopedWorker[] };
