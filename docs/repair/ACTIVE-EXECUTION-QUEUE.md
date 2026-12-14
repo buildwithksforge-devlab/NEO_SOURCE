@@ -1,5 +1,7 @@
 # Active execution queue
 
+See [Scale-readiness audit — 14 December 2026](SCALE-READINESS-AUDIT.md) for the explicit 1,000-business / 2-million-actions-per-minute workload model, code-path review, safe load-test harness changes and unverified capacity evidence.
+
 ## Shared hotel Wi-Fi request admission — 14 December 2026
 
 The Worker previously gave every staff action from one public hotel IP a shared **300 requests/minute** ceiling. Normal page actions and refreshes from staff could consume that pool together. The release configuration now allows **12,000 staff server actions/minute per IP** and moves personal-PIN attempts to a separate **300/minute per-IP** binding. Workspace signup retains its separate 6/minute control. Backend authentication, property scope and permission checks still run for each action.

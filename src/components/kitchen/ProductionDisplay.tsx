@@ -185,18 +185,17 @@ function DisplayBoard({
   const [full, setFull] = useState(false);
   const [fullscreenError, setFullscreenError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
-  // Poll as a recovery path when the realtime connection drops; no offline writes.
+  // The shared queue query already polls every 20 seconds and realtime
+  // invalidates it on changes. Keep only the fullscreen listener here; a
+  // second invalidation timer made every display refetch more often than its
+  // visible freshness contract.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (navigator.onLine) void qc.invalidateQueries({ queryKey: KITCHEN_TICKETS_QUERY_KEY });
-    }, 15000);
     const changed = () => setFull(document.fullscreenElement === panel.current);
     document.addEventListener("fullscreenchange", changed);
     return () => {
-      window.clearInterval(timer);
       document.removeEventListener("fullscreenchange", changed);
     };
-  }, [qc]);
+  }, []);
   const allowedIds = new Set(stations.map((s) => s.id));
   const tickets = queue.tickets.filter(
     (t) =>
