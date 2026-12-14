@@ -498,6 +498,7 @@ export function usePosOrders(scope: "open" | "all" | "closed" = "open") {
 export type PosOrderHistoryFilters = {
   ownership?: "mine" | "team";
   search?: string;
+  searchBy?: "order-number" | "menu-item";
   from?: string;
   to?: string;
 };
@@ -887,6 +888,7 @@ export function usePosOrderHistory(
 
   const ownership = filters.ownership ?? "mine";
   const search = filters.search?.trim().slice(0, 80) ?? "";
+  const searchBy = filters.searchBy ?? "order-number";
   const fromDate = filters.from ?? "";
   const toDate = filters.to ?? "";
 
@@ -908,6 +910,7 @@ export function usePosOrderHistory(
       pageSize,
       ownership,
       search,
+      searchBy,
       fromDate,
       toDate,
       user?.id,
@@ -962,7 +965,27 @@ export function usePosOrderHistory(
 
       // Search must happen before pagination.
       if (search) {
-        query = query.ilike("order_number", `%${search}%`);
+        if (searchBy === "menu-item") {
+          // Item rows are protected by RLS through their parent order. The
+          // final order query applies its own scope, ownership and date rules
+          // again, so this lookup can only narrow the visible result set.
+          const { data: matchingItems, error: itemSearchError } = await supabase
+            .from("pos_order_items")
+            .select("order_id")
+            .eq("organization_id", organizationId)
+            .ilike("item_name", `%${search}%`)
+            .order("created_at", { ascending: false })
+            .limit(1000);
+
+          if (itemSearchError) throw itemSearchError;
+          const matchingOrderIds = [...new Set((matchingItems ?? []).map((item) => item.order_id))];
+          if (!matchingOrderIds.length) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
+          query = query.in("id", matchingOrderIds);
+        } else {
+          query = query.ilike("order_number", `%${search}%`);
+        }
       }
 
       const lower = dateBoundary(fromDate);

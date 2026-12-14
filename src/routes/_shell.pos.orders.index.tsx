@@ -1,7 +1,7 @@
 import { ErrorState } from "@/components/common/StateSystem";
 import { NeoDatePicker } from "@/components/common/DatePicker";
 import {outstandingPaidBill} from '@/lib/pos-payment-display';
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ReceiptText } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -146,8 +146,15 @@ function OrdersPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
+  const [searchBy, setSearchBy] = useState<"order-number" | "menu-item">("order-number");
+  const [settledSearch, setSettledSearch] = useState("");
   const [channel, setChannel] = useState<string>("all");
   const [newOrder, setNewOrder] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledSearch(search), 200);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const [performancePeriod] = useState(() => {
     const now = new Date();
@@ -169,7 +176,8 @@ function OrdersPage() {
   });
   const orders = usePosOrderHistory(scope, page, 50, {
     ownership,
-    search,
+    search: settledSearch,
+    searchBy,
     from: fromDate,
     to: toDate,
   });
@@ -265,9 +273,22 @@ function OrdersPage() {
           }}
         />
 
+        <Select value={searchBy} onValueChange={(value) => {
+          setSearchBy(value as "order-number" | "menu-item");
+          setPage(0);
+        }}>
+          <SelectTrigger className="w-40" aria-label="Search orders by">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="order-number">Order number</SelectItem>
+            <SelectItem value="menu-item">Menu item</SelectItem>
+          </SelectContent>
+        </Select>
         <Input
           className="w-64"
-          placeholder="Search order number"
+          placeholder={searchBy === "menu-item" ? "Search menu item (e.g. Guinness)" : "Search order number"}
+          aria-label={searchBy === "menu-item" ? "Search menu item" : "Search order number"}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
