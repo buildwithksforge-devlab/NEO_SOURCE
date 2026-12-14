@@ -65,18 +65,24 @@ describe("signup admission", () => {
     expect((await handle(signup("192.0.2.1"), env)).status).toBe(200);
   });
 
-  it("applies the shared interactive burst limit across staff actions without charging provider callbacks against it", async () => {
-    let attempts = 0;
-    const env = { NEO_INTERACTIVE_LIMIT: { limit: async () => ({ success: ++attempts <= 300 }) } };
+  it("keeps PIN entry available during a staff-action burst and leaves provider callbacks outside both limits", async () => {
+    const attempts = new Map<string, number>();
+    const env = { NEO_INTERACTIVE_LIMIT: { limit: async ({ key }: { key: string }) => {
+      const count = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, count);
+      return { success: count <= 300 };
+    } } };
     const options = { method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1" } };
-    const actions = ["/_serverFn/fixture", "/api/public/staff-pin-login"];
+    const post = (path: string) => limitInteractiveRequests(new Request(site + path, options), env);
     const responses = await Promise.all(Array.from({ length: 10001 }, (_, index) =>
-      limitInteractiveRequests(new Request(site + actions[index % 2], options), env)));
-    expect(responses.filter((response) => response === null)).toHaveLength(300);
-    expect(responses.filter((response) => response?.status === 429)).toHaveLength(9701);
-    expect(responses[300]?.headers.get("retry-after")).toBe("60");
-    expect(await limitInteractiveRequests(new Request(`${site}/api/public/mpesa/c2b-confirmation/fixture`, options), env)).toBeNull();
-    expect(attempts).toBe(10001);
+      post(index < 9700 ? "/_serverFn/fixture" : "/api/public/staff-pin-login")));
+    expect(responses.slice(0, 9700).filter((response) => response === null)).toHaveLength(300);
+    expect(responses.slice(9700).filter((response) => response === null)).toHaveLength(300);
+    expect(responses.filter((response) => response?.status === 429)).toHaveLength(9401);
+    expect(responses[10000]?.headers.get("retry-after")).toBe("60");
+    expect(await responses[10000]?.json()).toMatchObject({ code: "over_request_rate_limit" });
+    expect(await post("/api/public/mpesa/c2b-confirmation/fixture")).toBeNull();
+    expect([...attempts.values()]).toEqual([9700, 301]);
   });
 
   it("passes the provider's session payload and approved return URL through without forwarding client headers", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
+import { retryStartupRead, startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -23,4 +23,20 @@ it("cancels a directory read when the selected filter changes", () => {
   const signal = startupReadSignal(previous.signal);
   previous.abort();
   expect(signal.aborted).toBe(true);
+});
+
+it("retries a transient staff read with a fresh request deadline", async () => {
+  const read = vi.fn()
+    .mockResolvedValueOnce({ data: null, error: { code: "57014", message: "statement timeout" } })
+    .mockResolvedValueOnce({ data: "staff access", error: null });
+  await expect(retryStartupRead(read)).resolves.toEqual({ data: "staff access", error: null });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[0]?.[0]).not.toBe(read.mock.calls[1]?.[0]);
+});
+
+it("preserves a refused staff read without retrying authorization", async () => {
+  const result = { data: null, error: { code: "42501", message: "permission denied" } };
+  const read = vi.fn().mockResolvedValue(result);
+  await expect(retryStartupRead(read)).resolves.toBe(result);
+  expect(read).toHaveBeenCalledOnce();
 });

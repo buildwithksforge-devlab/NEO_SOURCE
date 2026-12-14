@@ -1,6 +1,6 @@
 import {clearChangedAccessViews} from "@/lib/view-access-cache";
 import { guardedRpc } from "@/lib/rpc-guard";
-import { withStartupDeadline } from "@/lib/startup-deadline";
+import { retryStartupRead, withStartupDeadline } from "@/lib/startup-deadline";
 import {
   createContext,
   useCallback,
@@ -11,7 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,12 +23,7 @@ import {
 } from "@/lib/staff-pin-login";
 import { clearPendingActions, replayPendingActions } from "@/lib/retry-after-reauth";
 import { recoverMyWorkspace } from "@/lib/workspace-provisioning";
-import {
-  isPermissionDeniedError,
-  recordRpcMetric,
-  resolveExecutingRole,
-  REAUTH_MESSAGE,
-} from "@/lib/rpc-telemetry";
+import { REAUTH_MESSAGE } from "@/lib/rpc-telemetry";
 import {
   addGrant,
   canExactlyFromPermissions,
@@ -171,9 +166,7 @@ const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
  * screen, and never be signed out by the operator idle policy.
  */
 const PUBLIC_SURFACE_PREFIXES = ["/guest/", "/delivery/", "/rider"];
-function onPublicSurface() {
-  if (typeof window === "undefined") return false;
-  const path = window.location.pathname;
+function onPublicSurface(path = typeof window !== "undefined" ? window.location.pathname : "") {
   if (path === "/station-screen") return true; // Restricted bearer-token device; no staff workspace.
   return PUBLIC_SURFACE_PREFIXES.some((p) => path === p.replace(/\/$/, "") || path.startsWith(p));
 }
@@ -210,6 +203,10 @@ type EffectiveAccess = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const publicSurface = useRouterState({
+    select: (state) => onPublicSurface(state.location.pathname)
+      && !state.matches.some((match) => match.routeId === "/_shell"),
+  });
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -227,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const bootstrapped = useRef(false);
   const permissionVersion = useRef<string | null>(null);
   const activeUserId = useRef<string | null>(null);
+  const wasPublicSurface = useRef(publicSurface);
   /** One in-flight account resolution per user, shared by concurrent callers. */
   const inflightContext = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   /** The user whose sign-in stamp has already been written in this tab. */
@@ -349,41 +347,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const loadAccess = useCallback(
     async (
-      roleIdsFallback: string[],
       userId?: string | null,
       publishAccess = applyAccess,
     ) => {
       const stillSignedIn = () => !userId || activeUserId.current === userId;
-      // Session guard: `my_permission_version` and `my_effective_access` are
-      // authenticated routines. Dispatching them anonymously produces a
-      // "permission denied for function" in the database log and an empty
-      // workspace in the browser, so the anonymous case is refused here and
-      // reported as what it is — a session that must be re-established.
-      const executingRole = await resolveExecutingRole();
-      if (!stillSignedIn()) return;
-      if (executingRole !== "authenticated") {
-        recordRpcMetric({
-          rpc: "my_effective_access",
-          required: "authenticated",
-          role: executingRole,
-          outcome: "auth_required",
-          durationMs: 0,
-          code: "no_session",
-          message: "Access resolution attempted without an authenticated session.",
-          at: Date.now(),
-        });
-        setPermissionsLoaded(true);
-        setAccessLoaded(true);
-        setPhase("reauth-required");
-        setPhaseDetail(REAUTH_MESSAGE);
-        return;
-      }
-
       if (userId) {
         const cached = readCachedAccess<EffectiveAccess>(userId);
         if (cached?.version) {
           // Revalidate cheaply; only re-resolve when authority actually changed.
-          const { value: version, error: versionError } = await readPermissionFingerprint();
+          const { value: version, error: versionError } = await withStartupDeadline(
+            readPermissionFingerprint(), 1_500,
+          ).catch(() => ({ value: null, error: true }));
           if (!stillSignedIn()) return;
           if (!versionError && version === cached.version) {
             publishAccess(cached.payload);
@@ -397,56 +371,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setPhase("resolving-access");
       perfMark("access:fetch-start");
-      const startedAt = Date.now();
-      const { data, error } = await guardedRpc(
-        supabase, "my_effective_access", undefined, undefined, undefined, AbortSignal.timeout(8_000),
+      const { data, error } = await retryStartupRead((signal) =>
+        withStartupDeadline(guardedRpc(
+          supabase, "my_effective_access", undefined, undefined, undefined, signal,
+        ), 9_000),
       );
       if (!stillSignedIn()) return;
-      recordRpcMetric({
-        rpc: "my_effective_access",
-        required: "authenticated",
-        role: executingRole,
-        outcome: error ? (isPermissionDeniedError(error) ? "permission_denied" : "error") : "ok",
-        durationMs: Date.now() - startedAt,
-        code: error?.code ?? null,
-        message: error?.message ?? null,
-        at: startedAt,
-      });
-
       if (error || !data) {
-        // A permission denial is not a transient failure and must not be
-        // masked by the raw-role fallback: the only honest remedy is a fresh
-        // sign-in, so say so instead of opening a half-empty workspace.
-        if (isPermissionDeniedError(error)) {
-          setPermissionsLoaded(true);
-          setAccessLoaded(true);
+        // A database error can occur with a valid session. Keep the account
+        // signed in and let the user retry the authoritative read in place.
+        const sessionResult = error?.code === "no_session"
+          ? await withStartupDeadline(supabase.auth.getSession()).catch(() => null)
+          : null;
+        if (!stillSignedIn()) return;
+        if (sessionResult && !sessionResult.error && !sessionResult.data.session) {
           setPhase("reauth-required");
           setPhaseDetail(REAUTH_MESSAGE);
           return;
         }
-        // Degrade gracefully rather than locking every screen: fall back to the
-        // raw role grants, and say plainly that access could not be confirmed.
-        if (roleIdsFallback.length) {
-          const { data: perms } = await supabase
-            .from("role_permissions")
-            .select("permissions(module, feature, action)")
-            .in("role_id", roleIdsFallback).abortSignal(AbortSignal.timeout(8_000));
-          if (!stillSignedIn()) return;
-          const set = new Set<string>();
-          for (const row of perms ?? []) {
-            const p = (
-              row as unknown as {
-                permissions: { module: string; feature: string | null; action: string } | null;
-              }
-            ).permissions;
-            if (p) addGrant(set, p.module, p.feature, p.action);
-          }
-          setPermissions(set);
-        }
-        setPermissionsLoaded(true);
-        setAccessLoaded(true);
+        setPermissions(new Set());
+        setPermissionsLoaded(false);
+        setAccessLoaded(false);
+        setIsAdmin(false);
         setPhase("error");
-        setPhaseDetail(error?.message ?? "Access could not be confirmed.");
+        setPhaseDetail("The workspace could not check your permissions. Try again using this session.");
         return;
       }
 
@@ -474,9 +422,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // resolved together rather than one after the other.
       let resolvedAccess: EffectiveAccess | undefined;
       const [{ data: prof, error: profileError }] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", activeUser.id)
-          .abortSignal(AbortSignal.timeout(8_000)).maybeSingle(),
-        loadAccess([], activeUser.id, (result) => { resolvedAccess = result; }),
+        retryStartupRead((signal) =>
+          withStartupDeadline(supabase.from("profiles").select("*").eq("id", activeUser.id)
+            .abortSignal(signal).maybeSingle(), 9_000),
+        ),
+        loadAccess(activeUser.id, (result) => { resolvedAccess = result; }),
       ]);
       if (activeUserId.current !== activeUser.id) return;
       if (profileError) {
@@ -585,7 +535,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadContext = useCallback(
     (activeUser: User) => {
       // A guest or rider opening their own app is not a staff sign-in.
-      if (onPublicSurface()) {
+      if (wasPublicSurface.current) {
         setPhase("signed-out");
         return Promise.resolve();
       }
@@ -604,6 +554,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [runLoadContext],
   );
 
+  useEffect(() => {
+    const enteringStaff = wasPublicSurface.current && !publicSurface;
+    wasPublicSurface.current = publicSurface;
+    if (enteringStaff && session?.user && activeUserId.current === session.user.id) {
+      void loadContext(session.user);
+    }
+  }, [publicSurface, session, loadContext]);
+
 
   const refreshPermissions = useCallback(async () => {
     const { data: auth } = await supabase.auth.getUser();
@@ -611,14 +569,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Authority is being re-resolved deliberately: no shared fingerprint answer
     // may survive into the new contract.
     resetPermissionFingerprint();
-    const { data: roleRows } = await supabase
-      .from("user_roles")
-      .select("role_id")
-      .eq("user_id", auth.user.id);
-    await loadAccess(
-      (roleRows ?? []).map((r) => (r as { role_id: string }).role_id),
-      auth.user.id,
-    );
+    await loadAccess(auth.user.id);
   }, [loadAccess]);
 
 
@@ -704,9 +655,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, 0);
       }
       if (nextSession?.user) {
+        const sameAccount = activeUserId.current === nextSession.user.id;
+        if (sameAccount && (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED")) return;
         const switched = activeUserId.current !== null && activeUserId.current !== nextSession.user.id;
         if (switched) clearWorkspaceState();
-        if (event === "TOKEN_REFRESHED" && !switched) return;
         activeUserId.current = nextSession.user.id;
         setPhase("authenticating");
         // Defer async work out of the auth callback.

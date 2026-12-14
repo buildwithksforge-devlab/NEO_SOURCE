@@ -171,10 +171,16 @@ export async function limitInteractiveRequests(request: Request, env: Runtime) {
   const { hostname, pathname } = new URL(request.url);
   const limiter = env["NEO_INTERACTIVE_LIMIT"] as RateLimit | undefined;
   const ip = request.headers.get("CF-Connecting-IP");
+  const pinSignIn = pathname === "/api/public/staff-pin-login";
   if (hostname !== NEO_PREVIEW_HOST || !limiter || !ip || request.method !== "POST"
-    || !(pathname.startsWith("/_serverFn/") || pathname === "/api/public/staff-pin-login")) return null;
+    || !(pathname.startsWith("/_serverFn/") || pinSignIn)) return null;
   try {
-    if ((await limiter.limit({ key: ip })).success) return null;
+    // Keep PIN entry available when a hotel sharing one IP is busy with staff actions.
+    const key = pinSignIn ? `pin:${ip}` : ip;
+    if ((await limiter.limit({ key })).success) return null;
+    if (pinSignIn) {
+      return failure(429, "over_request_rate_limit", "PIN sign-in is busy on this network. Try again in one minute.", 60);
+    }
     // TanStack consumes plain-text non-2xx responses as errors.
     return new Response("Too many requests. Try again in one minute.", {
       status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" },

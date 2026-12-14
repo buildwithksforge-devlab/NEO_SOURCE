@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, TriangleAlert, UserCog } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -59,6 +59,9 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
   } = useAuth();
   const queryClient = useQueryClient();
   const [recovering, setRecovering] = useState(false);
+  const openingDashboard = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/dashboards/"),
+  });
 
   /**
    * Once access is confirmed, warm the shared workspace queries while the
@@ -71,8 +74,10 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     perfMark("workspace-ready");
-    return prefetchWorkspaceData(queryClient, { organizationId, branchId, userId });
-  }, [ready, queryClient, organizationId, branchId, userId]);
+    if (openingDashboard) {
+      return prefetchWorkspaceData(queryClient, { organizationId, branchId, userId });
+    }
+  }, [ready, openingDashboard, queryClient, organizationId, branchId, userId]);
 
   /**
    * Stage 1 — staff / customer separation. A guest (customer) account never

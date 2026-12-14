@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { withStartupDeadline } from "@/lib/startup-deadline";
 import { ensureSharedScreenSignedOut, retainSharedDisplaySession } from "@/lib/shared-production-display";
 
 export const STAFF_DEVICE_TOKEN_KEY =
@@ -207,20 +208,25 @@ export async function signInWithStaffPin(
     );
   }
 
-  const result = await fetch("/api/public/staff-pin-login", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ pin }),
-  });
-
-  const payload =
-    (await result.json().catch(() => ({}))) as PinLoginResponse;
+  const { result, payload } = await (async () => {
+    try {
+      const result = await fetch("/api/public/staff-pin-login", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ pin }),
+        signal: AbortSignal.timeout(17_000),
+      });
+      return { result, payload: await result.json() as PinLoginResponse };
+    } catch {
+      throw new Error("Could not reach PIN sign-in. Try again on this authorised device.");
+    }
+  })();
 
   if (!result.ok) {
-    if (payload.error === "device") {
+    if (result.status === 401 && payload.error === "device") {
       clearTrustedStaffDevice();
     }
 
@@ -245,7 +251,7 @@ export async function signInWithStaffPin(
       !payload.expires_at || !(Date.parse(payload.expires_at) > Date.now())) {
       throw new Error("The station display session could not be confirmed.");
     }
-    await ensureSharedScreenSignedOut();
+    await withStartupDeadline(ensureSharedScreenSignedOut());
     clearStaffPinSession();
     retainSharedDisplaySession(payload.display_token, payload.expires_at);
     return { kind: "display", branchId: payload.branch_id };
@@ -255,10 +261,10 @@ export async function signInWithStaffPin(
     throw new Error("Staff PIN sign-in returned an incomplete response.");
   }
 
-  const verified = await supabase.auth.verifyOtp({
+  const verified = await withStartupDeadline(supabase.auth.verifyOtp({
     token_hash: payload.token_hash,
     type: "magiclink",
-  });
+  }), 12_000);
 
   if (verified.error || !verified.data.session) {
     throw new Error(
