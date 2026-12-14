@@ -14,6 +14,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { fetchMyEntrances } from "@/lib/front-door";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { STAFF_READ_DEADLINE_MS, startupReadSignal } from "@/lib/startup-deadline";
 
 export type ContextKind = "work" | "guest" | "partner" | "rider";
 
@@ -79,14 +80,12 @@ type GuestHotel = {
  */
 export async function resolveMyContexts(): Promise<NeoContext[]> {
   const [entrances, guest] = await Promise.all([
-    fetchMyEntrances().catch(() => []),
+    fetchMyEntrances(),
     (async () => {
-      try {
-        const { data } = await guardedRpc(supabase, "neo_guest_my_hotels", {});
-        return (data ?? []) as unknown as GuestHotel[];
-      } catch {
-        return [] as GuestHotel[];
-      }
+      const { data, error } = await guardedRpc(supabase, "neo_guest_my_hotels", {}, undefined,
+        undefined, startupReadSignal(undefined, STAFF_READ_DEADLINE_MS));
+      if (error) throw new Error(error.message);
+      return (data ?? []) as unknown as GuestHotel[];
     })(),
   ]);
 

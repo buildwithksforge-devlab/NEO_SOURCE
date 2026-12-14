@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { guardedRpc } from "@/lib/rpc-guard";
-import { withStartupDeadline } from "@/lib/startup-deadline";
+import { startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 import { ensureSharedScreenSignedOut, retainSharedDisplaySession } from "@/lib/shared-production-display";
 
 export const STAFF_DEVICE_TOKEN_KEY =
@@ -46,17 +46,17 @@ function storageAvailable() {
 
 export function markStaffPinSession() {
   if (!storageAvailable()) return;
-  window.sessionStorage.setItem(STAFF_PIN_SESSION_KEY, "1");
+  try { window.sessionStorage.setItem(STAFF_PIN_SESSION_KEY, "1"); } catch { /* Storage unavailable. */ }
 }
 
 export function clearStaffPinSession() {
   if (!storageAvailable()) return;
-  window.sessionStorage.removeItem(STAFF_PIN_SESSION_KEY);
+  try { window.sessionStorage.removeItem(STAFF_PIN_SESSION_KEY); } catch { /* Storage unavailable. */ }
 }
 
 export function isStaffPinSession() {
   if (!storageAvailable()) return false;
-  return window.sessionStorage.getItem(STAFF_PIN_SESSION_KEY) === "1";
+  try { return window.sessionStorage.getItem(STAFF_PIN_SESSION_KEY) === "1"; } catch { return false; }
 }
 
 export function readTrustedStaffDevice():
@@ -217,7 +217,7 @@ export async function signInWithStaffPin(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ pin }),
-        signal: AbortSignal.timeout(17_000),
+        signal: startupReadSignal(undefined, 17_000),
       });
       return { result, payload: await result.json() as PinLoginResponse };
     } catch {
@@ -261,10 +261,10 @@ export async function signInWithStaffPin(
     throw new Error("Staff PIN sign-in returned an incomplete response.");
   }
 
-  const verified = await withStartupDeadline(supabase.auth.verifyOtp({
+  const verified = await supabase.auth.verifyOtp({
     token_hash: payload.token_hash,
     type: "magiclink",
-  }), 12_000);
+  });
 
   if (verified.error || !verified.data.session) {
     throw new Error(

@@ -1,6 +1,6 @@
 import {clearChangedAccessViews} from "@/lib/view-access-cache";
 import { guardedRpc } from "@/lib/rpc-guard";
-import { retryStartupRead, withStartupDeadline } from "@/lib/startup-deadline";
+import { retryStartupRead, STAFF_READ_DEADLINE_MS, startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 import {
   createContext,
   useCallback,
@@ -15,12 +15,9 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { forgetContext } from "@/lib/continue-context";
+import { neoSignOut } from "@/lib/session-exit";
 import { toast } from "sonner";
-import {
-  clearStaffPinSession,
-  isStaffPinSession,
-} from "@/lib/staff-pin-login";
+import { isStaffPinSession } from "@/lib/staff-pin-login";
 import { clearPendingActions, replayPendingActions } from "@/lib/retry-after-reauth";
 import { recoverMyWorkspace } from "@/lib/workspace-provisioning";
 import { REAUTH_MESSAGE } from "@/lib/rpc-telemetry";
@@ -224,11 +221,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const bootstrapped = useRef(false);
   const permissionVersion = useRef<string | null>(null);
   const activeUserId = useRef<string | null>(null);
+  const exiting = useRef(false);
   const wasPublicSurface = useRef(publicSurface);
   /** One in-flight account resolution per user, shared by concurrent callers. */
   const inflightContext = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   /** The user whose sign-in stamp has already been written in this tab. */
   const stampedFor = useRef<string | null>(null);
+  const profileWriteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
 
   /** Wipe every trace of the previous account before another one is resolved. */
@@ -244,6 +243,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPhaseDetail(null);
     permissionVersion.current = null;
     bootstrapped.current = false;
+    clearTimeout(profileWriteTimer.current);
+    resetPermissionFingerprint();
+    inflightContext.current = null;
+    stampedFor.current = null;
+    clearAccessCache();
     try {
       supabase.removeAllChannels();
     } catch {
@@ -257,10 +261,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (TENANT_CACHE_PREFIXES.some((p) => key.startsWith(p))) window.localStorage.removeItem(key);
       }
       window.sessionStorage.clear();
-      resetPermissionFingerprint();
-      inflightContext.current = null;
-      stampedFor.current = null;
-      clearAccessCache();
 
 
     } catch {
@@ -374,14 +374,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data, error } = await retryStartupRead((signal) =>
         withStartupDeadline(guardedRpc(
           supabase, "my_effective_access", undefined, undefined, undefined, signal,
-        ), 9_000),
+        ), STAFF_READ_DEADLINE_MS + 1_000),
       );
       if (!stillSignedIn()) return;
       if (error || !data) {
         // A database error can occur with a valid session. Keep the account
         // signed in and let the user retry the authoritative read in place.
         const sessionResult = error?.code === "no_session"
-          ? await withStartupDeadline(supabase.auth.getSession()).catch(() => null)
+          ? await withStartupDeadline(supabase.auth.getSession(), STAFF_READ_DEADLINE_MS).catch(() => null)
           : null;
         if (!stillSignedIn()) return;
         if (sessionResult && !sessionResult.error && !sessionResult.data.session) {
@@ -424,7 +424,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const [{ data: prof, error: profileError }] = await Promise.all([
         retryStartupRead((signal) =>
           withStartupDeadline(supabase.from("profiles").select("*").eq("id", activeUser.id)
-            .abortSignal(signal).maybeSingle(), 9_000),
+            .abortSignal(signal).maybeSingle(), STAFF_READ_DEADLINE_MS + 1_000),
         ),
         loadAccess(activeUser.id, (result) => { resolvedAccess = result; }),
       ]);
@@ -439,7 +439,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!prof && !bootstrapped.current) {
         bootstrapped.current = true;
         const { data: link, error: linkError } = await guardedRpc(
-          supabase, "neo_workspace_link_status", undefined, undefined, undefined, AbortSignal.timeout(8_000),
+          supabase, "neo_workspace_link_status", undefined, undefined, undefined, startupReadSignal(),
         );
         if (activeUserId.current !== activeUser.id) return;
         if (linkError) {
@@ -504,15 +504,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile({ ...resolved, ...patch });
         if (resolvedAccess) applyAccess(resolvedAccess);
 
-        // The workspace is already usable; the stamp is written in the
-        // background so it never delays the first screen.
+        // Spread profile writes across the first minute of a shift so they do
+        // not contend with concurrent sign-ins and interactive work.
         if (Object.keys(patch).length > 0) {
-          void supabase
-            .from("profiles")
-            .update(patch as never)
-            .eq("id", activeUser.id)
-            .abortSignal(AbortSignal.timeout(8_000))
-            .then(() => {});
+          clearTimeout(profileWriteTimer.current);
+          profileWriteTimer.current = setTimeout(() => {
+            if (activeUserId.current !== activeUser.id || exiting.current) return;
+            void supabase.from("profiles").update(patch as never).eq("id", activeUser.id)
+              .abortSignal(startupReadSignal()).then(() => {});
+          }, 15_000 + Math.random() * 45_000);
         }
       } else {
         setProfile(null);
@@ -575,9 +575,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
   const refresh = useCallback(async () => {
+    if (exiting.current) return;
     const userAtStart = activeUserId.current;
     try {
-      const { data, error } = await withStartupDeadline(supabase.auth.getSession());
+      const { data, error } = await withStartupDeadline(supabase.auth.getSession(), STAFF_READ_DEADLINE_MS);
+      if (exiting.current) return;
       if (error) throw error;
       const nextUserId = data.session?.user.id ?? null;
       if (activeUserId.current !== userAtStart && activeUserId.current !== nextUserId) return;
@@ -590,7 +592,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPhase("signed-out");
       }
     } catch {
-      if (activeUserId.current !== userAtStart) return;
+      if (exiting.current || activeUserId.current !== userAtStart) return;
       setPhase("error");
       setPhaseDetail("Your session could not be restored. Try again to open your workspace.");
     } finally {
@@ -621,7 +623,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (cancelled) return;
+      if (cancelled || exiting.current) return;
       setSession(nextSession);
       if (event === "SIGNED_OUT") {
         activeUserId.current = null;
@@ -642,7 +644,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      if (event === "SIGNED_IN") {
+      if (event === "SIGNED_IN" && nextSession?.user.id !== activeUserId.current) {
         /**
          * An action refused because the session had lapsed is replayed here,
          * so an operator who signs in again does not have to rebuild the
@@ -677,21 +679,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadContext, refresh, clearWorkspaceState, navigate]);
 
-  const signOut = useCallback(async () => {
+  const endSession = useCallback(async (expired = false) => {
+    if (exiting.current) return;
+    exiting.current = true;
     const pinSession = isStaffPinSession();
-
-    setPhase("signed-out");
-    forgetContext();
-    await supabase.auth.signOut();
-    clearWorkspaceState();
-    clearStaffPinSession();
     activeUserId.current = null;
-
-    navigate({
-      href: pinSession ? "/auth?mode=pin" : "/auth",
-      replace: true,
+    setSession(null);
+    setPhase("signed-out");
+    clearWorkspaceState();
+    clearPendingActions();
+    await neoSignOut(queryClient, {
+      to: pinSession ? "/auth?mode=pin" : expired ? "/session-expired" : "/auth",
     });
-  }, [navigate, clearWorkspaceState]);
+  }, [queryClient, clearWorkspaceState]);
+
+  const signOut = useCallback(() => endSession(), [endSession]);
 
   // Automatic session timeout after inactivity.
   useEffect(() => {
@@ -699,20 +701,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout>;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const pinSession = isStaffPinSession();
-
-        void supabase.auth.signOut().then(() => {
-          clearWorkspaceState();
-          clearStaffPinSession();
-
-          if (pinSession) {
-            window.location.replace("/auth?mode=pin");
-          } else {
-            navigate({ to: "/session-expired" });
-          }
-        });
-      }, IDLE_TIMEOUT_MS);
+      timer = setTimeout(() => void endSession(true), IDLE_TIMEOUT_MS);
     };
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
@@ -721,14 +710,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       events.forEach((e) => window.removeEventListener(e, reset));
     };
-  }, [session, navigate, clearWorkspaceState]);
+  }, [session, endSession]);
 
   // Permission changes made by an administrator must reach a live session
   // without a logout. A cheap fingerprint is polled and on tab focus; a full
   // reload only happens when that fingerprint actually changed.
+  const signedInUserId = session?.user.id;
   useEffect(() => {
-    if (!session || onPublicSurface()) return;
+    if (!signedInUserId || phase !== "ready" || publicSurface) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       if (cancelled || document.visibilityState === "hidden") return;
       const { value: next, error } = await readPermissionFingerprint();
@@ -741,17 +732,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         permissionVersion.current = next;
       }
     };
-    const timer = setInterval(() => void check(), PERMISSION_POLL_MS);
-    const onFocus = () => void check();
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void check().finally(() => { if (!cancelled) schedule(); });
+      }, PERMISSION_POLL_MS + Math.random() * 15_000);
+    };
+    schedule();
+    const onFocus = () => {
+      void check();
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [session, refresh]);
+  }, [signedInUserId, phase, publicSurface, refresh]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

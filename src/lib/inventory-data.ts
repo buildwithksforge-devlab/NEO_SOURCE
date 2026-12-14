@@ -245,12 +245,12 @@ export function useStockCategories() {
   });
 }
 
-export function useStockLocations() {
+export function useStockLocations(enabled = true) {
   const { organizationId } = useCtx();
   const { applyTo, filterKey } = useActivePropertyFilter();
   return useQuery({
     queryKey: ["inventory", "locations", organizationId, filterKey],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await applyTo(
         supabase
@@ -264,12 +264,12 @@ export function useStockLocations() {
   });
 }
 
-export function useStockItems() {
+export function useStockItems(enabled = true) {
   const { organizationId } = useCtx();
   const { applyTo, filterKey } = useActivePropertyFilter();
   return useQuery({
     queryKey: ["inventory", "items", organizationId, filterKey],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await applyTo(
         supabase
@@ -763,8 +763,7 @@ export function useApplyMovement() {
 
     onSuccess: () => {
       toast.success("Stock movement posted.");
-      const refresh = invalidateAll("inventory");
-      return refresh;
+      void invalidateAll("inventory");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -784,8 +783,7 @@ export function usePostReceipt() {
       if (result["status"] === "pending-finance")
         toast.warning("Delivery posted to stock; Finance accrual still needs attention.");
       else toast.success("Delivery posted to stock.");
-      const refresh = invalidateAll("inventory", "procurement");
-      return refresh;
+      void invalidateAll("inventory", "procurement");
     },
     onError: (e: Error) => toast.error(e.message),
   });

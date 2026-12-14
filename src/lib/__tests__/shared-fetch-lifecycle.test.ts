@@ -63,8 +63,8 @@ describe("authority changes drop the shared answer", () => {
 
   it("tears the whole session down on sign-out rather than invalidating selectively", () => {
     const auth = read("src/lib/auth.tsx");
-    const signOut = auth.slice(auth.indexOf("const signOut"), auth.indexOf("const signOut") + 600);
-    expect(signOut).toContain("supabase.auth.signOut()");
+    const signOut = auth.slice(auth.indexOf("const endSession"), auth.indexOf("const signOut"));
+    expect(signOut).toContain("neoSignOut(queryClient");
     expect(signOut).toContain("clearWorkspaceState()");
   });
 });

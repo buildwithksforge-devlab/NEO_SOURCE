@@ -13,6 +13,7 @@
  */
 import { guardedRpc } from "@/lib/rpc-guard";
 import { supabase } from "@/integrations/supabase/client";
+import { startupReadSignal } from "@/lib/startup-deadline";
 
 /** How long one fingerprint answer may be shared between callers. */
 const SHARE_WINDOW_MS = 5_000;
@@ -42,7 +43,7 @@ export async function readPermissionFingerprint(): Promise<{
   if (inflight) return inflight;
 
   const request = guardedRpc(
-    supabase, "my_permission_version", undefined, undefined, undefined, AbortSignal.timeout(8_000),
+    supabase, "my_permission_version", undefined, undefined, undefined, startupReadSignal(),
   ).then(({ data, error }) => {
     const value = (data as string | null) ?? null;
     if (inflight === request && !error) cached = { value, at: Date.now() };

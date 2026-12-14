@@ -14,6 +14,7 @@ import { guardedRpc } from "@/lib/rpc-guard";
 import { useAuth } from "@/lib/auth";
 import { clearAccessCache } from "@/lib/access-cache";
 import { resetPermissionFingerprint } from "@/lib/permission-fingerprint";
+import { STAFF_READ_DEADLINE_MS, startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 
 export type WorkspaceMembership = {
   organization_id: string;
@@ -31,15 +32,15 @@ export function useMyWorkspaces() {
     enabled: Boolean(session?.user?.id),
     staleTime: 5 * 60 * 1000,
     retry: 1,
-    queryFn: async (): Promise<WorkspaceMembership[]> => {
-      const { data, error } = await guardedRpc<WorkspaceMembership[] | null>(
+    queryFn: async ({ signal }): Promise<WorkspaceMembership[]> => {
+      const { data, error } = await withStartupDeadline(guardedRpc<WorkspaceMembership[] | null>(
         supabase,
         "neo_my_workspaces",
         undefined,
         undefined,
         undefined,
-        AbortSignal.timeout(8_000),
-      );
+        startupReadSignal(signal, STAFF_READ_DEADLINE_MS),
+      ), STAFF_READ_DEADLINE_MS + 1_000);
       if (error) throw new Error(error.message);
       return data ?? [];
     },
