@@ -187,9 +187,10 @@ export function useGuestMenu(
   branchId: string | null,
   fulfilment: FulfilmentType,
   enabled = true,
+  readStock = true,
 ) {
   return useQuery({
-    ...publicMenuQueryOptions(organizationId, branchId, fulfilment, enabled),
+    ...publicMenuQueryOptions(organizationId, branchId, fulfilment, enabled, readStock, readStock),
     select: (rows) => rows as unknown as PublicMenuItem[],
   });
 }

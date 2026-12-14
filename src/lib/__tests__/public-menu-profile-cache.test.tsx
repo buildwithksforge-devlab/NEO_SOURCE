@@ -81,6 +81,28 @@ it("opens discovery without requesting stock and still verifies stock on the sam
   expect(rpc.mock.calls.map(([, name]) => name)).toEqual(["neo_public_menu_catalogue", "neo_public_menu_with_stock"]);
 });
 
+it("loads the fulfilment catalogues before checking stock for only the active Guest menu", async () => {
+  rpc.mockImplementation(async (_client, name, input) => ({
+    data: [{ id: input._fulfilment, availability: name === "neo_public_menu_catalogue" ? "available" : "out-of-stock" }],
+    error: null,
+  }));
+  const { wrapper } = queryWrapper();
+  const { result, rerender } = renderHook(({ selected }) => ({
+    delivery: useGuestMenu("hotel", "property", "delivery", true, false),
+    pickup: useGuestMenu("hotel", "property", "pickup", true, false),
+    room: useGuestMenu("hotel", "property", "room-service", true, false),
+    stock: useGuestMenu("hotel", "property", selected ?? "pickup", Boolean(selected)),
+  }), { wrapper, initialProps: { selected: undefined as "pickup" | undefined } });
+
+  await waitFor(() => expect(result.current.room.data?.[0]).toMatchObject({ stock_checked: false }));
+  expect(rpc.mock.calls.filter(([, name]) => name === "neo_public_menu_with_stock")).toHaveLength(0);
+  rerender({ selected: "pickup" });
+  await waitFor(() => expect(result.current.stock.data?.[0]).toMatchObject({ availability: "out-of-stock", stock_checked: true }));
+  const checks = rpc.mock.calls.filter(([, name]) => name === "neo_public_menu_with_stock");
+  expect(checks).toHaveLength(1);
+  expect(checks[0]?.[2]).toMatchObject({ _fulfilment: "pickup" });
+});
+
 it("refreshes the name in both apps from the same scoped customer record", async () => {
   customerRead.mockResolvedValueOnce({ data: { id: "guest", full_name: "Old Name" }, error: null })
     .mockResolvedValueOnce({ data: { id: "guest", full_name: "Updated Name" }, error: null });

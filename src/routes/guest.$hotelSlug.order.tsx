@@ -79,9 +79,11 @@ function OrderPage() {
 
   const [fulfilment, setFulfilment] = useState<FulfilmentType | null>(null);
   const savedFulfilment = cart.data?.["fulfilment_type"];
-  const deliveryMenu = useGuestMenu(ws.organization_id, ws.branch_id, "delivery");
-  const collectionMenu = useGuestMenu(ws.organization_id, ws.branch_id, "pickup");
-  const roomMenu = useGuestMenu(ws.organization_id, ws.branch_id, "room-service", inHouse);
+  // Choose a fulfilment mode using the light published catalogues. Running all
+  // stock overlays together makes a guest who uses one mode wait on the others.
+  const deliveryMenu = useGuestMenu(ws.organization_id, ws.branch_id, "delivery", true, false);
+  const collectionMenu = useGuestMenu(ws.organization_id, ws.branch_id, "pickup", true, false);
+  const roomMenu = useGuestMenu(ws.organization_id, ws.branch_id, "room-service", inHouse, false);
   const menus = { "room-service": roomMenu, pickup: collectionMenu, delivery: deliveryMenu };
   const deliveryWorkspace = usePublishedDeliveryForGuest(ws.organization_id, ws.branch_id, hotelSlug);
   const matchingDelivery = deliveryWorkspace.data;
@@ -97,7 +99,18 @@ function OrderPage() {
       ? savedFulfilment
       : defaultMode);
 
-  const menu = menus[activeFulfilment];
+  const catalogue = menus[activeFulfilment];
+  const choicePending = !(fulfilment || cartItems.length > 0 || (room && inHouse))
+    && (deliveryMenu.isPending || collectionMenu.isPending || (inHouse && roomMenu.isPending));
+  const stockCheckEnabled = !choicePending && catalogue.isSuccess && catalogue.data.length > 0;
+  const liveMenu = useGuestMenu(ws.organization_id, ws.branch_id, activeFulfilment, stockCheckEnabled);
+  const checkingStock = stockCheckEnabled && liveMenu.isPending;
+  const menu = {
+    data: liveMenu.data ?? catalogue.data,
+    isLoading: catalogue.isLoading,
+    isError: catalogue.isError && !liveMenu.data,
+    refetch: catalogue.refetch,
+  };
   const quote = useGuestQuote(cartAtAnotherProperty ? undefined : cartId);
   const { addItem, setQuantity, updateCart } = useGuestCartMutations(
     ws.organization_id,
@@ -331,7 +344,9 @@ function OrderPage() {
           <GuestSection
             title="Menu"
           >
-            {menu.data?.some((item) => item.stock_checked === false) ? (
+            {checkingStock ? (
+              <p role="status" className="mb-3 text-sm text-[var(--guest-muted)]">Checking live stock…</p>
+            ) : stockCheckEnabled && (liveMenu.isError || menu.data?.some((item) => item.stock_checked === false)) ? (
               <p role="status" className="mb-3 text-sm text-[var(--guest-muted)]">Live stock is temporarily unavailable. Availability is checked when you place the order.</p>
             ) : null}
             {menu.isLoading ? (
@@ -479,7 +494,7 @@ function OrderPage() {
                                   ws.primary_color || brandFallback.primary
                                 }
                                 busy={
-                                  addItem.isPending || updateCart.isPending
+                                  checkingStock || addItem.isPending || updateCart.isPending
                                 }
                                 onCancel={() => setCustomising(null)}
                                 onAdd={(payload) => {

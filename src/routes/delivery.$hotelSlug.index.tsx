@@ -20,6 +20,7 @@ import {
   usePublicBranches,
   usePublicDeliverySettings,
   usePublicMenu,
+  usePublicMenuCatalogue,
 } from "@/lib/public-delivery";
 
 export const Route = createFileRoute("/delivery/$hotelSlug/")({
@@ -55,7 +56,17 @@ function DeliveryHome() {
     (cart.data?.["fulfilment_type"] === "pickup" || cart.data?.["fulfilment_type"] === "delivery")
     ? cart.data["fulfilment_type"] as "pickup" | "delivery"
     : mode && modes.includes(mode) ? mode : modes[0] ?? mode ?? "delivery";
-  const menu = usePublicMenu(ws.organization_id, activeBranch, fulfilment);
+  const catalogue = usePublicMenuCatalogue(ws.organization_id, activeBranch, fulfilment, true);
+  const stockCheckEnabled = catalogue.isSuccess && catalogue.data.length > 0;
+  const liveMenu = usePublicMenu(ws.organization_id, activeBranch, fulfilment, stockCheckEnabled);
+  const checkingStock = stockCheckEnabled && liveMenu.isPending;
+  const menu = {
+    data: liveMenu.data ?? catalogue.data,
+    isLoading: catalogue.isLoading,
+    isError: catalogue.isError && !liveMenu.data,
+    isSuccess: catalogue.isSuccess || liveMenu.isSuccess,
+    refetch: catalogue.refetch,
+  };
   const addToCart = usePublicAddToCart(ws.organization_id, customerId);
 
   const [query, setQuery] = useState("");
@@ -86,7 +97,7 @@ function DeliveryHome() {
 
   const roomServiceCart = cartCount > 0 && cart.data?.["fulfilment_type"] === "room-service";
   const otherBranchCart = cartCount > 0 && Boolean(cart.data?.["branch_id"]) && cart.data?.["branch_id"] !== activeBranch;
-  const cannotAdd = loading || Boolean(user && !customerId) || cart.isLoading || cart.isError || roomServiceCart || otherBranchCart || !modes.includes(fulfilment);
+  const cannotAdd = checkingStock || loading || Boolean(user && !customerId) || cart.isLoading || cart.isError || roomServiceCart || otherBranchCart || !modes.includes(fulfilment);
 
   return (
     <PublicAppShell
@@ -173,7 +184,9 @@ function DeliveryHome() {
       </div> : null}
 
       <section className="mt-6 space-y-6">
-        {menu.data?.some((item) => item["stock_checked"] === false) ? (
+        {checkingStock ? (
+          <p role="status" className="text-sm">Checking live stock…</p>
+        ) : stockCheckEnabled && (liveMenu.isError || menu.data?.some((item) => item["stock_checked"] === false)) ? (
           <p role="status" className="text-sm">Live stock is temporarily unavailable. Availability is checked when you place the order.</p>
         ) : null}
         {settings.isError ? <PublicEmptyState title="Ordering options couldn’t load" description="Refresh to check whether delivery or collection is available." action={<BrandButton onClick={() => void settings.refetch()}>Retry</BrandButton>} /> : null}
@@ -255,7 +268,7 @@ function DeliveryHome() {
           currency: ws.currency ?? "KES",
         }}
         pending={addToCart.isPending}
-        disabled={cannotAdd}
+        disabled={cannotAdd || selectedItem["availability"] !== "available"}
         accountNotice={user && !customerId ? (
           <p role="status" className="text-sm text-slate-600">
             {customer.isFetching ? "Checking your guest account…" : <>
