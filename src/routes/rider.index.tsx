@@ -87,12 +87,22 @@ function RiderHome() {
       >
          <div className="neo-rider-card w-full max-w-sm p-6">
           <h1 className="text-lg font-semibold" style={{ color: brandFallback.secondary }}>
-            Rider access not open
+            {rider.isError ? "Rider profile could not load" : "Rider access not open"}
           </h1>
           <p className="mt-2 text-sm" style={{ color: brandFallback.steel }}>
-            This account is not on an active rider roster. Ask your delivery manager to add you, or
-            to put you back on the roster if your access was withdrawn.
+            {rider.isError
+              ? "Try again to check your delivery roster."
+              : "Ask your delivery manager to add you to the Rider roster for your property."}
           </p>
+          <button
+            type="button"
+            className="mt-5 block w-full text-sm font-medium"
+            style={{ color: brandFallback.primary }}
+            disabled={rider.isFetching}
+            onClick={() => void rider.refetch()}
+          >
+            {rider.isFetching ? "Checking roster…" : "Check roster again"}
+          </button>
           <button
             className="mt-5 text-sm font-medium"
             style={{ color: brandFallback.primary }}
