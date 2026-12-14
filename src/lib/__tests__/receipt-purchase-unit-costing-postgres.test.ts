@@ -160,6 +160,16 @@ describe("receipt purchase-unit valuation", () => {
     }).toEqual({ quantity: 1000, unit: "g", unit_cost: null });
   });
 
+  it("allows a negative opening correction in a purchase unit and preserves its sign", async () => {
+    await db.query("SELECT public.inventory_apply_movement($1,$2,-1,'kg','opening',180,'opening-balance')", [massItem, org]);
+    const { rows } = await db.query<Record<string, string>>(
+      "SELECT quantity,unit,unit_cost FROM public.received_calls ORDER BY call_id DESC LIMIT 1",
+    );
+    expect(rows[0] && {
+      quantity: Number(rows[0]["quantity"]), unit: rows[0]["unit"], unit_cost: Number(rows[0]["unit_cost"]),
+    }).toEqual({ quantity: -1000, unit: "g", unit_cost: 0.18 });
+  });
+
   it("continues to deny direct receipts without the existing inventory permission", async () => {
     await db.exec("CREATE OR REPLACE FUNCTION public.has_permission(text,text,text DEFAULT NULL) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$");
     await expect(db.query(

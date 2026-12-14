@@ -85,6 +85,7 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_valuation record;
+  v_base_quantity numeric;
   v_is_direct_receipt boolean := lower(btrim(coalesce(_movement_type,''))) = 'receipt'
     AND lower(btrim(coalesce(_reference_type,''))) = 'direct-receipt';
   v_is_opening boolean := lower(btrim(coalesce(_movement_type,''))) IN ('opening','opening_balance')
@@ -99,17 +100,21 @@ BEGIN
   END IF;
 
   IF v_is_direct_receipt OR v_is_opening THEN
+    IF v_is_direct_receipt AND (_quantity IS NULL OR _quantity <= 0) THEN
+      RAISE EXCEPTION 'Direct receipt quantity must be positive';
+    END IF;
     SELECT * INTO STRICT v_valuation
       FROM public.neo_receipt_line_valuation(
         _item,
-        _quantity,
+        abs(_quantity),
         _unit,
         coalesce(_unit_cost, 0)
       );
+    v_base_quantity := CASE WHEN _quantity < 0 THEN -v_valuation.base_quantity ELSE v_valuation.base_quantity END;
     RETURN public.neo_receiving_movement_internal(
       _item,
       _location,
-      v_valuation.base_quantity,
+      v_base_quantity,
       v_valuation.base_unit,
       _movement_type,
       CASE WHEN _unit_cost IS NULL THEN NULL ELSE v_valuation.base_unit_cost END,
