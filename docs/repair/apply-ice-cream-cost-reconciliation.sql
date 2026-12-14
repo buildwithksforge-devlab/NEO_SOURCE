@@ -27,8 +27,10 @@ DECLARE
   v_existing public.journal_entries%ROWTYPE;
   v_inventory_code text;
   v_equity_code text;
-  v_result jsonb;
   v_new_journal uuid;
+  v_period_id uuid;
+  v_period_status text;
+  v_journal_number text;
   v_key text := 'inventory_valuation_correction:'
     || '01e477b5-cf4c-4854-b3ce-1bf36fb55498'
     || ':4l_tub_unit_cost';
@@ -119,23 +121,68 @@ BEGIN
       RAISE EXCEPTION 'Could not resolve the exact inventory and opening-equity accounts';
     END IF;
 
-    v_result := public.neo_gl_post(
-      v_org, v_branch, 'inventory', 'inventory_valuation_correction', v_movement_id,
-      '4l_tub_unit_cost', current_date, v_original.currency,
-      'Correct 4 L vanilla ice cream tub cost from KES 970/ml to KES 970/tub',
-      jsonb_build_array(
-        jsonb_build_object('code',v_equity_code,'debit',v_adjustment,'credit',0,
-          'description','Correct opening equity for the 4 L ice-cream unit-cost error'),
-        jsonb_build_object('code',v_inventory_code,'debit',0,'credit',v_adjustment,
-          'description','Reduce inventory asset to KES 970 for 4,000 ml')
-      )
-    );
-    v_new_journal := nullif(v_result->>'journal_id','')::uuid;
-    IF v_new_journal IS NULL OR NOT EXISTS (
-      SELECT 1 FROM public.journal_entries j
-       WHERE j.id=v_new_journal AND j.organization_id=v_org AND j.branch_id=v_branch
-         AND j.status='posted' AND j.total_debit=v_adjustment AND j.total_credit=v_adjustment
-    ) THEN RAISE EXCEPTION 'Correcting Finance journal failed validation'; END IF;
+    -- SQL Editor has database-owner authority but no staff workspace claims.
+    -- Build the exact two-line system adjustment directly after rechecking the
+    -- same invariants as the managed posting engine; do not impersonate a user.
+    SELECT id, status INTO v_period_id, v_period_status
+      FROM public.accounting_periods
+     WHERE organization_id=v_org AND current_date BETWEEN starts_on AND ends_on
+     FOR UPDATE;
+    IF v_period_id IS NULL THEN
+      v_period_id := public.neo_gl_period(v_org,current_date);
+      SELECT status INTO v_period_status FROM public.accounting_periods WHERE id=v_period_id;
+    END IF;
+    IF v_period_status <> 'open' THEN
+      RAISE EXCEPTION 'Current accounting period is %, not open; no values changed', coalesce(v_period_status,'missing');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id=v_branch AND organization_id=v_org) THEN
+      RAISE EXCEPTION 'Target property does not belong to the inspected organization';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.chart_of_accounts WHERE organization_id=v_org AND code=v_inventory_code AND active AND postable AND NOT is_header)
+       OR NOT EXISTS (SELECT 1 FROM public.chart_of_accounts WHERE organization_id=v_org AND code=v_equity_code AND active AND postable AND NOT is_header) THEN
+      RAISE EXCEPTION 'The original inventory/equity accounts are not both active postable accounts';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.journal_entries
+        WHERE organization_id=v_org
+          AND source_document_type='inventory_valuation_correction:4l_tub_unit_cost'
+          AND source_document_id=v_movement_id AND status='posted') THEN
+      RAISE EXCEPTION 'A correction journal already exists with a different idempotency key';
+    END IF;
+
+    v_journal_number := public.next_document_number('journal','JV',v_branch,v_org);
+    INSERT INTO public.journal_entries
+      (organization_id,branch_id,journal_number,journal_type,accounting_date,period_id,
+       source_module,source_document_type,source_document_id,idempotency_key,description,
+       currency,total_debit,total_credit,status,created_by)
+    VALUES
+      (v_org,v_branch,v_journal_number,'automatic',current_date,v_period_id,
+       'inventory','inventory_valuation_correction:4l_tub_unit_cost',v_movement_id,v_key,
+       'Correct 4 L vanilla ice cream tub cost from KES 970/ml to KES 970/tub',
+       v_original.currency,v_adjustment,v_adjustment,'draft',auth.uid())
+    RETURNING id INTO v_new_journal;
+    INSERT INTO public.journal_entry_lines
+      (organization_id,journal_id,line_number,account_id,description,debit,credit,branch_id)
+    SELECT v_org,v_new_journal,1,a.id,
+           'Correct opening equity for the 4 L ice-cream unit-cost error',v_adjustment,0,v_branch
+      FROM public.chart_of_accounts a WHERE a.organization_id=v_org AND a.code=v_equity_code;
+    INSERT INTO public.journal_entry_lines
+      (organization_id,journal_id,line_number,account_id,description,debit,credit,branch_id)
+    SELECT v_org,v_new_journal,2,a.id,
+           'Reduce inventory asset to KES 970 for 4,000 ml',0,v_adjustment,v_branch
+      FROM public.chart_of_accounts a WHERE a.organization_id=v_org AND a.code=v_inventory_code;
+    IF (SELECT count(*) FROM public.journal_entry_lines WHERE journal_id=v_new_journal) <> 2
+       OR (SELECT coalesce(sum(debit),0) FROM public.journal_entry_lines WHERE journal_id=v_new_journal) <> v_adjustment
+       OR (SELECT coalesce(sum(credit),0) FROM public.journal_entry_lines WHERE journal_id=v_new_journal) <> v_adjustment THEN
+      RAISE EXCEPTION 'Correcting journal lines failed the balanced two-line check';
+    END IF;
+    UPDATE public.journal_entries
+       SET status='posted',total_debit=v_adjustment,total_credit=v_adjustment,
+           period_id=v_period_id,posted_by=auth.uid(),posted_at=now()
+     WHERE id=v_new_journal AND status='draft';
+    IF NOT EXISTS (SELECT 1 FROM public.journal_entries WHERE id=v_new_journal AND status='posted'
+       AND total_debit=v_adjustment AND total_credit=v_adjustment) THEN
+      RAISE EXCEPTION 'Correcting Finance journal failed final validation';
+    END IF;
 
     UPDATE public.stock_items
        SET average_cost=v_new_cost, last_cost=v_new_cost, purchase_to_base=v_quantity
