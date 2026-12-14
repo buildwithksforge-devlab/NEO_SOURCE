@@ -31,7 +31,7 @@ describe("shared-terminal logout scope", () => {
   });
   it("preserves the existing default account logout behavior", async () => {
     await neoSignOut(null);
-    expect(m.signOut).toHaveBeenCalledWith();
+    expect(m.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(m.replace).toHaveBeenCalledWith("/");
   });
 });

@@ -27,7 +27,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { formatDate, formatDateTime, money, moneyWithCode, titleCase } from "@/lib/pms";
-import { canCheckInReservationStatus } from "@/lib/checkin-lifecycle";
+import { canCheckInReservationStatus, canCheckOutReservationStatus } from "@/lib/checkin-lifecycle";
 import { useReservation, useReservationFolios, useReservationHistory } from "@/lib/pms-data";
 import {
   EmptyState,
@@ -187,7 +187,7 @@ export function ReservationDetail() {
                 <ArrowLeft className="mr-1 size-4" /> All reservations
               </Link>
             </Button>
-            {r.status === "checked-in" ? (
+            {canCheckOutReservationStatus(r.status) ? (
               <>
                 <AssignRoomDialog reservation={r} label="Move room" transfer />
                 <CheckOutDialog reservation={r} />

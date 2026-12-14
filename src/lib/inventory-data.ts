@@ -783,7 +783,7 @@ export function usePostReceipt() {
       if (result["status"] === "pending-finance")
         toast.warning("Delivery posted to stock; Finance accrual still needs attention.");
       else toast.success("Delivery posted to stock.");
-      void invalidateAll("inventory", "procurement");
+      return invalidateAll("inventory", "procurement");
     },
     onError: (e: Error) => toast.error(e.message),
   });
