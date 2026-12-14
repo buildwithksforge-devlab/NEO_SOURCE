@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 const read = (file: string) =>
   readFileSync(`supabase/migrations/${file}`, "utf8").replace(/\r\n/g, "\n");
 function fn(file: string, name: string, tag = "$$") {
@@ -241,12 +242,17 @@ describe("maintenance closure and room release PostgreSQL boundary", () => {
       await db.query<{ count: number }>("SELECT count(*)::int AS count FROM audit_logs")
     ).rows[0]!.count;
     expect(await release()).toMatchObject({ idempotent: true, blocked: false });
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("maintenance room release replay", async () => {
+        expect(await release()).toMatchObject({ idempotent: true, blocked: false });
+      });
+    }
     expect(await state()).toEqual(cleaned);
     expect(
       (await db.query<{ count: number }>("SELECT count(*)::int AS count FROM audit_logs")).rows[0]!
         .count,
     ).toBe(before);
-  });
+  }, workflowBurstEnabled ? workflowBurstTimeoutMs : undefined);
   it("rolls back both the room and hold if its audit fails", async () => {
     await close();
     await db.exec("SELECT set_config('neo.test_audit_failure','yes',false)");

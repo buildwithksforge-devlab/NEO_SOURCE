@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 const id = (value: number) => `10000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const org = id(1), west = id(2), east = id(3), user = id(4), westRoom = id(5), eastRoom = id(6);
@@ -195,10 +196,15 @@ describe("guest operations and worker choices follow the selected property", () 
     expect(first.rows).toEqual([{ saved: expect.objectContaining({ status: "quoted", quoted_amount: 3000 }) }]);
     expect((await submit(west, sharedProduct)).rows).toEqual(first.rows);
     expect((await submit(east, shuttle)).rows).toEqual([{ saved: expect.objectContaining({ status: "quoted", quoted_amount: 25 }) }]);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("guest transport request replay", async () => {
+        expect((await submit(west, sharedProduct)).rows).toEqual(first.rows);
+      });
+    }
     const saved = await db.query("SELECT branch_id, count(*)::int AS requests FROM transport_requests WHERE guest_request_key=$1 GROUP BY branch_id", [requestKey]);
     expect(saved.rows).toHaveLength(2);
     expect(saved.rows).toEqual(expect.arrayContaining([{ branch_id: west, requests: 1 }, { branch_id: east, requests: 1 }]));
-  });
+  }, workflowBurstEnabled ? workflowBurstTimeoutMs : undefined);
 
   it("saves authorized transfer changes once and refuses an out-of-scope driver or re-opening a closed transfer", async () => {
     const request = id(991), otherPropertyRequest = id(992), westRider = id(993), eastRider = id(994);

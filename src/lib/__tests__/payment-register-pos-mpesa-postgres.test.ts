@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 it("counts linked provider collections once and preserves separate money", async () => {
   const db = new PGlite();
@@ -169,7 +170,12 @@ it("counts linked provider collections once and preserves separate money", async
     ]));
     expect(collectionReferences).not.toContain("card-provider");
     expect(collectionReferences).not.toContain("qr-provider");
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("payment register provider-receipt projection", async () => {
+        expect(await list()).toEqual(collectionReferences);
+      });
+    }
   } finally {
     await db.close();
   }
-}, 30_000);
+}, workflowBurstEnabled ? workflowBurstTimeoutMs : 30_000);

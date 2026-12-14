@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 describe("assisted delivery retry PostgreSQL boundary", () => {
   let db: PGlite;
@@ -59,6 +60,43 @@ describe("assisted delivery retry PostgreSQL boundary", () => {
     );
     expect(rows.rows[0]!.count).toBe(1);
   });
+
+  if (workflowBurstEnabled) {
+    it("replays delivery intake in a local workflow burst", async () => {
+      const first = await intake("burst-delivery");
+      await runWorkflowBurst("delivery intake replay", async () => {
+        const result = await intake("burst-delivery");
+        expect(result).toMatchObject({
+          delivery_order_id: first["delivery_order_id"],
+          idempotent: true,
+        });
+      });
+      const { rows } = await db.query(`
+        SELECT (SELECT count(*)::int FROM delivery_orders WHERE id = $1) AS orders,
+               (SELECT count(*)::int FROM intake_audit WHERE id = $1) AS audit_entries
+      `, [first["delivery_order_id"]]);
+      expect(rows).toEqual([{ orders: 1, audit_entries: 1 }]);
+    }, workflowBurstTimeoutMs);
+
+    it("records independent delivery attempts without merging their identities", async () => {
+      const before = (await db.query<{ total: number }>("SELECT count(*)::int AS total FROM delivery_orders")).rows[0];
+      const identities = new Set<unknown>();
+      const attempted = await runWorkflowBurst("independent delivery intake keys", async (index) => {
+        const result = await intake(`independent-burst-${index}`);
+        expect(result["delivery_order_id"]).toEqual(expect.any(String));
+        identities.add(result["delivery_order_id"]);
+      });
+      expect(identities.size).toBe(attempted);
+      const { rows } = await db.query(`
+        SELECT (SELECT count(*)::int FROM delivery_orders) AS orders,
+               (SELECT count(*)::int FROM intake_audit) AS audit_entries
+      `);
+      expect(rows).toEqual([{
+        orders: Number(before?.total) + attempted,
+        audit_entries: Number(before?.total) + attempted,
+      }]);
+    }, workflowBurstTimeoutMs);
+  }
   it("allows a fresh business identity for a genuinely new order", async () => {
     expect((await intake("fresh-1"))["delivery_order_id"]).not.toBe(
       (await intake("fresh-2"))["delivery_order_id"],

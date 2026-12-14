@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 it("reports the sold line's active ticket and retains captured station requirements when present", async () => {
   const db = new PGlite();
@@ -49,6 +50,14 @@ it("reports the sold line's active ticket and retains captured station requireme
     expect((await read()).rows).toMatchObject([{ coverage: { items: [{
       required_station_ids: expect.arrayContaining([bar, kitchen]),
     }] } }]);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("POS station-coverage read", async () => {
+        expect((await read()).rows).toMatchObject([{ coverage: { items: [{
+          required_station_ids: expect.arrayContaining([bar, kitchen]),
+          production_tasks: [{ station_name: "TEST Bar", status: "served", ticket_id: original }],
+        }] } }]);
+      });
+    }
     await db.query("UPDATE pos_orders SET waiter_id = NULL");
     await expect(read()).rejects.toThrow("outside authorised access");
     await db.exec("SET ROLE anon");
@@ -56,4 +65,4 @@ it("reports the sold line's active ticket and retains captured station requireme
   } finally {
     await db.close();
   }
-}, 60_000);
+}, workflowBurstEnabled ? workflowBurstTimeoutMs : 60_000);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 const migration = readFileSync(
   "supabase/migrations/20261207153000_cashier_event_bill_collection.sql",
@@ -83,6 +84,11 @@ it("opens only the cashier's scoped event balance while preserving the booking a
     await expect(collect(bill, 75)).resolves.toEqual({ ok: true });
     await expect(collect(bill, 75, "payment", "card")).resolves.toEqual({ ok: true });
     await expect(collect(bill, 76)).resolves.toMatchObject({ ok: false, reason: "amount_above_balance" });
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("event collection above-balance refusal", async () => {
+        expect(await collect(bill, 76)).toMatchObject({ ok: false, reason: "amount_above_balance" });
+      });
+    }
     await expect(collect(outsideBill, 10)).rejects.toThrow("Event property denied");
     await expect(collect(bill, 10, "deposit")).rejects.toThrow("Event collection denied");
     await expect(collect(bill, 10, "payment", "mpesa")).rejects.toThrow("Event collection denied");
@@ -94,4 +100,4 @@ it("opens only the cashier's scoped event balance while preserving the booking a
   } finally {
     await db.close();
   }
-}, 30_000);
+}, workflowBurstEnabled ? workflowBurstTimeoutMs : 30_000);

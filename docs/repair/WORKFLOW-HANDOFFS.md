@@ -2,6 +2,60 @@
 
 Checkpoint for 12 December 2026. The [active queue](ACTIVE-EXECUTION-QUEUE.md) records the sign-off evidence. The [workflow register](SYSTEM-WORKFLOW-QUEUE.json) tracks all 34 workflows.
 
+## Daily operating chains and capacity · 14 December 2026
+
+| Work | Day-to-day flow and handoff | What to verify under load |
+| --- | --- | --- |
+| Shift opening and workspace setup · WF01–03 | Sign in → resolve staff profile and approved role → select workspace, property and station → load work queue, open till where applicable and apply the property's business date, tax and pricing. | Measure Auth, profile, effective access, settings, properties and first usable screen separately. Test a cold session, a returning session, a group switch and many staff on one shared network. Verify the destination scope after reports, screens and actions reopen. |
+| Rooms and folios · WF13–18 | Guest or Reception checks availability and gets a quote → reservation and deposit → room assignment and check-in → room nights and extra charges → payment, refund or authorized credit → checkout. Corporate and group work adds routing and separate folios. | Race two bookings for the same room and dates. Replay deposit, nightly charge and checkout actions. Match folio debits, credits and receipts. Keep group allocations and live provider settlement independently evidenced. |
+| Cleaning, laundry and engineering · WF16, WF19–20 | Checkout creates assigned cleaning → inspection → sellable room. Maintenance can hold a room until repair and independent verification. Guest laundry returns to the correct guest and folio. Hotel linen goes through issue, return and rewash. | Check that simultaneous updates leave one cleaning task and retain a maintenance hold until release. Measure task and notification arrival. Trace issued parts, linen and guest charges against the correct property. |
+| Selling, stations and stock · WF09–11, WF24–25 | Published menu, measured recipes and store mapping → order → Kitchen, Bar, Coffee or Pastry queue → prepare and serve → stock movement at the configured stage → cashier receipt, journals, print or reprint. | Measure menu reads apart from order writes, PIN entry and station updates. Run both the last-portion race and many independent items and stores. Verify replay leaves one ticket per required station, one deduction and one linked receipt per successful payment. |
+| Supplies and supplier settlement · WF04–08, WF33 | Reorder or requisition → Stores approval, issue or shortage → RFQ and supplier quote → approved LPO → count and review → accepted GRN, lot and valuation → three-way invoice match → approved settlement. | Use independent readers and approvers. Race duplicate receipt and invoice submissions, exercise shortages and reject quantities, and reconcile the accepted stock, supplier balance and posting after retries. |
+| Guest, Delivery and Transport · WF12, WF27, WF32, WF34 | Guest opens the property's app → books or orders using published prices and availability → receives confirmation → staff fulfils → pickup, room or rider handoff → proof, remittance, refund or folio as applicable. Transport links vehicle, driver, trip and cost. | Separate browsing from checkout and account creation. Test property isolation, rider assignment, weak connection, proof upload and callback replay. Measure station updates and rider delivery propagation end to end. |
+| Sales, Marketing and Events · WF21, WF26, WF31 | Consent and enquiry → offer or event quote → contract and deposit → banquet order → department readiness, stores and catering → delivery → final invoice, payment and follow-up. | Check that consent changes apply before dispatch. Test simultaneous readiness updates by separate teams and a reconnect after submission. Check each team's saved state against the event and final balance. |
+| Cashier, Finance and management · WF11, WF23, WF29 | Restaurant, folio, event or delivery bill → confirmed collection → receipt and till → posted journals, AR/AP and cashbook → reconciliation, reports and business-day close. Provider payouts reconcile to clearing and the bank. | Burst one bill with repeated callbacks and many independent bills with distinct references. Require one posting and receipt per confirmed payment, no unpaid bill marked paid, balanced journals and reconciled clearing. Measure finance reports while sales continue. |
+| HR, Security, approvals and operations · WF22, WF26, WF28, WF30 | Staffing, attendance and leave → payroll approval, payout and journal. Visitor, lost-property or incident intake → custody, assignment, escalation and handover. Scheduled checks → alert, defect, retest and recovery. | Exercise roles, shift handover, attendance bursts, duplicate approval and alert delay. Keep payroll and incident data scoped. Prove actual notification delivery and restore separately. |
+
+The isolated rerun passed 1,069 workflow assertions, 27 readiness checks and 106 additional POS, stock and Finance assertions. Deployed acceptance stays open where the register calls for a saved linked run. The earlier Mawimbi Guinness sale demonstrated the Bar sale. The mixed Kitchen, Bar and Coffee bill and the linked supplier settlement still need their own deployed evidence.
+
+Group selection is saved on the staff account. Include a second device on the same account when testing a group change. Check the effective access, profile, property list, settings and first usable screen after the access refresh.
+
+| Capacity evidence | Result and remaining measurement |
+| --- | --- |
+| 10,001 catalogue reads | All returned the expected row on one local PGlite connection. The queue drained in 65.6 seconds, with 61.8 seconds at p95. Deployed menu traffic with independent browser sessions, images and real network latency remains unmeasured. |
+| 100,001 stock deductions | A local movement-engine run across 1,000 SKUs took 113.9 seconds, about 878 deductions per second. The ledger and balances matched, 1,000 retries added no movements and the next deduction at zero was refused. The isolated run missed the 60-second target. Separate database sessions competing for the same item and sustained traffic across properties require their own run. |
+| 10,001 interactive requests | The isolated admission fixture accepted 300 same-IP interactive requests and rejected the rest with retry responses. Provider callbacks use a separate path. Measure admission and legitimate work completion separately, including a hotel's shared internet connection. |
+| 10,000 cold staff sessions | A cold boot requests a staff profile and an access contract even before settings, properties and screen data. The workspace repair removes the settings loader's independent profile lookup and duplicate startup hydration. Throughput for 10,000 genuine staff sessions remains unmeasured. |
+
+For a representative mixed burst, start with 6,000 menu opens, 1,200 staff workspace opens or switches, 1,000 PIN or station actions, 900 POS actions, 400 room or folio operations, 250 payment events, 150 stock or procurement actions and 100 reports. Run separate sustained and same-record contention cases. In an isolated deployment, retain attempted, admitted, successful, rate-limited and timed-out counts, p50/p95/p99 for each action, database pool and lock waits, realtime lag and reconciled balances. Repeat with many properties and with a single busy property.
+
+### Local workflow bursts
+
+The opt-in tests use `NEO_LOCAL_WORKFLOW_BURST=1` with the existing Vitest fixtures. Each scenario offers 10,001 calls together to a queue, dispatches at most 128 calls at a time and uses a single isolated database connection. The p95 figures include waiting in that queue. Several fixture suites ran in parallel on the same workstation. These measurements cover selected database actions, replay and scope safeguards. Full browser journeys, provider callbacks, real login, multi-session contention and deployed throughput require their own evidence.
+
+| Action | Correct results | Queue p95 |
+| --- | ---: | ---: |
+| Front Office checkout replay with one recorded workflow and audit trail | 10,001 | 35.4 s |
+| Supplier settlement replay with the original liability and journal evidence | 10,001 | 62.7 s |
+| Receiving GRN replay with one accepted stock movement and accrual | 10,001 | 30.1 s |
+| Guest transport request replay with stable property and request identity | 10,001 | 33.7 s |
+| Delivery intake retry wrapper with one order and one audit entry | 10,001 | 48.9 s |
+| Delivery intake wrapper with distinct request keys and one order and audit entry per key | 10,001 | 45.1 s |
+| Cashier reconciliation read with the same three receipts and shift count | 10,001 | 76.2 s |
+| POS production coverage read with the same required stations and ticket | 10,001 | 75.4 s |
+| Payment Register read with the same provider and receipt deduplication | 10,001 | 93.6 s |
+| Maintenance release replay with no extra audit entry or room-state change | 10,001 | 31.6 s |
+| Guest laundry intake replay with the original order and audit | 10,001 | 31.4 s |
+| Event collection refusal above the open balance | 10,001 | 24.1 s |
+| Payroll posting replay with one saved journal | 10,001 | 56.7 s |
+| Selected staff duty lookup with the same role, property and station | 10,001 | 145.4 s |
+
+The staff fixture's heavier access query combined role, station, department, permission, fingerprint and snapshot checks. Its 10,001-call run hit the five-minute test deadline. The narrower selected-duty lookup completed in 151.8 seconds. Full staff access under load stays open.
+
+The current workspace selector shows a retry if memberships fail to load and gives feedback if a switch cannot be confirmed. The retry control stays disabled while it is fetching. The two reported production fetch errors still need their screen, action and error text to identify the affected route.
+
+The workflow rerun passed 1,069 assertions and 27 readiness checks. The workspace recovery, navigation and role tests passed, as did TypeScript and a fresh SSR smoke build. The full offline rerun recorded 7,174 passed assertions, zero failed assertions and 155 skips. Vitest exited nonzero after an internal worker-update timeout, so the overall gate stays open.
+
 ```mermaid
 flowchart LR
     A[Signup] --> B[Email verification and session]

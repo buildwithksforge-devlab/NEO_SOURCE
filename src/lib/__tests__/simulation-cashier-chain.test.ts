@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Recorder } from "@/lib/simulation/harness.server";
 import { suiteFinanceControls } from "@/lib/simulation/suites-extended.server";
 import { suiteRestaurantKitchen, type SuiteContext } from "@/lib/simulation/suites.server";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 const receiptIds = {
   linkedCollectionShiftId: "till",
@@ -253,7 +254,12 @@ it("uses the migration SQL to close a shift with POS, folio and event cash", asy
     expect(rows[0]?.result).toHaveProperty("folio_receipts.length", 2);
     await expect(close(999)).rejects.toThrow("Shift is already closed");
     expect((await reconcile()).rows).toEqual(rows);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("cashier shift reconciliation read", async () => {
+        expect((await reconcile()).rows).toEqual(rows);
+      });
+    }
   } finally {
     await db.close();
   }
-}, 30_000);
+}, workflowBurstEnabled ? workflowBurstTimeoutMs : 30_000);

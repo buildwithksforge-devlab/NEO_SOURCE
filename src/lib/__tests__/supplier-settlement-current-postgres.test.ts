@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 const read = (path: string) => readFileSync(path,"utf8");
 const fn = (path: string,name: string) => read(path).match(new RegExp(`CREATE OR REPLACE FUNCTION public\\.${name}\\([\\s\\S]*?\\$function\\$\\s*;`))![0];
 const matchingSource = "supabase/migrations/20261115020000_supplier_matching_quantity_parity.sql";
@@ -472,6 +473,21 @@ describe("current supplier settlement with actual payable and GL posting", () =>
 
     `)).rows[0];
 
+  }
+
+  if (workflowBurstEnabled) {
+    it("replays supplier settlement in a local workflow burst", async () => {
+      await prepareInvoice();
+      await createPayment(paymentOne, 464, "BANK-TEST-BURST");
+      await releasePayment(paymentOne);
+      expect(await advance(paymentOne, "settle")).toMatchObject({ ok: true });
+      const posted = await journalCount();
+      await runWorkflowBurst("supplier settlement replay", async () => {
+        expect(await advance(paymentOne, "settle")).toMatchObject({ ok: true, idempotent: true });
+      });
+      expect(await invoicePosition()).toEqual({ status: "paid", paid: 464 });
+      expect(await journalCount()).toBe(posted);
+    }, workflowBurstTimeoutMs);
   }
 
   it("settles partial and final payments through actual GL posting",async()=>{

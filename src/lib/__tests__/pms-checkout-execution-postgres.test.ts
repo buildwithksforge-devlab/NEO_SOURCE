@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 const org = "00000000-0000-4000-8000-000000000101";
 const branch = "00000000-0000-4000-8000-000000000102";
@@ -458,4 +459,18 @@ describe("Real PostgreSQL checkout execution and rollback", () => {
 
     expect(await snapshot()).toEqual(before);
   });
+
+  if (workflowBurstEnabled) {
+    it("replays checkout in a local workflow burst", async () => {
+      await collect(12000);
+      const first = await checkOut();
+      expect(first.rows[0]?.result).toMatchObject({ ok: true });
+      const before = await snapshot();
+      await runWorkflowBurst("front-office checkout replay", async () => {
+        const response = await checkOut();
+        expect(response.rows[0]?.result).toMatchObject({ idempotent: true });
+      });
+      expect(await snapshot()).toEqual(before);
+    }, workflowBurstTimeoutMs);
+  }
 });

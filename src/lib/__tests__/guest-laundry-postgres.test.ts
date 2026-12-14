@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 const read = (name: string) =>
   readFileSync(`supabase/migrations/${name}`, "utf8")
     .replace(/^\uFEFF/, "")
@@ -192,9 +193,14 @@ describe("guest laundry atomic intake and first folio posting", () => {
     const again = await intake();
     expect(again["order_id"]).toBe(first["order_id"]);
     expect(again["idempotent"]).toBe(true);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("guest laundry intake replay", async () => {
+        expect(await intake()).toMatchObject({ order_id: first["order_id"], idempotent: true });
+      });
+    }
     expect(await count("guest_laundry_orders")).toBe(1);
     expect(await count("audit_logs")).toBe(1);
-  });
+  }, workflowBurstEnabled ? workflowBurstTimeoutMs : undefined);
   it("uses a fresh identity for a separate identical business order", async () => {
     expect((await intake("fresh-1"))["order_id"]).not.toBe((await intake("fresh-2"))["order_id"]);
   });

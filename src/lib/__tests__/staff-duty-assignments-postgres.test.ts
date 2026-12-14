@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 it("saves additional roles with separate station scopes and keeps effective access unchanged", async () => {
   const db = new PGlite();
@@ -218,6 +219,13 @@ it("saves additional roles with separate station scopes and keeps effective acce
       .toEqual([{ dept: delivery, inherited: false, other_user: true, other_workspace: false }]);
     await session(id(20));
     expect((await context()).rows).toMatchObject([{ context: { mode: "duty", role_id: chef } }]);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("selected staff duty context read", async () => {
+        expect((await context()).rows).toMatchObject([{ context: {
+          mode: "duty", role_id: chef, department_id: kitchen, branch_id: hotel, station_ids: [grill],
+        } }]);
+      });
+    }
     await db.exec(`UPDATE neo_staff_duties SET revision=gen_random_uuid() WHERE id='${chefDuty}'`);
     expect((await context()).rows).toEqual([{ context: { mode: "unavailable" } }]);
     expect((await access()).rows).toMatchObject([{ roles: [], departments: [], stations: [], kitchen: false,
@@ -270,4 +278,4 @@ it("saves additional roles with separate station scopes and keeps effective acce
   } finally {
     await db.close();
   }
-}, 60_000);
+}, workflowBurstEnabled ? workflowBurstTimeoutMs : 60_000);
