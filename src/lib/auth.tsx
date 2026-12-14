@@ -175,6 +175,7 @@ const TENANT_CACHE_PREFIXES = ["neo.tenant", "neo.branch", "neo.brand", "neo.wor
 
 type EffectiveAccess = {
   user_id: string | null;
+  profile_id?: string | null;
   account_type: string | null;
   account_status: string | null;
   organization_id: string | null;
@@ -207,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [confirmedOrganizationId, setConfirmedOrganizationId] = useState<string | null>(null);
   const [roleNames, setRoleNames] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
@@ -233,6 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Wipe every trace of the previous account before another one is resolved. */
   const clearWorkspaceState = useCallback(() => {
     setProfile(null);
+    setConfirmedOrganizationId(null);
     setRoleNames([]);
     setPermissions(new Set());
     setIsAdmin(false);
@@ -296,6 +299,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       individualDenials: (a.individual_denials ?? []).length,
     });
     setAccessLoaded(true);
+    setConfirmedOrganizationId(a.organization_id);
     permissionVersion.current = a.access_version ?? null;
     setCanRecoverWorkspace(Boolean(a.recoverable));
 
@@ -423,13 +427,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let resolvedAccess: EffectiveAccess | undefined;
       const [{ data: prof, error: profileError }] = await Promise.all([
         retryStartupRead((signal) =>
-          withStartupDeadline(supabase.from("profiles").select("*").eq("id", activeUser.id)
+          withStartupDeadline(supabase.from("profiles")
+            .select("id,organization_id,active_organization_id,full_name,staff_id,email,phone,avatar_url,branch_id,department_id,job_title,employment_status,account_status,must_change_password,last_login_at,created_at,updated_at")
+            .eq("id", activeUser.id)
             .abortSignal(signal).maybeSingle(), STAFF_READ_DEADLINE_MS + 1_000),
         ),
         loadAccess(activeUser.id, (result) => { resolvedAccess = result; }),
       ]);
       if (activeUserId.current !== activeUser.id) return;
       if (profileError) {
+        // The effective-access resolver reads the staff record itself. A
+        // failed details query can be tolerated when that server response has
+        // positively verified this exact profile, workspace and staff grants.
+        const org = resolvedAccess?.organization_id;
+        if (org && resolvedAccess?.state === "ready"
+          && resolvedAccess.account_type === "staff" && resolvedAccess.user_id === activeUser.id
+          && resolvedAccess.profile_id === activeUser.id) {
+          const previousOrg = recallOrganizationId(activeUser.id);
+          if (previousOrg && previousOrg !== org) {
+            clearWorkspaceState();
+            writeCachedAccess(activeUser.id, resolvedAccess.access_version, resolvedAccess);
+          }
+          rememberOrganizationId(activeUser.id, org);
+          setProfile(null);
+          applyAccess(resolvedAccess);
+          return;
+        }
         setPhase("error");
         setPhaseDetail("Your staff profile could not be loaded. Try again to open your workspace.");
         return;
@@ -762,7 +785,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The group being worked in. A person with one membership is unaffected;
       // a multi-group member follows their selected workspace, exactly as the
       // database access rules resolve it.
-      organizationId: profile?.active_organization_id ?? profile?.organization_id ?? null,
+      organizationId: profile?.active_organization_id ?? profile?.organization_id ?? confirmedOrganizationId,
       roleNames,
       permissions,
       permissionsLoaded,
@@ -792,6 +815,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       phaseDetail,
       session,
       profile,
+      confirmedOrganizationId,
       roleNames,
       permissions,
       permissionsLoaded,

@@ -64,10 +64,13 @@ function SharedScreen() {
   const [message, setMessage] = useState("");
   const [station, setStation] = useState("all");
   const [entryPin, setEntryPin] = useState("");
+  const [pollOffset] = useState(() => Math.floor(Math.random() * 2_000));
   const panel = useRef<HTMLDivElement>(null);
   const entry = useQuery({
-    queryKey: ["shared-production-entry"], queryFn: () => sharedDisplayEntry(token),
-    enabled: Boolean(token), retry: false, gcTime: 0, refetchInterval: 5000,
+    queryKey: ["shared-production-entry"],
+    queryFn: ({ signal }) => sharedDisplayEntry(token, undefined, signal),
+    enabled: Boolean(token), retry: false, gcTime: 0,
+    refetchInterval: (query) => (query.state.data?.ready ? 15_000 : 5_000) + pollOffset,
   });
   const enter = useMutation({
     mutationFn: async () => {
@@ -82,13 +85,13 @@ function SharedScreen() {
   });
   const snapshot = useQuery({
     queryKey: ["shared-production-display"],
-    queryFn: () => readSharedDisplay(token),
+    queryFn: ({ signal }) => readSharedDisplay(token, signal),
     enabled: entry.data?.ready === true && !entry.isError,
     retry: false,
     gcTime: 0,
     // Keep retrying after transient network/server failures. Stopping polling on
     // the first error stranded an otherwise active station until manual refresh.
-    refetchInterval: 5000,
+    refetchInterval: 5_000 + pollOffset,
     refetchOnWindowFocus: true,
   });
   useEffect(() => {
