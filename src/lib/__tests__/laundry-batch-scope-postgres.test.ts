@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const [org, property, otherProperty, batch, otherBatch, worker, otherWorker, first, second] =
-  Array.from({ length: 9 }, (_, index) => id(index + 1));
+  [id(1), id(2), id(3), id(4), id(5), id(6), id(7), id(8), id(9)] as const;
 
 describe("laundry assignment and linen handback database boundary", () => {
   let db: PGlite;

@@ -16,6 +16,8 @@ This pass follows the primary workflows and their existing test fixtures. The re
 
 Mawimbi's public app entry pages responded on the current Cloudflare build. Concurrent stock-aware reads for Delivery, Pickup and Room Service timed out with `57014`. Sequential reads recovered. The catalogue took 234–423 ms and stock-aware reads took 1.76–2.00 seconds from this machine. Guest ordering now loads lightweight catalogues and checks stock only for the chosen channel. Delivery shows the catalogue while the chosen channel's stock read runs. Checkout retains its database stock check. Repeat device timings after release and measure concurrent public traffic separately.
 
+**Shift traffic and stock contention.** POS now reuses the property and channel's last availability read for up to five seconds within the same signed-in browser. Staff who cannot add items do not start the stock poll. A fresh send still uses the existing database stock and commitment checks. The 10,001-check fixture measures same-browser request reuse. The separate admission fixture measures the shared 300-per-minute burst limit for PIN and server actions from one IP. This can affect workers behind a shared hotel network and needs a shift test. Keep distinct-worker load, WebSocket delivery, and 100,001 stock operations per minute as unverified capacity targets. Run separate final-portion and many-property stock workloads against a non-production database and reconcile orders, stock movements and journals after replay.
+
 The live phase still requires the role and notification walkthrough, provider confirmation, and signed-in timing on devices. The protected release continues to depend on verifying the matching Horizon Simulation runner.
 
 ## Current checkpoint — 13 December 2026

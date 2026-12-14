@@ -297,7 +297,8 @@ function OrderTerminal() {
   const { can } = useAuth();
   const order = usePosOrder(id);
   useRefreshBillTotalsOnOpen(id);
-  const stockOut = usePosStockAvailability(order.data?.branch_id, order.data?.order_type);
+  const mayAddItems = can("pos", "orders.create");
+  const stockOut = usePosStockAvailability(order.data?.branch_id, order.data?.order_type, mayAddItems);
   const [stockIssue, setStockIssue] = useState<string | null>(null);
   const removeDraftOrder = useRemoveDraftOrder();
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -602,7 +603,7 @@ function OrderTerminal() {
                         name={m.name}
                         onUnavailable={(reason) => setStockIssue(`${m.name}: ${reason}`)}
                         disabled={
-                          !can("pos", "orders.create") ||
+                          !mayAddItems ||
                           m.publish_status !== "published"
                         }
                         unavailableReason={

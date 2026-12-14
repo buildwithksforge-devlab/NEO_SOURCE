@@ -30,14 +30,15 @@ import { savePosItemSelection } from "@/lib/pos-item-selection";
 import { serveOrderProductionItem } from "@/lib/order-production-coverage";
 
 /** Advisory only: the database stock gate still validates quantities when sending. */
-export function usePosStockAvailability(branchId: string | null | undefined, channel?: string) {
-  const { organizationId } = useAuth();
+export function usePosStockAvailability(branchId: string | null | undefined, channel?: string, allowed = true) {
+  const { organizationId, user } = useAuth();
   const cache = useQueryClient();
   const options = {
-    queryKey: ["pos", "stock-availability", organizationId, branchId ?? "none", channel ?? "none"],
-    enabled: Boolean(organizationId && branchId),
+    queryKey: ["pos", "stock-availability", organizationId, user?.id, branchId ?? "none", channel ?? "none"],
+    enabled: Boolean(allowed && organizationId && user?.id && branchId),
     staleTime: 5_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       type Availability = { menu_item_id: string; available: boolean; reason: string | null }[];
       const { data, error } = await guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
@@ -57,8 +58,12 @@ export function usePosStockAvailability(branchId: string | null | undefined, cha
   const query = useQuery(options);
   return {
     ...query,
-    checkItem: async (id: string) =>
-      (await cache.fetchQuery({ ...options, staleTime: 0 })).get(id) ?? null,
+    checkItem: async (id: string) => {
+      if (!options.enabled) throw new Error("Stock is unavailable for this order's property or access.");
+      // An availability read checks the whole menu. Reuse a fresh result for
+      // another click in the same session; the send command checks actual stock.
+      return (await cache.fetchQuery(options)).get(id) ?? null;
+    },
   };
 }
 
