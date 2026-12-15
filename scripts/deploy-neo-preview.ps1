@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) {
 # Build fresh application.
 Write-Host "`nBuilding NEØ..." -ForegroundColor Yellow
 
-Invoke-NeoNode -Entry $viteEntry -Arguments @("build")
+Invoke-NeoNode -Entry $viteEntry -Arguments @("build", "--configLoader", "runner")
 
 if ($LASTEXITCODE -ne 0) {
     throw "Build failed. Deployment cancelled."
