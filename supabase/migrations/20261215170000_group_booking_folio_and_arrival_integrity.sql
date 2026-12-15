@@ -218,18 +218,19 @@ CREATE POLICY staff_update_group_room_blocks ON public.group_room_blocks FOR UPD
     AND EXISTS (SELECT 1 FROM public.group_bookings g WHERE g.id=group_room_blocks.group_booking_id
       AND g.organization_id=group_room_blocks.organization_id AND g.branch_id=ANY(public.current_branch_ids())));
 
--- Extend the existing guarded group creator with account, plans, and folio mode.
+-- Replace the guarded group creator with account, plans, and folio mode. Some
+-- managed tenants are missing this RPC entirely; when present, require the
+-- reviewed property and audit guards before replacing it.
 DO $creator_baseline$
 DECLARE d text;
 BEGIN
-  IF to_regprocedure('public.pms_group_create(jsonb)') IS NULL THEN
-    RAISE EXCEPTION 'Group creator is not installed';
-  END IF;
-  d := pg_get_functiondef(to_regprocedure('public.pms_group_create(jsonb)'));
-  IF d NOT LIKE '%current_branch_ids()%'
-     OR d NOT LIKE '%groups%create%'
-     OR d NOT LIKE '%group_block_events%' THEN
-    RAISE EXCEPTION 'Installed group creator differs from the reviewed guarded workflow';
+  IF to_regprocedure('public.pms_group_create(jsonb)') IS NOT NULL THEN
+    d := pg_get_functiondef(to_regprocedure('public.pms_group_create(jsonb)'));
+    IF d NOT LIKE '%current_branch_ids()%'
+       OR d NOT LIKE '%groups%create%'
+       OR d NOT LIKE '%group_block_events%' THEN
+      RAISE EXCEPTION 'Installed group creator differs from the reviewed guarded workflow';
+    END IF;
   END IF;
 END;
 $creator_baseline$;
@@ -327,14 +328,13 @@ GRANT EXECUTE ON FUNCTION public.pms_group_create(jsonb) TO authenticated, servi
 DO $convert_baseline$
 DECLARE d text;
 BEGIN
-  IF to_regprocedure('public.pms_group_convert_rooming(uuid,uuid)') IS NULL THEN
-    RAISE EXCEPTION 'Rooming-list conversion is not installed';
-  END IF;
-  d := pg_get_functiondef(to_regprocedure('public.pms_group_convert_rooming(uuid,uuid)'));
-  IF d NOT LIKE '%rooming:%'
-     OR d NOT LIKE '%rooms_picked_up%'
-     OR d NOT LIKE '%group_bookings%' THEN
-    RAISE EXCEPTION 'Installed rooming converter differs from the reviewed workflow';
+  IF to_regprocedure('public.pms_group_convert_rooming(uuid,uuid)') IS NOT NULL THEN
+    d := pg_get_functiondef(to_regprocedure('public.pms_group_convert_rooming(uuid,uuid)'));
+    IF d NOT LIKE '%rooming:%'
+       OR d NOT LIKE '%rooms_picked_up%'
+       OR d NOT LIKE '%group_bookings%' THEN
+      RAISE EXCEPTION 'Installed rooming converter differs from the reviewed guarded workflow';
+    END IF;
   END IF;
 END;
 $convert_baseline$;

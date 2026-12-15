@@ -25,6 +25,7 @@ for(const [name,body,expected] of [
  const result=await fetch(`${origin}/rest/v1/rpc/${name}`,{method:"POST",headers,body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(15000)});
  if(!result.ok||JSON.stringify(await result.json())!==expected)throw Error(`Public app routine installation check failed for ${name}`);
 }
+const missingRoutines=[];
 for(const [name,body] of [
  ["neo_recipe_sheet_save",{_recipe:{},_components:[],_attempt:null}],
  ["neo_finance_set_restaurant_revenue_account",{_account:uuid}],
@@ -69,5 +70,6 @@ for(const [name,body] of [
  const result=await fetch(`${origin}/rest/v1/rpc/${name}`,{method:"POST",headers,body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(15000)});
  let code=null;try{code=(await result.json()).code??null;}catch{}
  console.log(JSON.stringify({routine:name,status:result.status,code}));
- if(![401,403].includes(result.status)||code!=="42501")throw Error(`Required ${name} installation/permission check failed; do not deploy the matching client`);
+ if(![401,403].includes(result.status)||code!=="42501")missingRoutines.push(`${name} (${result.status}${code?`, ${code}`:""})`);
 }
+if(missingRoutines.length)throw Error(`Required database routines are missing or have unsafe grants; do not deploy the matching client:\n${missingRoutines.join("\n")}`);
