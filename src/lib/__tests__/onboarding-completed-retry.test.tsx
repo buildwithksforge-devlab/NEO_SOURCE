@@ -65,6 +65,20 @@ describe("operational import recovery after a lost completion response", () => {
         },
         error: null,
       });
+      if (domain === "opening_stock") {
+        rpc.mockImplementation(async (_client, routine) => {
+          if (routine === "neo_inventory_import_preflight") {
+            return {
+              data: { ok: true, checked: 0, blocker_count: 0, blockers: [], read_only: true },
+              error: null,
+            };
+          }
+          return {
+            data: { imported: 2, failed: 0, remaining: 0, next_row: 0, more: false },
+            error: null,
+          };
+        });
+      }
       const client = new QueryClient({
         defaultOptions: { mutations: { retry: false } },
       });
@@ -80,9 +94,19 @@ describe("operational import recovery after a lost completion response", () => {
           }),
         ).toMatchObject({ imported: 2, failed: 0 });
       });
-      expect(rpc).toHaveBeenCalledTimes(1);
-      expect(rpc.mock.calls[0]![1]).toBe(command);
-      expect(rpc.mock.calls[0]![2]).toEqual({ _batch: "batch", _after: 0 });
+      if (domain === "opening_stock") {
+        expect(rpc).toHaveBeenNthCalledWith(1, expect.anything(), "neo_inventory_import_preflight", {
+          _batch: "batch",
+        });
+        expect(rpc).toHaveBeenNthCalledWith(2, expect.anything(), command, {
+          _batch: "batch",
+          _after: 0,
+        });
+      } else {
+        expect(rpc).toHaveBeenCalledTimes(1);
+        expect(rpc.mock.calls[0]![1]).toBe(command);
+        expect(rpc.mock.calls[0]![2]).toEqual({ _batch: "batch", _after: 0 });
+      }
     },
   );
 });
