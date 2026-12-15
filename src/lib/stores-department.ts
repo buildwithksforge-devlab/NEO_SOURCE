@@ -840,3 +840,49 @@ export function useDecideStockAdjustment() {
     onError: (e: Error) => toast.error(e.message),
   });
 }
+
+/** Exact Owner-only physical count correction; the database creates the stock movement and audit record. */
+export function useOwnerStockCorrection() {
+  const invalidate = useStoresInvalidate();
+  return useMutation({
+    mutationFn: async (input: {
+      locationId: string;
+      itemId: string;
+      counted: number;
+      unit: string;
+      reason: string;
+      attemptId: string;
+    }) => {
+      if (!Number.isFinite(input.counted) || input.counted < 0) {
+        throw new Error("Enter a finite physical count of zero or more.");
+      }
+      if (input.reason.trim().length < 10) {
+        throw new Error("Explain the physical count difference in at least 10 characters.");
+      }
+      const { data, error } = await guardedRpc(db, "neo_owner_stock_correct", {
+        _location: input.locationId,
+        _item: input.itemId,
+        _counted: input.counted,
+        _unit: input.unit,
+        _reason: input.reason.trim(),
+        _attempt: input.attemptId,
+      });
+      if (error) throw new Error(error.message);
+      const result = (data ?? {}) as StoresRow;
+      if (result["ok"] !== true || result["unit"] !== input.unit) {
+        throw new Error("The database did not confirm the stock correction.");
+      }
+      return result;
+    },
+    onSuccess: (result) => {
+      const refresh = invalidate();
+      toast.success(
+        result["no_change"] === true
+          ? "Count confirmed. The ledger already matched; no stock movement was needed."
+          : "Owner stock correction recorded in the movement ledger and audit trail.",
+      );
+      return refresh;
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+}

@@ -163,7 +163,12 @@ async function smokeRoutes() {
 async function main() {
   if (!SKIP_BUILD) {
     console.log("→ production build");
-    await run(process.execPath, [path.join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build"]);
+    await run(process.execPath, [
+      path.join(ROOT, "node_modules", "vite", "bin", "vite.js"),
+      "build",
+      "--configLoader",
+      "runner",
+    ]);
   }
 
   console.log("→ scanning bundles for ESM/CommonJS interop crashes");

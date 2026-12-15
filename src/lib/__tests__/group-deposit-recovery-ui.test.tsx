@@ -12,8 +12,11 @@ vi.mock("@/lib/auth", () => ({ useAuth: () => ({ can: () => true, isAdmin: false
 vi.mock("@/lib/branches", () => ({ useBranchScope: () => ({ branches: [] }) }));
 vi.mock("@/lib/frontdesk-ops", () => ({
   useGroupBooking: () => ({ data: { branch_id: "property", master_folio_id: "master", status: "closed" } }),
+  useRoomingList: () => ({ data: [], isLoading: false }),
   useGroupMasterFolio: useMaster,
   useRecordGroupDeposit: () => ({ mutate, isPending: false }),
+  useEnsureGroupMasterFolio: () => ({ mutate: vi.fn(), isPending: false }),
+  useConsolidateGroupFolios: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 afterEach(() => {

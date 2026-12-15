@@ -49,12 +49,12 @@ export function useRooms() {
   });
 }
 
-export function useMealPlans() {
+export function useMealPlans(enabled = true) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   return useQuery({
     queryKey: ["pms", "meal-plans", organizationId, filterKey],
-    enabled: Boolean(organizationId),
+      enabled: Boolean(organizationId && enabled),
     queryFn: async () => {
       const { data, error } = await applyTo(supabase.from("meal_plans").select("*"), "meal_plans").order("code");
       if (error) throw error;
@@ -63,12 +63,12 @@ export function useMealPlans() {
   });
 }
 
-export function useRatePlans() {
+export function useRatePlans(enabled = true) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   return useQuery({
     queryKey: ["pms", "rate-plans", organizationId, filterKey],
-    enabled: Boolean(organizationId),
+      enabled: Boolean(organizationId && enabled),
     queryFn: async () => {
       const { data, error } = await applyTo(supabase.from("rate_plans").select("*, room_types(name), meal_plans(code, name)"), "rate_plans")
         .order("name");

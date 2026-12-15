@@ -33,6 +33,27 @@ export type BatchRow = Record<string, unknown>;
 
 const KEY = ["onboarding"] as const;
 
+async function assertOpeningStockPreflight(batchId: string) {
+  const { data, error } = await guardedRpc(db, "neo_inventory_import_preflight", {
+    _batch: batchId,
+  } as never);
+  if (error) throw new Error(`Live opening-stock preflight failed: ${error.message}`);
+  const result = (data ?? {}) as {
+    ok?: boolean;
+    blocker_count?: number;
+    blockers?: { row_number?: number; message?: string }[];
+  };
+  if (result.ok !== true) {
+    const blockers = result.blockers ?? [];
+    const examples = blockers.slice(0, 3).map((entry) =>
+      `row ${entry.row_number ?? "?"}: ${entry.message ?? "blocked"}`,
+    );
+    throw new Error(
+      `Live stock changed or needs a decision for ${result.blocker_count ?? blockers.length} row(s). ${examples.join("; ")}`,
+    );
+  }
+}
+
 function reference(prefix: string): string {
   const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
   const tail = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -835,6 +856,12 @@ export function useStageBatch() {
         if (rowError) throw rowError;
       }
 
+      // The browser file preview is repeated against the persisted, resolved
+      // rows and today's live store/ledger settings before it may become Ready.
+      if (input.ready && input.domain.key === "opening_stock") {
+        await assertOpeningStockPreflight(String(batch["id"]));
+      }
+
       if (stage === "ready") {
         const { data: readyBatch, error } = await db.from("data_migration_batches")
           .update({ stage, status: stage }).eq("id", batch["id"]).eq("stage", "prepared")
@@ -932,6 +959,9 @@ export function useRunImport() {
         if (!selectedProperty || batch["branch_id"] !== selectedProperty) {
           throw new Error("Select the property that owns this batch before importing it.");
         }
+        // Run the same server-side check for both first post and retry. The
+        // SQL importer repeats its row invariants inside the posting transaction.
+        if (domain.key === "opening_stock") await assertOpeningStockPreflight(input.batchId);
         const executor =
           domain.key === "reservations" ||
           domain.key === "opening_balances"

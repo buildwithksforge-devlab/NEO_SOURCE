@@ -276,7 +276,7 @@ export function useStockItems(enabled = true) {
           .from("stock_items")
           .select(
             sel(
-              "id, name, sku, base_unit, purchase_unit, purchase_to_base, min_level, reorder_point, par_level, max_level, reorder_quantity, average_cost, last_cost, track_expiry, active, category_id, container_type, container_volume_ml, tracking_method, may_open_for_pours, default_pour_ml, stock_categories(name), stock_levels(quantity_on_hand, location_id)",
+              "id, name, sku, base_unit, purchase_unit, purchase_to_base, min_level, reorder_point, par_level, max_level, reorder_quantity, average_cost, last_cost, track_batches, track_expiry, active, category_id, container_type, container_volume_ml, tracking_method, may_open_for_pours, default_pour_ml, stock_categories(name), stock_levels(quantity_on_hand, location_id)",
             ),
           ),
 
