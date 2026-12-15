@@ -100,7 +100,38 @@ if ($LASTEXITCODE -ne 0) { throw "Built-server smoke failed. Deployment cancelle
 $configPath = ".output/server/wrangler.json"
 
 if (!(Test-Path $configPath)) {
-    throw "Wrangler configuration missing. Deployment cancelled."
+    # Nitro's Cloudflare preset records the built target in nitro.json. Some
+    # Vite/Nitro builds omit the companion Wrangler file, so reconstruct only
+    # Nitro's documented Cloudflare-module defaults from the verified output.
+    # The release gates below still set and verify the existing Worker, account,
+    # runtime preservation and disabled payment queue before any deployment.
+    $nitroManifestPath = '.output/nitro.json'
+    $nitroManifest = if (Test-Path $nitroManifestPath) {
+        Get-Content $nitroManifestPath -Raw | ConvertFrom-Json
+    } else { $null }
+    if ($null -eq $nitroManifest -or
+        $nitroManifest.preset -ne 'cloudflare-module' -or
+        $nitroManifest.config.cloudflare.deployConfig -ne $true -or
+        !(Test-Path '.output/server/index.mjs') -or
+        !(Test-Path '.output/public')) {
+        throw "Wrangler configuration missing and the built output is not a verified Cloudflare module. Deployment cancelled."
+    }
+    $config = [pscustomobject]@{
+        name = $EXPECTED_WORKER
+        main = 'index.mjs'
+        compatibility_date = '2026-11-13'
+        compatibility_flags = @('nodejs_compat')
+        no_bundle = $true
+        rules = @(@{ type = 'ESModule'; globs = @('**/*.mjs', '**/*.js') })
+        assets = @{ binding = 'ASSETS'; directory = '../public' }
+    }
+    $fallbackJson = ConvertTo-Json $config -Depth 20
+    [System.IO.File]::WriteAllText(
+        (Join-Path (Get-Location).Path $configPath),
+        $fallbackJson,
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    Write-Host 'Nitro Wrangler file was absent; reconstructed the Cloudflare module defaults from the verified build manifest.'
 }
 
 # Preserve the generated configuration before modifying it.
