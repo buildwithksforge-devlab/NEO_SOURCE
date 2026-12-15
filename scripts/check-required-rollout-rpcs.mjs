@@ -61,6 +61,10 @@ for(const [name,body] of [
  ["neo_guest_create_request",{_org:uuid,_branch:uuid,_category:"concierge",_description:"",_priority:"normal"}],
  ["neo_guest_request_transport",{_org:uuid,_branch:uuid,_product:null,_pickup_at:null,_pickup_point:"",_destination:"",_passengers:1,_luggage:0,_travel_reference:null,_notes:null}],
  ["neo_guest_folio_projection",{_org:uuid,_branch:uuid}],
+ ["neo_inventory_import_preflight",{_batch:uuid}],
+ ["neo_owner_stock_correct",{_location:uuid,_item:uuid,_counted:0,_unit:"kg",_reason:"Unauthenticated release-gate probe",_attempt:uuid}],
+ ["pms_group_master_folio",{_group:uuid}],
+ ["pms_group_consolidate_folios",{_group:uuid}],
 ]){
  const result=await fetch(`${origin}/rest/v1/rpc/${name}`,{method:"POST",headers,body:JSON.stringify(body),redirect:"manual",signal:AbortSignal.timeout(15000)});
  let code=null;try{code=(await result.json()).code??null;}catch{}
