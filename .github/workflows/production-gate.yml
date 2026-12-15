@@ -10,6 +10,14 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      LOVABLE_API_KEY: NEO_LOVABLE_KEY_SENTINEL_FOR_CI_ONLY
+      OPENAI_API_KEY: NEO_OPENAI_KEY_SENTINEL_FOR_CI_ONLY
+      MPESA_CONSUMER_KEY: NEO_DARAJA_CONSUMER_KEY_SENTINEL_FOR_CI_ONLY
+      MPESA_CONSUMER_SECRET: NEO_DARAJA_SECRET_SENTINEL_FOR_CI_ONLY
+      MPESA_PASSKEY: NEO_DARAJA_PASSKEY_SENTINEL_FOR_CI_ONLY
+      NEO_CONNECTOR_CARD_TERMINAL_API_KEY: NEO_CARD_KEY_SENTINEL_FOR_CI_ONLY
+      NEO_CONNECTOR_QR_API_KEY: NEO_QR_KEY_SENTINEL_FOR_CI_ONLY
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +39,9 @@ jobs:
 
       - name: Production build and SSR smoke
         env:
+          # SSR initialises the public client. Use a local fixture address in CI.
+          SUPABASE_URL: http://127.0.0.1:54321
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_smoke_fixture
           SUPABASE_SERVICE_ROLE_KEY: NEO_SECRET_LEAK_SENTINEL_FOR_CI_ONLY
         run: bun run smoke
 

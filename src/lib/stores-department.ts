@@ -80,10 +80,18 @@ export function useStoresRequisitions(scope: "open" | "all" = "open") {
         .order("request_date", { ascending: false })
         .limit(200);
       if (branchId) q = q.eq("branch_id", branchId);
-      if (scope === "open") q = q.in("status", STORES_OPEN_STATUSES as unknown as string[]);
+      if (scope === "open") {
+        q = q.or(`status.in.(${STORES_OPEN_STATUSES.join(",")}),and(status.in.(issued,received),purchase_request_id.is.null)`);
+      }
       const { data, error } = await q;
       if (error) throw new Error(error.message);
-      return (data ?? []) as StoresRow[];
+      const rows = (data ?? []) as StoresRow[];
+      if (scope === "all") return rows;
+      return rows.filter((row) => {
+        if (row["status"] !== "issued" && row["status"] !== "received") return true;
+        const lines = (row["internal_requisition_lines"] ?? []) as StoresRow[];
+        return lines.some((line) => num(line["quantity_requested"]) > num(line["quantity_issued"]));
+      });
     },
   });
 }
@@ -826,6 +834,52 @@ export function useDecideStockAdjustment() {
         str(result["decision"], "") === "approve"
           ? "Correction approved and posted to stock"
           : "Correction declined",
+      );
+      return refresh;
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+/** Exact Owner-only physical count correction; the database creates the stock movement and audit record. */
+export function useOwnerStockCorrection() {
+  const invalidate = useStoresInvalidate();
+  return useMutation({
+    mutationFn: async (input: {
+      locationId: string;
+      itemId: string;
+      counted: number;
+      unit: string;
+      reason: string;
+      attemptId: string;
+    }) => {
+      if (!Number.isFinite(input.counted) || input.counted < 0) {
+        throw new Error("Enter a finite physical count of zero or more.");
+      }
+      if (input.reason.trim().length < 10) {
+        throw new Error("Explain the physical count difference in at least 10 characters.");
+      }
+      const { data, error } = await guardedRpc(db, "neo_owner_stock_correct", {
+        _location: input.locationId,
+        _item: input.itemId,
+        _counted: input.counted,
+        _unit: input.unit,
+        _reason: input.reason.trim(),
+        _attempt: input.attemptId,
+      });
+      if (error) throw new Error(error.message);
+      const result = (data ?? {}) as StoresRow;
+      if (result["ok"] !== true || result["unit"] !== input.unit) {
+        throw new Error("The database did not confirm the stock correction.");
+      }
+      return result;
+    },
+    onSuccess: (result) => {
+      const refresh = invalidate();
+      toast.success(
+        result["no_change"] === true
+          ? "Count confirmed. The ledger already matched; no stock movement was needed."
+          : "Owner stock correction recorded in the movement ledger and audit trail.",
       );
       return refresh;
     },

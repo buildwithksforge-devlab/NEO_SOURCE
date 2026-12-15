@@ -10,9 +10,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StationAccountSetup } from "@/components/auth/StationAccountSetup";
 
-export const Route = createFileRoute("/_shell/staff-display-code")({ component: StaffDisplayCode });
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+type StationSetupSearch = { property?: string | undefined; stations?: string[] | undefined };
+export const Route = createFileRoute("/_shell/staff-display-code")({
+  validateSearch: (search: Record<string, unknown>): StationSetupSearch => ({
+    property: typeof search["property"] === "string" && uuid.test(search["property"])
+      ? search["property"] : undefined,
+    stations: Array.isArray(search["stations"])
+      ? [...new Set(search["stations"].filter((id): id is string => typeof id === "string" && uuid.test(id)))].slice(0, 16)
+      : undefined,
+  }),
+  component: StaffDisplayCode,
+});
 type PinState = { ok: boolean; staff_code: string | null; pin_set: boolean };
 function StaffDisplayCode() {
+  const { property, stations } = Route.useSearch();
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const state = useQuery({
@@ -112,7 +124,7 @@ function StaffDisplayCode() {
           ) : null}
         </>
       ) : null}
-      <StationAccountSetup />
+      <StationAccountSetup initialProperty={property} initialStationIds={stations} />
     </div>
   );
 }

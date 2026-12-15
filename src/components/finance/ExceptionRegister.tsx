@@ -9,6 +9,7 @@
  */
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useAuth } from "@/lib/auth";
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,7 @@ export function ExceptionRegister({
   /** Preselected module when a counter drilled in from one module's cell. */
   moduleFilter?: string;
 }) {
+  const { access, isAdmin } = useAuth();
   const exceptions = useFinanceExceptions(scope);
   const [kind, setKind] = useState(initialKind);
   const [search, setSearch] = useState("");
@@ -142,6 +144,13 @@ export function ExceptionRegister({
                 {r.last_error ? (
                   <p className="mt-1 font-mono text-[11px] text-destructive">{r.last_error}</p>
                 ) : null}
+                {isAdmin && access.accessScope === "organisation" && [r.reason, r.last_error].some(
+                  (message) => /ambiguous revenue (accounts|mappings) for restaurant/i.test(message ?? ""),
+                ) && (
+                  <Link to="/finance/ledger" className="mt-1 inline-block text-xs font-medium underline">
+                    Set restaurant revenue account
+                  </Link>
+                )}
               </td>
               <td className="py-2 pr-4 text-muted-foreground">
                 {r.last_attempt ? new Date(r.last_attempt).toLocaleString() : "Not attempted"}

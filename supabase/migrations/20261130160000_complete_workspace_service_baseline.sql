@@ -8,6 +8,65 @@ BEGIN;
 -- sequences. Keep the security boundary and restore the idempotent data seeds
 -- behind one private convergence function.
 
+-- Reuse the installed finance defaults for provisioning workspaces whose
+-- historical owner no longer has a live staff session. The staff-facing
+-- routine keeps its original organization and permission checks.
+DO $finance_seed$
+DECLARE
+  _source text;
+  _organization text := 'org uuid := current_org_id();';
+  _permission_check text := '  IF NOT (has_permission(''finance'',''create'') OR is_org_admin()) THEN RAISE EXCEPTION ''Not permitted''; END IF;';
+BEGIN
+  SELECT p.prosrc INTO _source FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.fin_seed_finance_defaults()');
+  IF _source IS NULL OR position(_organization IN _source) = 0
+     OR position(_permission_check IN _source) = 0 THEN
+    RAISE EXCEPTION 'Installed finance defaults differ from the reviewed provisioning contract';
+  END IF;
+  EXECUTE format(
+    'CREATE OR REPLACE FUNCTION public.neo_seed_workspace_finance_defaults(_workspace uuid)
+     RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO public, pg_temp AS %L',
+    replace(replace(_source, _organization, 'org uuid := _workspace;'), _permission_check, '')
+  );
+END;
+$finance_seed$;
+
+REVOKE ALL ON FUNCTION public.neo_seed_workspace_finance_defaults(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- Legacy alignment also runs before station creation. Reassign only to a
+-- department that the existing station guard will accept at that property.
+DO $station_alignment$
+DECLARE
+  _definition text := pg_get_functiondef(to_regprocedure('public.neo_align_departments(uuid)'));
+  _key text;
+  _old text;
+  _new text;
+  _statement text;
+BEGIN
+  IF _definition IS NULL THEN
+    RAISE EXCEPTION 'The existing department alignment function is missing';
+  END IF;
+  IF position('eligible_station_department' IN _definition) > 0 THEN RETURN; END IF;
+  FOREACH _key IN ARRAY ARRAY['food-and-beverage', 'pastry-and-bakery'] LOOP
+    _old := format('(SELECT id FROM departments WHERE organization_id = _org AND catalogue_key = %L LIMIT 1)', _key);
+    _new := format('coalesce((SELECT id FROM public.departments eligible_station_department
+      WHERE organization_id = _org AND catalogue_key = %L
+        AND coalesce(active, true) AND department_status = ''active''
+        AND (branch_id IS NULL OR branch_id = s.branch_id)
+      ORDER BY (branch_id IS NOT NULL) DESC, created_at, id LIMIT 1), s.department_id)', _key);
+    _statement := substring(_definition FROM 'UPDATE operational_stations s[^;]+catalogue_key = ''' || _key || '''[^;]+;');
+    IF _statement IS NULL OR position(_old IN _statement) = 0 THEN
+      RAISE EXCEPTION 'Station reassignment marker is missing for %', _key;
+    END IF;
+    -- The same department lookup appears elsewhere in alignment, where a
+    -- station alias is unavailable. Limit replacement to station statements.
+    _definition := replace(_definition, _statement, replace(_statement, _old, _new));
+  END LOOP;
+  EXECUTE _definition;
+END;
+$station_alignment$;
+
 CREATE OR REPLACE FUNCTION public.neo_ensure_workspace_service_baseline(
   _org uuid,
   _branch uuid,
@@ -26,7 +85,7 @@ DECLARE
   _approval_count integer;
   _workflow_count integer;
   _adoption jsonb := '{}'::jsonb;
-  _feature_grants jsonb := '{}'::jsonb;
+  _feature_grant_count integer;
   _finance jsonb := '{}'::jsonb;
   _collision record;
   _keeper uuid;
@@ -72,6 +131,22 @@ BEGIN
 
   PERFORM pg_advisory_xact_lock(hashtextextended('neo-service-baseline:' || _org::text, 0));
   PERFORM set_config('neo.internal', 'on', true);
+
+  -- The template compiler and finance seeder authorize against the actor's
+  -- selected workspace. Establish membership and scope before calling them.
+  INSERT INTO public.organization_memberships
+    (user_id, organization_id, membership_type, status, note)
+  SELECT _creator, _org, 'staff', 'active', 'Workspace owner created during provisioning'
+   WHERE _creator IS NOT NULL
+  ON CONFLICT (user_id, organization_id) DO UPDATE
+    SET status = 'active', membership_type = 'staff', updated_at = now();
+
+  UPDATE public.profiles
+     SET active_organization_id = _org, updated_at = now()
+   WHERE id = _creator AND organization_id = _org
+     AND active_organization_id IS DISTINCT FROM _org;
+
+  PERFORM public.neo_access_cache_bump();
 
   -- The global catalogue is the source of truth. This automatically includes
   -- services introduced after the original bootstrap without another hard-coded
@@ -155,9 +230,10 @@ BEGIN
    WHERE r.organization_id = _org;
 
   UPDATE public.roles r
-     SET normalized_role_key = NULL
+     SET role_status = 'legacy'
     FROM _baseline_role_target t
    WHERE r.id = t.id
+     AND coalesce(r.role_status, 'active') = 'active'
      AND r.normalized_role_key IS NOT NULL
      AND r.normalized_role_key IS DISTINCT FROM t.target_key;
 
@@ -220,18 +296,20 @@ BEGIN
   _adoption := public.neo_adopt_modern_model(_org, 'workspace-service-baseline');
 
   UPDATE public.roles r
-     SET department_id = (
+     SET department_id = coalesce((
        SELECT d.id
          FROM public.role_catalogue c
          JOIN public.departments d ON d.organization_id = _org
           AND d.department_status = 'active'
+          AND coalesce(d.active, true)
+          AND (d.branch_id IS NULL OR d.branch_id = _branch)
           AND lower(regexp_replace(replace(btrim(d.name), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
               = lower(regexp_replace(replace(btrim(c.department), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
         WHERE c.role_key = r.normalized_role_key
           AND NOT coalesce(c.retired, false)
         ORDER BY (d.branch_id = _branch) DESC, d.created_at
         LIMIT 1
-     )
+     ), r.department_id)
    WHERE r.organization_id = _org
      AND r.role_status = 'active'
      AND EXISTS (
@@ -241,7 +319,20 @@ BEGIN
           AND nullif(btrim(c.department), '') IS NOT NULL
      );
 
-  _feature_grants := public.neo_apply_feature_templates(_org);
+  -- Provision the catalogue grants in the workspace already validated above.
+  -- The interactive template action also revokes grants and requires an
+  -- active admin session, which a repair may be in the process of restoring.
+  INSERT INTO public.role_permissions (organization_id, role_id, permission_id, source)
+  SELECT DISTINCT _org, r.id, p.id, 'template'
+    FROM public.roles r
+    JOIN public.role_feature_templates ft
+      ON ft.role_key = public.neo_resolve_role_template_key(r.normalized_role_key, r.name)
+    JOIN public.permissions p
+      ON (p.module, p.feature, p.action) = (ft.module, ft.feature, ft.action)
+   WHERE r.organization_id = _org AND r.active AND r.role_status = 'active'
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS _feature_grant_count = ROW_COUNT;
+  PERFORM public.neo_access_cache_bump();
 
   -- Every operational service gets a usable station in the first property.
   -- The named production stations are also routing anchors used by POS/KDS.
@@ -271,11 +362,17 @@ BEGIN
       JOIN LATERAL (
         SELECT d.id
           FROM public.departments d
+          CROSS JOIN LATERAL (VALUES (
+            lower(regexp_replace(replace(btrim(d.name), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
+          )) department(name_key)
          WHERE d.organization_id = _org
            AND d.department_status = 'active'
-           AND lower(regexp_replace(replace(btrim(d.name), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
-               = lower(regexp_replace(replace(btrim(s.department), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
-         ORDER BY (d.branch_id = _branch) DESC, d.created_at
+           AND coalesce(d.active, true)
+           AND (d.branch_id IS NULL OR d.branch_id = _branch)
+           AND (department.name_key = lower(regexp_replace(replace(btrim(s.department), '&', 'and'), '[^a-zA-Z0-9]+', '', 'g'))
+                OR (s.code = 'MAIN-BAR' AND department.name_key = 'foodandbeverage'))
+         ORDER BY (s.code = 'MAIN-BAR' AND department.name_key = 'bar') DESC,
+                  (d.branch_id IS NOT NULL) DESC, d.created_at
          LIMIT 1
       ) d ON true
   ), inserted AS (
@@ -295,18 +392,6 @@ BEGIN
   )
   SELECT count(*) INTO _station_count FROM inserted;
 
-  INSERT INTO public.organization_memberships
-    (user_id, organization_id, membership_type, status, note)
-  SELECT _creator, _org, 'staff', 'active', 'Workspace owner created during provisioning'
-   WHERE _creator IS NOT NULL
-  ON CONFLICT (user_id, organization_id) DO UPDATE
-    SET status = 'active', membership_type = 'staff', updated_at = now();
-
-  UPDATE public.profiles
-     SET active_organization_id = _org, updated_at = now()
-   WHERE id = _creator AND organization_id = _org
-     AND active_organization_id IS DISTINCT FROM _org;
-
   INSERT INTO public.tenant_lifecycle_states (organization_id, state, reason)
   VALUES (_org, 'active', 'Provisioned')
   ON CONFLICT (organization_id) DO NOTHING;
@@ -319,7 +404,7 @@ BEGIN
 
   SELECT public.neo_approval_ensure_types() INTO _approval_count;
   SELECT public.neo_install_default_workflows(_org) INTO _workflow_count;
-  _finance := public.fin_seed_finance_defaults();
+  _finance := public.neo_seed_workspace_finance_defaults(_org);
 
   SELECT count(*) INTO _role_count
     FROM public.roles r
@@ -335,7 +420,7 @@ BEGIN
     'approval_types_created', coalesce(_approval_count, 0),
     'workflows_created', coalesce(_workflow_count, 0),
     'role_model', _adoption,
-    'feature_grants', _feature_grants,
+    'feature_grants', jsonb_build_object('granted', _feature_grant_count),
     'finance', _finance
   );
 EXCEPTION WHEN OTHERS THEN
@@ -453,7 +538,8 @@ BEGIN
   FOR _workspace IN
     SELECT o.id AS organization_id,
            b.id AS branch_id,
-           owner_profile.id AS creator_id
+           owner_profile.id AS creator_id,
+           owner_profile.active_organization_id AS previous_active_org
       FROM public.organizations o
       JOIN LATERAL (
         SELECT b.id
@@ -463,7 +549,7 @@ BEGIN
          LIMIT 1
       ) b ON true
       JOIN LATERAL (
-        SELECT p.id
+        SELECT p.id, p.active_organization_id
           FROM public.profiles p
           JOIN public.user_roles ur ON ur.user_id = p.id AND ur.organization_id = o.id
           JOIN public.roles r ON r.id = ur.role_id AND r.organization_id = o.id
@@ -480,6 +566,11 @@ BEGIN
       _workspace.branch_id,
       _workspace.creator_id
     );
+    UPDATE public.profiles
+       SET active_organization_id = _workspace.previous_active_org
+     WHERE id = _workspace.creator_id
+       AND active_organization_id IS DISTINCT FROM _workspace.previous_active_org;
+    PERFORM public.neo_access_cache_bump();
   END LOOP;
   PERFORM set_config('neo.internal', '', true);
   PERFORM set_config('request.jwt.claim.sub', _previous_sub, true);

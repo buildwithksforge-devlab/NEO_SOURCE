@@ -1,6 +1,6 @@
 import { useGuestDisplayPrefs } from "@/lib/guest-display-preferences";
-import { guestPalette } from "@/lib/public-palette";
-import { brandStyle } from "@/lib/experience-brand";
+import { guestPalette, primaryInk } from "@/lib/public-palette";
+import { brandStyle, resolveBrand } from "@/lib/experience-brand";
 import { useEffect, useRef, type ReactNode } from "react";
 import { writeLaunchLockup } from "@/lib/brand-cache";
 import { useWorkspace } from "@/components/public/PublicAppShell";
@@ -60,7 +60,7 @@ export function GuestScreen({
   // The launch frame opens on this hotel's own lockup next time, not the
   // neutral default. Only values the property already configured are kept.
   const lockupName = ws.hotel_name || ws.app_name || null;
-  const lockupLogo = ws.logo_url || null;
+  const lockupLogo = ws.fallback_logo_url || ws.logo_url || null;
   useEffect(() => {
     if (!lockupName && !lockupLogo) return;
     writeLaunchLockup({
@@ -75,7 +75,8 @@ export function GuestScreen({
   return (
     <div
       className="neo-public-app neo-guest-app neo-customer-frame flex flex-col"
-      data-guest-appearance={prefs.appearance}
+      data-guest-appearance={prefs.appearance === "system" ? ws.appearance || "system" : prefs.appearance}
+      data-property-brand={ws.experience_brand ? "true" : undefined}
       data-reduced-motion={prefs.reducedMotion}
       data-larger-text={prefs.largerText}
       data-high-contrast={prefs.highContrast}
@@ -86,8 +87,9 @@ export function GuestScreen({
           background: "var(--guest-ground)",
           "--pa-primary": primary,
           "--pa-secondary": ws.secondary_color || brandFallback.secondary,
+          "--pa-on-accent": primaryInk(ws.secondary_color || brandFallback.secondary),
           "--pa-muted": brandFallback.steel,
-          "--pa-radius": buttonRadius(ws.button_style),
+          "--pa-radius": ws.experience_brand ? `${resolveBrand(ws.experience_brand).radius}px` : buttonRadius(ws.button_style),
         } as React.CSSProperties
       }
     >

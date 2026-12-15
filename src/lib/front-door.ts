@@ -6,6 +6,7 @@
  * may actually use is always decided in the database, from real relationships.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { startupReadSignal } from "@/lib/startup-deadline";
 import type {
   ExperienceBrand,
   ExperienceContent,
@@ -86,7 +87,21 @@ export type PublicProperty = DirectoryProperty & {
   publicly_listed?: boolean;
   /** True when this hotel was resolved from the viewer's own relationship. */
   via_relationship?: boolean;
+  fallback_logo_url?: string | null;
+  appearance?: "light" | "dark";
 };
+
+async function withAppBrand(property: PublicProperty | null): Promise<PublicProperty | null> {
+  if (!property?.branch_id) return property;
+  const { fetchAppPropertyDefaults, propertyAppBrand, propertyAppLogo } = await import("./app-property-brand");
+  const defaults = await fetchAppPropertyDefaults(property.branch_id).catch(() => null);
+  return defaults ? {
+    ...property,
+    brand: propertyAppBrand(property.brand, defaults),
+    fallback_logo_url: propertyAppLogo(defaults),
+    ...(defaults.theme ? { appearance: defaults.theme } : {}),
+  } : property;
+}
 
 export type DoorState = { available: boolean; allowed: boolean; relationships?: string[] };
 
@@ -114,13 +129,14 @@ export type DirectoryFilters = {
 /** Hotels that have deliberately switched on public discovery. */
 export async function fetchPublicDirectory(
   filters: DirectoryFilters = {},
+  signal?: AbortSignal,
 ): Promise<DirectoryProperty[]> {
   const { data, error } = await supabase.rpc("neo_public_directory" as never, {
     _search: filters.search?.trim() || null,
     _limit: 60,
     _place: filters.place?.trim() || null,
     _service: filters.service?.trim() || null,
-  } as never);
+  } as never).abortSignal(startupReadSignal(signal));
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as DirectoryProperty[];
 }
@@ -132,8 +148,9 @@ export type Destination = { place: string; hotels: number };
  * platform rather than from the current page of results, so the places on offer
  * stay complete as the platform grows.
  */
-export async function fetchPublicDestinations(): Promise<Destination[]> {
-  const { data, error } = await supabase.rpc("neo_public_destinations" as never, {} as never);
+export async function fetchPublicDestinations(signal?: AbortSignal): Promise<Destination[]> {
+  const { data, error } = await supabase.rpc("neo_public_destinations" as never, {} as never)
+    .abortSignal(startupReadSignal(signal));
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as Destination[];
 }
@@ -144,7 +161,7 @@ export async function fetchPublicProperty(slug: string): Promise<PublicProperty 
     _slug: slug,
   } as never);
   if (error) throw new Error(error.message);
-  return (data as unknown as PublicProperty | null) ?? null;
+  return withAppBrand((data as unknown as PublicProperty | null) ?? null);
 }
 
 /**
@@ -160,7 +177,7 @@ export async function fetchRelationshipProperty(key: string): Promise<PublicProp
     _key: key,
   } as never);
   if (error) throw new Error(error.message);
-  return (data as unknown as PublicProperty | null) ?? null;
+  return withAppBrand((data as unknown as PublicProperty | null) ?? null);
 }
 
 /**
@@ -204,8 +221,9 @@ export type MyEntrance = {
  * hotel every morning. It never grants access: each entrance is still resolved
  * and enforced in the database when it is opened.
  */
-export async function fetchMyEntrances(): Promise<MyEntrance[]> {
-  const { data, error } = await supabase.rpc("neo_my_entrances" as never);
+export async function fetchMyEntrances(signal?: AbortSignal): Promise<MyEntrance[]> {
+  const { data, error } = await supabase.rpc("neo_my_entrances" as never)
+    .abortSignal(startupReadSignal(signal));
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as MyEntrance[];
 }

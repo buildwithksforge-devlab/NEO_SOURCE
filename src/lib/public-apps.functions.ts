@@ -32,7 +32,10 @@ export const resolvePublicWorkspace = createServerFn({ method: "GET" })
         published: true,
         app_name: "Stay & Dine",
         hotel_name: property.property_name,
+        organization_name: property.organization_name,
         logo_url: property.media?.logo_url || property.logo_url || null,
+        fallback_logo_url: property.fallback_logo_url || null,
+        ...(property.appearance ? { appearance: property.appearance } : {}),
         icon_url: null,
         hero_url: heroUrl,
         currency: property.currency ?? null,
@@ -63,16 +66,29 @@ export const resolvePublicWorkspace = createServerFn({ method: "GET" })
       } as never);
       if (error) throw new Error("Delivery publication could not be checked. Try again.");
       const delivery = workspace as PublicWorkspace | null;
-      if (!delivery?.guest_slug) return delivery;
+      if (!delivery?.branch_id) return delivery;
       const { fetchPublicProperty } = await import("@/lib/front-door");
-      const property = await fetchPublicProperty(delivery.guest_slug).catch(() => null);
+      const property = delivery.guest_slug ? await fetchPublicProperty(delivery.guest_slug).catch(() => null) : null;
       if (!property || property.organization_id !== delivery.organization_id || property.branch_id !== delivery.branch_id) {
-        return delivery;
+        const { fetchAppPropertyDefaults, propertyAppBrand, propertyAppLogo } = await import("./app-property-brand");
+        const defaults = await fetchAppPropertyDefaults(delivery.branch_id).catch(() => null);
+        return defaults ? {
+          ...delivery,
+          logo_url: delivery.logo_url || propertyAppLogo(defaults),
+          fallback_logo_url: propertyAppLogo(defaults),
+          experience_brand: propertyAppBrand({
+            primary: delivery.primary_color, accent: delivery.secondary_color, surface: delivery.background_color,
+          }, defaults),
+          ...(defaults.theme ? { appearance: defaults.theme } : {}),
+        } : delivery;
       }
       return {
         ...delivery,
         hotel_name: property.property_name,
+        organization_name: property.organization_name,
         logo_url: property.media?.logo_url || property.logo_url || delivery.logo_url,
+        fallback_logo_url: property.fallback_logo_url || delivery.logo_url,
+        ...(property.appearance ? { appearance: property.appearance } : {}),
         primary_color: property.brand?.primary || delivery.primary_color,
         secondary_color: property.brand?.accent || delivery.secondary_color,
         background_color: property.brand?.surface || delivery.background_color,

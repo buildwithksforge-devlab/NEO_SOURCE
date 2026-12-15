@@ -64,6 +64,10 @@ export type DomainField = {
   example: string;
   /** Legacy column names NEØ recognises when proposing a mapping. */
   aliases: string[];
+  /** Inclusive minimum accepted by the shared import preview validator. */
+  minValue?: number;
+  /** Reject the minimum itself when quantity must be strictly greater than it. */
+  minExclusive?: boolean;
   enumValues?: string[];
   relationship?: RelationshipTarget;
   /** NEØ may generate this identifier when the hotel opts in. */

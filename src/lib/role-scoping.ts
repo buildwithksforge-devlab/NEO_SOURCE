@@ -137,6 +137,15 @@ export function isDepartmentValidForBranch(
   return departmentsForBranch(departments, branchId).some((d) => d.id === departmentId);
 }
 
+/** Station assignments use an exact property and department, including a property-level station. */
+export function stationMatchesAssignment(
+  station: { branch_id: string | null; department_id: string | null },
+  branchId: string | null,
+  departmentId: string | null,
+): boolean {
+  return Boolean(branchId && station.branch_id === branchId && station.department_id === departmentId);
+}
+
 export function isOrgWideRole(role: ScopedRole, catalogue: CatalogueScope[] = []): boolean {
   const cat = catalogue.find((c) => c.role_key === role.normalized_role_key);
   const scope = role.access_scope ?? cat?.access_scope ?? null;

@@ -26,7 +26,10 @@ export type PublicWorkspace = {
   published: boolean;
   app_name: string;
   hotel_name: string;
+  organization_name?: string;
   logo_url: string | null;
+  fallback_logo_url?: string | null;
+  appearance?: "light" | "dark";
   icon_url: string | null;
   hero_url?: string | null;
   currency?: string | null;

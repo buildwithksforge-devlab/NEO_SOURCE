@@ -1,17 +1,31 @@
-import {useQuery} from "@tanstack/react-query";
+import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {useAuth} from "./auth";
 import {supabase} from "@/integrations/supabase/client";
 import {guardedRpc} from "./rpc-guard";
 import {checkoutPosition,mapCheckoutFolio} from "./checkout-reconciliation";
 import {useActivePropertyFilter} from "./branch-filter";
+import {readViewAccess} from "./view-freshness";
+import {useScopedRealtime} from "./realtime-scope";
 
 export function useCheckoutPosition(reservationId:string,enabled:boolean){
-  const {organizationId,user,permissionsLoaded}=useAuth();
+  const auth=useAuth();
+  const {organizationId,user,permissionsLoaded}=auth;
+  const {identity}=readViewAccess(auth);
   const {branchId,filterKey}=useActivePropertyFilter();
+  const cache=useQueryClient();
+  const queryKey=["pms","checkout-position",organizationId,user?.id,reservationId,filterKey,identity];
+  const active=enabled&&Boolean(organizationId&&user&&permissionsLoaded);
+  useScopedRealtime(`checkout:${reservationId}`, [{
+    table:"reservations",
+    filter:`id=eq.${reservationId}`,
+    onChange:()=>void cache.invalidateQueries({queryKey}),
+  }], active&&/^[0-9a-f-]{36}$/i.test(reservationId));
   return useQuery({
-    queryKey:["pms","checkout-position",organizationId,user?.id,reservationId,filterKey],
-    enabled:enabled&&Boolean(organizationId&&user&&permissionsLoaded),
+    queryKey,
+    enabled:active,
     staleTime:0,
+    refetchInterval:(query)=> Number(query.state.data?.amountDue ?? 0) > 0 ? 10_000 : false,
+    refetchIntervalInBackground:false,
     queryFn:async()=>{
       if(!organizationId)throw new Error("Organization required to review checkout.");
       const {data:stay,error:stayError}=await supabase.from("stays").select("id,branch_id")
@@ -19,24 +33,23 @@ export function useCheckoutPosition(reservationId:string,enabled:boolean){
       if(stayError)throw stayError;
       if(!stay?.branch_id)throw new Error("Stay not available in your property scope.");
       if(branchId&&stay.branch_id!==branchId)throw new Error("Stay belongs to a different selected property.");
-      const {data:folios,error:folioError}=await supabase.from("folios")
-        .select("id,branch_id,reservation_id,folio_number,folio_type,currency,status")
-        .eq("organization_id",organizationId).eq("stay_id",stay.id).order("id");
-      if(folioError)throw folioError;
-      const positions=await Promise.all((folios??[]).map(async(row)=>{
-        if(row.reservation_id&&row.reservation_id!==reservationId)throw new Error("Folio belongs to a different reservation.");
-        const {data,error}=await guardedRpc(supabase,"neo_folio_projection",{_folio:row.id});
-        if(error)throw error;
-        return mapCheckoutFolio(row,data,stay.branch_id);
-      }));
-      const {data:accommodation,error:accommodationError}=await guardedRpc(
-        supabase,
-        "neo_pms_checkout_accommodation_position",
-        {_reservation:reservationId},
-      );
-
+      const readPositions = async () => {
+        const {data:folios,error:folioError}=await supabase.from("folios")
+          .select("id,branch_id,reservation_id,folio_number,folio_type,currency,status")
+          .eq("organization_id",organizationId).eq("stay_id",stay.id).order("id");
+        if(folioError)throw folioError;
+        return Promise.all((folios??[]).map(async(row)=>{
+          if(row.reservation_id&&row.reservation_id!==reservationId)throw new Error("Folio belongs to a different reservation.");
+          const {data,error}=await guardedRpc(supabase,"neo_folio_projection",{_folio:row.id});
+          if(error)throw error;
+          return mapCheckoutFolio(row,data,stay.branch_id);
+        }));
+      };
+      const [positions,{data:accommodation,error:accommodationError}]=await Promise.all([
+        readPositions(),
+        guardedRpc(supabase,"neo_pms_checkout_accommodation_position",{_reservation:reservationId}),
+      ]);
       if(accommodationError)throw accommodationError;
-
       const folioPosition=checkoutPosition(positions);
 
       const integrity=(accommodation??{}) as {

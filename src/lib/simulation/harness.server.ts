@@ -85,6 +85,8 @@ export class Recorder {
   readonly cases: CaseResult[] = [];
   readonly artifacts: Artifact[] = [];
 
+  constructor(private readonly saveCase?: (result: CaseResult) => Promise<void>) {}
+
   artifact(table: string, id: string | null | undefined) {
     if (id) this.artifacts.push({ table, id });
   }
@@ -148,6 +150,7 @@ export class Recorder {
       evidence: t.evidence,
       detail,
     };
+    await this.saveCase?.(result);
     this.cases.push(result);
     return result;
   }

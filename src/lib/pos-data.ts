@@ -27,38 +27,48 @@ import {
 } from "@/lib/pos";
 import { withGuardCapture } from "@/lib/guard-violations";
 import { savePosItemSelection } from "@/lib/pos-item-selection";
+import { serveOrderProductionItem } from "@/lib/order-production-coverage";
 
 /** Advisory only: the database stock gate still validates quantities when sending. */
-export function usePosStockAvailability(branchId: string | null | undefined, channel?: string) {
-  const { organizationId } = useAuth();
-  return useQuery({
-    queryKey: ["pos", "stock-availability", organizationId, branchId ?? "none", channel ?? "none"],
-    enabled: Boolean(organizationId && branchId),
+export function usePosStockAvailability(branchId: string | null | undefined, channel?: string, allowed = true) {
+  const { organizationId, user } = useAuth();
+  const cache = useQueryClient();
+  const options = {
+    queryKey: ["pos", "stock-availability", organizationId, user?.id, branchId ?? "none", channel ?? "none"],
+    enabled: Boolean(allowed && organizationId && user?.id && branchId),
+    // The whole-menu read is expensive and the server already validates stock
+    // when an order is sent. Keep one property/channel snapshot fresh through
+    // most of the 30-second foreground polling window so item taps don't each
+    // wait for another full-menu availability RPC.
+    staleTime: 25_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       type Availability = { menu_item_id: string; available: boolean; reason: string | null }[];
-      const [department, commitments] = await Promise.all([
-        guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
-          _branch: branchId, _channel: channel ?? null,
-        }),
-        guardedRpc<Availability>(
-          supabase, "neo_pos_menu_availability", { _branch: branchId },
-        ),
-      ]);
-      if (department.error && department.error.code !== "PGRST202") throw department.error;
-      if (commitments.error && !["PGRST202", "42883"].includes(commitments.error.code ?? "")) throw commitments.error;
-      if (department.error && commitments.error) throw department.error;
-      if ((!department.error && !Array.isArray(department.data)) ||
-          (!commitments.error && !Array.isArray(commitments.data))) {
+      const { data, error } = await guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
+        _branch: branchId, _channel: channel ?? null,
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) {
         throw new Error("Departmental stock availability could not be verified.");
       }
       const unavailable = new Map<string, string>();
-      for (const row of [...(commitments.data ?? []), ...(department.data ?? [])]) {
+      for (const row of data) {
         if (row.available === false) unavailable.set(row.menu_item_id, row.reason || "Out of stock");
       }
       return unavailable;
     },
-  });
+  };
+  const query = useQuery(options);
+  return {
+    ...query,
+    checkItem: async (id: string) => {
+      if (!options.enabled) throw new Error("Stock is unavailable for this order's property or access.");
+      // An availability read checks the whole menu. Reuse a fresh result for
+      // another click in the same session; the send command checks actual stock.
+      return (await cache.fetchQuery(options)).get(id) ?? null;
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -488,6 +498,7 @@ export function usePosOrders(scope: "open" | "all" | "closed" = "open") {
 export type PosOrderHistoryFilters = {
   ownership?: "mine" | "team";
   search?: string;
+  searchBy?: "order-number" | "menu-item";
   from?: string;
   to?: string;
 };
@@ -877,6 +888,7 @@ export function usePosOrderHistory(
 
   const ownership = filters.ownership ?? "mine";
   const search = filters.search?.trim().slice(0, 80) ?? "";
+  const searchBy = filters.searchBy ?? "order-number";
   const fromDate = filters.from ?? "";
   const toDate = filters.to ?? "";
 
@@ -898,6 +910,7 @@ export function usePosOrderHistory(
       pageSize,
       ownership,
       search,
+      searchBy,
       fromDate,
       toDate,
       user?.id,
@@ -952,7 +965,30 @@ export function usePosOrderHistory(
 
       // Search must happen before pagination.
       if (search) {
-        query = query.ilike("order_number", `%${search}%`);
+        if (searchBy === "menu-item") {
+          if (!organizationId) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
+          // Item rows are protected by RLS through their parent order. The
+          // final order query applies its own scope, ownership and date rules
+          // again, so this lookup can only narrow the visible result set.
+          const { data: matchingItems, error: itemSearchError } = await supabase
+            .from("pos_order_items")
+            .select("order_id")
+            .eq("organization_id", organizationId)
+            .ilike("item_name", `%${search}%`)
+            .order("created_at", { ascending: false })
+            .limit(1000);
+
+          if (itemSearchError) throw itemSearchError;
+          const matchingOrderIds = [...new Set((matchingItems ?? []).map((item) => item.order_id))];
+          if (!matchingOrderIds.length) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
+          query = query.in("id", matchingOrderIds);
+        } else {
+          query = query.ilike("order_number", `%${search}%`);
+        }
       }
 
       const lower = dateBoundary(fromDate);
@@ -1785,15 +1821,15 @@ export function usePosOrderDiagnostics(orderId: string | undefined, enabled = fa
   });
 }
 
-export function useUpdateItemStatus() {
+export function useServeOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ itemId, status }: { itemId: string; status: string }) => {
-      const { error } = await supabase.from("pos_order_items").update({ status }).eq("id", itemId);
-      if (error) throw error;
-    },
-    onSuccess: () => {
+    mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) =>
+      serveOrderProductionItem(orderId, itemId),
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["pos"] });
+      void qc.invalidateQueries({ queryKey: ["kitchen"] });
+      void qc.invalidateQueries({ queryKey: ["bar"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -2470,10 +2506,11 @@ export function useMenuCatalogue(includeDrafts = false, branchOverride?: string 
   // A terminal always sells the catalogue of the property the order belongs to,
   // never the property currently selected in the shell: an order opened while
   // "All properties" is active must not expose another property's prices.
-  const branchId = branchOverride ?? activeBranch;
+  const branchId = branchOverride === undefined ? activeBranch : branchOverride;
   return useQuery({
     queryKey: ["pos", "menu-catalogue", organizationId, branchId ?? "all", includeDrafts, filterKey],
     enabled: Boolean(organizationId) && (branchOverride === undefined || Boolean(branchId)),
+    staleTime: includeDrafts ? 0 : 30_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_catalogue", {
         ...(branchId ? { _branch: branchId } : {}),

@@ -19,6 +19,7 @@ import { useAuth } from "@/lib/auth";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { useScopedDepartmentByKey, useScopedWorkerOptions } from "@/lib/scoped-options";
 import { applyStockNeedStatus } from "@/lib/stock-needs";
+import { rejectBusinessFailure } from "@/lib/durable-command-result";
 
 // The laundry trail spans many generated table types; call sites narrow.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -233,12 +234,18 @@ export function useAssignLaundryBatch() {
   const invalidate = useLaundryInvalidate();
   return useMutation({
     mutationFn: async (input: { batchId: string; attendantId: string }) => {
-      const { error } = await guardedRpc(db, "neo_laundry_batch_assign", {
+      const { data, error } = await guardedRpc(db, "neo_laundry_batch_assign", {
         _batch: input.batchId,
         _attendant: input.attendantId,
         _priority: null,
       });
       if (error) throw new Error(error.message);
+      const message = "The server did not confirm this laundry assignment. Refresh the batch before retrying.";
+      rejectBusinessFailure(data, message);
+      const saved = data as LaundryRow | null;
+      if (saved?.["ok"] !== true || saved["batch"] !== input.batchId || saved["attendant"] !== input.attendantId) {
+        throw new Error(message);
+      }
     },
     onSuccess: () => {
       invalidate();
@@ -283,11 +290,17 @@ export function useReturnLaundryBatch() {
         _lines: input.lines,
       });
       if (error) throw new Error(error.message);
-      return (data ?? {}) as LaundryRow;
+      const message = "The server did not confirm the linen handback. Refresh the batch before retrying.";
+      rejectBusinessFailure(data, message);
+      const saved = data as LaundryRow | null;
+      const incidents = saved?.["incidents"];
+      if (saved?.["ok"] !== true || typeof incidents !== "number" || !Number.isSafeInteger(incidents) || incidents < 0) {
+        throw new Error(message);
+      }
+      return incidents;
     },
-    onSuccess: (data) => {
+    onSuccess: (incidents) => {
       invalidate();
-      const incidents = num(data["incidents"]);
       toast.success(
         incidents > 0
           ? `Batch handed back — ${incidents} linen incident${incidents === 1 ? "" : "s"} raised`

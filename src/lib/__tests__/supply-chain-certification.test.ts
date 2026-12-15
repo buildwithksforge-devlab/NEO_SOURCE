@@ -47,7 +47,7 @@ describe("reorder -> draft purchase request cannot silently duplicate", () => {
   });
 
   it("surfaces the existing draft instead of creating a second one", () => {
-    expect(inv).toContain("A draft purchase request already exists for this item");
+    expect(inv).toMatch(/if \(duplicate\) toast\.info\("An open purchase request already exists for this item/);
   });
 });
 

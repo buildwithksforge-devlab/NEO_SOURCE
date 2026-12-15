@@ -257,7 +257,7 @@ export async function renderBusinessDocumentPdf(payload: Payload, type: Business
   const darkHex = safeHex(brand["secondaryColor"], "#020A1C");
   const primary = colour(primaryHex);
   const dark = colour(darkHex);
-  const muted = rgb(0.38, 0.4, 0.44);
+  const muted = rgb(0.19, 0.21, 0.24);
   const rule = rgb(0.85, 0.87, 0.9);
   // The canonical house design: warm brown title block and total bar, a fine
   // blue-grey table rule, and the wireframe drawing in the upper-right corner.

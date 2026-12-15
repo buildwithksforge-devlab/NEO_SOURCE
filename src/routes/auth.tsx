@@ -179,6 +179,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setFormError(null);
     const lock = readLock();
     if (lock.until && lock.until > Date.now()) {
@@ -199,19 +200,28 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       return;
     }
     const { error, data } = signedIn;
-    setBusy(false);
-
     if (error) {
+      setBusy(false);
+      if (error.status === 429 || error.code === "over_request_rate_limit") {
+        setFormError("Sign-in is busy. Wait a moment before trying again.");
+        return;
+      }
       if (error.code === "email_not_confirmed") {
         const message = "Confirm your email address using the account activation email, then sign in. Ask your administrator to review the account if the email has not arrived.";
         setFormError(message);
         toast.error(message);
         return;
       }
+      if (error.code !== "invalid_credentials") {
+        setFormError(error.name === "AuthRetryableFetchError" || !error.status || error.status >= 500
+          ? "The authentication service could not respond. Check your connection and try again."
+          : GENERIC_ERROR);
+        return;
+      }
       const count = (lock.count ?? 0) + 1;
       const payload =
         count >= MAX_ATTEMPTS ? { count: 0, until: Date.now() + LOCK_MINUTES * 60000 } : { count };
-      window.localStorage.setItem(LOCK_KEY, JSON.stringify(payload));
+      try { window.localStorage.setItem(LOCK_KEY, JSON.stringify(payload)); } catch { /* Storage unavailable. */ }
       const msg =
         count >= MAX_ATTEMPTS
           ? `Too many failed attempts. Locked for ${LOCK_MINUTES} minutes.`
@@ -221,8 +231,10 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       return;
     }
 
-    window.localStorage.removeItem(LOCK_KEY);
-    if (!remember) window.sessionStorage.setItem("hos.rememberMe", "false");
+    try {
+      window.localStorage.removeItem(LOCK_KEY);
+      if (!remember) window.sessionStorage.setItem("hos.rememberMe", "false");
+    } catch { /* Storage unavailable. */ }
 
     if (data.user) {
       // Sign-in is strictly read-only for authorization: it never creates,
@@ -231,7 +243,8 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       // email verification — it is completed once, idempotently, and the
       // backend still refuses to provision an account that already holds any
       // role or an organisation that already has members.
-      const pending = window.localStorage.getItem(PENDING_WORKSPACE_KEY);
+      let pending: string | null = null;
+      try { pending = window.localStorage.getItem(PENDING_WORKSPACE_KEY); } catch { /* Storage unavailable. */ }
       if (pending) {
         // Resume the creator's own draft only after the session is applied and
         // the server confirms the user; the attempt is idempotent, so a retry
@@ -265,7 +278,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
           // relationships this account genuinely holds. Authentication alone
           // never implies a guest, and never implies work either.
           (await resolveStationAccountEntry()) ?? "/continue";
-    navigate({ href: target, replace: true });
+    void navigate({ href: target, replace: true }).finally(() => setBusy(false));
   }
 
   return (

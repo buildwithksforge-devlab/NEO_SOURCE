@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { titleCase } from "@/lib/operations";
-import { useStockLocations } from "@/lib/inventory-data";
+import { useStockItems, useStockLocations } from "@/lib/inventory-data";
 import {
   num,
   str,
@@ -37,6 +37,7 @@ import {
   useSubmitCountVariance,
   useReconcileCountAgainstLedger,
   useDecideStockAdjustment,
+  useOwnerStockCorrection,
   type StoresRow,
 } from "@/lib/stores-department";
 
@@ -232,16 +233,19 @@ function ageDays(row: StoresRow): number | null {
 }
 
 export function StockCountsPage() {
-  const { can } = useAuth();
+  const { can, user, roleNames } = useAuth();
   const mayCount = can("stores", "counts.edit");
+  const isOwner = roleNames.some((name) => name.trim().toLowerCase() === "owner");
 
   const locations = useStockLocations();
+  const items = useStockItems(isOwner);
   const takes = useStoresStockTakes();
   const adjustments = useStoresAdjustments("pending");
   const start = useStartStockCount();
   const submit = useSubmitCountVariance();
   const reconcile = useReconcileCountAgainstLedger();
   const decide = useDecideStockAdjustment();
+  const ownerCorrect = useOwnerStockCorrection();
   const mayApprove = can("inventory", "adjustments.approve");
   const [declineNote, setDeclineNote] = useState<Record<string, string>>({});
 
@@ -249,11 +253,17 @@ export function StockCountsPage() {
   const [countType, setCountType] = useState<string>("cycle");
   const [openTakeId, setOpenTakeId] = useState<string | null>(null);
   const [varianceNotes, setVarianceNotes] = useState("");
+  const [correctionItemId, setCorrectionItemId] = useState("");
+  const [correctionQuantity, setCorrectionQuantity] = useState("");
+  const [correctionReason, setCorrectionReason] = useState("");
   const [hasInvalidLine, setHasInvalidLine] = useState(false);
   const handleValidity = useCallback((invalid: boolean) => setHasInvalidLine(invalid), []);
 
 
   const locationRows = (locations.data ?? []) as StoresRow[];
+  const itemRows = ((items.data ?? []) as StoresRow[]).filter(
+    (row) => row["active"] !== false && row["track_expiry"] !== true && row["track_batches"] !== true,
+  );
   const takeRows = (takes.data ?? []) as StoresRow[];
   const adjustmentRows = (adjustments.data ?? []) as StoresRow[];
   // One count at a time per store: a second one would be counted against
@@ -324,6 +334,72 @@ export function StockCountsPage() {
                 </span>
               ) : null}
             </div>
+          </div>
+        </SectionCard>
+      ) : null}
+
+      {isOwner ? (
+        <SectionCard
+          title="Owner physical count correction"
+          description="Enter the observed shelf quantity for a property and store. NEØ records the difference as an idempotent stock movement and writes an audit entry; it never overwrites the balance. Lot- or expiry-tracked stock stays on the batch-aware count path."
+        >
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="space-y-2">
+              <Label>Store</Label>
+              <Select value={locationId} onValueChange={setLocationId}>
+                <SelectTrigger><SelectValue placeholder="Choose a store" /></SelectTrigger>
+                <SelectContent>
+                  {locationRows.map((row) => <SelectItem key={String(row["id"])} value={String(row["id"])}>{str(row["name"], "Store")}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Stock item</Label>
+              <Select value={correctionItemId} onValueChange={setCorrectionItemId}>
+                <SelectTrigger><SelectValue placeholder="Choose an item" /></SelectTrigger>
+                <SelectContent>
+                  {itemRows.map((row) => <SelectItem key={String(row["id"])} value={String(row["id"])}>{str(row["name"], "Item")} · {str(row["base_unit"], "unit")}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Physical quantity on hand</Label>
+              <Input type="number" min="0" step="any" inputMode="decimal" value={correctionQuantity} onChange={(event) => setCorrectionQuantity(event.target.value)} placeholder="Counted quantity" />
+              <p className="text-xs text-muted-foreground">Enter the count in the selected item&apos;s base unit.</p>
+            </div>
+            <div className="space-y-2">
+              <Label>Reason and count evidence</Label>
+              <Textarea rows={2} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} placeholder="When and how this physical count was taken" />
+            </div>
+          </div>
+          {correctionItemId && locationId ? (() => {
+            const selected = itemRows.find((row) => String(row["id"]) === correctionItemId);
+            const level = ((selected?.["stock_levels"] ?? []) as StoresRow[]).find((row) => String(row["location_id"]) === locationId);
+            return <p className="mt-3 text-sm">Ledger balance now: <strong>{num(level?.["quantity_on_hand"])}</strong> {str(selected?.["base_unit"], "unit")}</p>;
+          })() : null}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              variant="destructive"
+              disabled={!locationId || !correctionItemId || correctionQuantity.trim() === "" || !Number.isFinite(Number(correctionQuantity)) || Number(correctionQuantity) < 0 || correctionReason.trim().length < 10 || ownerCorrect.isPending}
+              onClick={() => {
+                const selected = itemRows.find((row) => String(row["id"]) === correctionItemId);
+                if (!selected) return;
+                const counted = Number(correctionQuantity);
+                const unit = str(selected["base_unit"], "");
+                if (!window.confirm(`Record ${counted} ${unit} as the physical count for ${str(selected["name"], "this item")} in ${str(locationRows.find((row) => String(row["id"]) === locationId)?.["name"], "this store")}? This immediately creates an audited stock movement.`)) return;
+                ownerCorrect.mutate({
+                  locationId,
+                  itemId: correctionItemId,
+                  counted,
+                  unit,
+                  reason: correctionReason,
+                  attemptId: crypto.randomUUID(),
+                });
+              }}
+            >
+              {ownerCorrect.isPending ? "Recording count…" : "Record Owner count"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Owner role only. No second approval. Every correction records the before quantity, counted quantity, reason, user and movement ID.</span>
           </div>
         </SectionCard>
       ) : null}
@@ -479,6 +555,15 @@ export function StockCountsPage() {
                     {mayApprove ? (
                       <TableCell>
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                          {Boolean(
+                            user?.id &&
+                              row["requested_by"] &&
+                              String(row["requested_by"]) === String(user.id),
+                          ) ? (
+                            <span className="max-w-64 text-xs text-warning-foreground">
+                              Raised by your account. Another authorized approver must decide.
+                            </span>
+                          ) : null}
                           <Input
                             className="h-8 w-48"
                             placeholder="Reason (required to decline)"
@@ -493,7 +578,14 @@ export function StockCountsPage() {
                           <div className="flex gap-2">
                             <Button
                               size="sm"
-                              disabled={decide.isPending}
+                              disabled={
+                                decide.isPending ||
+                                Boolean(
+                                  user?.id &&
+                                    row["requested_by"] &&
+                                    String(row["requested_by"]) === String(user.id),
+                                )
+                              }
                               onClick={() =>
                                 decide.mutate({
                                   adjustmentId: String(row["id"]),
@@ -508,7 +600,13 @@ export function StockCountsPage() {
                               size="sm"
                               variant="outline"
                               disabled={
-                                decide.isPending || !(declineNote[String(row["id"])] ?? "").trim()
+                                  decide.isPending ||
+                                  Boolean(
+                                    user?.id &&
+                                      row["requested_by"] &&
+                                      String(row["requested_by"]) === String(user.id),
+                                  ) ||
+                                  !(declineNote[String(row["id"])] ?? "").trim()
                               }
                               onClick={() =>
                                 decide.mutate({

@@ -2,8 +2,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Loader2, Minus, Plus, ShoppingBag, Trash2, ArrowRight, Utensils } from "lucide-react";
 import { PublicAppShell, PublicEmptyState, useWorkspace } from "@/components/public/PublicAppShell";
 import { GuestSignInPrompt } from "@/components/public/GuestSignInPrompt";
+import { GuestImage } from "@/components/public/GuestImage";
 import { useCustomerSession } from "@/lib/public-session";
 import { money, useMyPublicCart, useMyPublicCustomer, usePublicMenu, usePublicQuote, usePublicUpdateCartItem } from "@/lib/public-delivery";
+import { publicMenuImageUrl } from "@/lib/public-menu-media";
 
 export const Route = createFileRoute("/delivery/$hotelSlug/cart")({ component: CartPage });
 type Row = Record<string, unknown>;
@@ -19,12 +21,15 @@ function CartPage() {
   const differentProperty = Boolean(ws.branch_id && cartBranch && cartBranch !== ws.branch_id);
   const roomService = cart.data?.["fulfilment_type"] === "room-service";
   const cartId = differentProperty ? undefined : cart.data?.["id"] as string | undefined;
-  const menu = usePublicMenu(ws.organization_id, ws.branch_id ?? cartBranch ?? null,
-    cart.data?.["fulfilment_type"] === "pickup" ? "pickup" : "delivery");
+  const branchId = ws.branch_id ?? cartBranch ?? null;
+  const fulfilment = cart.data?.["fulfilment_type"] === "pickup" ? "pickup" : "delivery";
+  const items = (cart.data?.["cart_items"] as Row[] | undefined) ?? [];
+  const missingMenuDetails = items.some((item) => !(item["menu_items"] as Row | null | undefined)?.["name"]);
+  const menu = usePublicMenu(ws.organization_id, branchId, fulfilment,
+    Boolean(cartId && !roomService && missingMenuDetails), false);
   const quote = usePublicQuote(cartId);
   const updateItem = usePublicUpdateCartItem();
   const menuById = new Map(((menu.data ?? []) as Row[]).map((row) => [String(row["id"]), row]));
-  const items = (cart.data?.["cart_items"] as Row[] | undefined) ?? [];
   const count = items.reduce((sum, item) => sum + Number(item["quantity"] ?? 0), 0);
   const currency = quote.data?.currency ?? String(cart.data?.["currency"] ?? "KES");
 
@@ -47,10 +52,15 @@ function CartPage() {
       <PublicEmptyState title="Your cart is empty" description="Save favourites for later or add something from the menu." action={<Link to="/delivery/$hotelSlug" params={{hotelSlug}} className="neo-commerce-primary">Browse menu</Link>} /> :
       <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="neo-commerce-surface divide-y divide-black/5">
-          {items.map(item=>{ const mi=(item["menu_items"] as Row|null)??menuById.get(String(item["menu_item_id"]))??{}; const qty=Number(item["quantity"]??1); return <article key={String(item["id"])} className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
-            <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 text-slate-600">
-              {typeof mi["image_url"] === "string" && mi["image_url"] ? <img src={mi["image_url"]} alt="" loading="lazy" className="size-full object-cover" /> : <Utensils className="size-4" aria-hidden />}
-            </div>
+          {items.map((item) => {
+            const projected = menuById.get(String(item["menu_item_id"]));
+            const saved = item["menu_items"] as Row | null;
+            const mi = saved?.["name"] ? saved : projected ?? saved ?? {};
+            const image = branchId ? publicMenuImageUrl(saved?.["image_url"], ws.organization_id, branchId, fulfilment, item["menu_item_id"]) : null;
+            const qty = Number(item["quantity"] ?? 1);
+            return <article key={String(item["id"])} className="flex flex-wrap items-center gap-4 p-4 sm:p-5">
+            <GuestImage src={image ?? (typeof projected?.["image_url"] === "string" ? projected["image_url"] : null)}
+              alt="" width={48} height={48} className="size-12" fallback={<Utensils className="size-4" />} />
             <div className="min-w-0 flex-1"><h2 className="font-semibold text-slate-950">{String(mi["name"]??"Menu item")}</h2>
               {mi["base_price"] != null ? <p className="mt-1 text-sm text-slate-600">{money(mi["base_price"], currency)} base price</p> : null}
               {((item["cart_item_modifiers"] as Row[] | undefined) ?? []).map((option) => (
@@ -58,7 +68,8 @@ function CartPage() {
               ))}
             </div>
             <div className="neo-quantity-control"><button disabled={updateItem.isPending} aria-label={qty===1 ? "Remove item" : "Decrease quantity"} onClick={()=>updateItem.mutate({id:String(item["id"]),quantity:qty-1})}>{qty===1?<Trash2 className="size-4"/>:<Minus className="size-4"/>}</button><strong>{qty}</strong><button disabled={updateItem.isPending} aria-label="Increase quantity" onClick={()=>updateItem.mutate({id:String(item["id"]),quantity:qty+1})}><Plus className="size-4"/></button></div>
-          </article>})}
+          </article>;
+          })}
         </section>
         <aside className="neo-commerce-summary lg:sticky lg:top-24 lg:self-start"><h2 className="font-semibold text-slate-950">Order summary</h2><div className="mt-4 space-y-2 text-sm text-slate-600"><div className="flex justify-between"><span>Items</span><span>{count}</span></div>{quote.data && !quote.isError ? <><div className="flex justify-between"><span>Subtotal</span><span>{money(quote.data.subtotal, currency)}</span></div><div className="flex justify-between border-t border-black/5 pt-3 text-base font-bold text-slate-950"><span>Estimated total</span><span>{money(quote.data.grand_total, currency)}</span></div></>:quote.isError ? <button className="min-h-11 font-semibold underline" onClick={() => void quote.refetch()}>Total unavailable. Retry pricing</button> : null}</div>
           <div className="neo-delivery-cart-action">

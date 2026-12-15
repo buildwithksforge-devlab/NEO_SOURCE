@@ -19,6 +19,7 @@ import { QueryState, EmptyState } from "@/components/kitchen/KitchenShared";
 import {
   DISPLAY_LABELS,
   DISPLAY_ROUTES,
+  combinedDisplayLabel,
   displayStations,
   selectedDisplayStation,
   stationDepartment,
@@ -162,7 +163,7 @@ function DisplayBoard({
   const { branchId } = useActivePropertyFilter();
   const [pairing, setPairing] = useState(false);
   const [pairStationIds, setPairStationIds] =
-    useState<string[]>([stationId]);
+    useState<string[]>(() => combined ? stations.map((station) => station.id) : [stationId]);
 
   const permittedPairStationIds = pairStationIds.filter(
     (id) => pairableStations.some((station) => station.id === id),
@@ -184,18 +185,17 @@ function DisplayBoard({
   const [full, setFull] = useState(false);
   const [fullscreenError, setFullscreenError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
-  // Poll as a recovery path when the realtime connection drops; no offline writes.
+  // The shared queue query already polls every 20 seconds and realtime
+  // invalidates it on changes. Keep only the fullscreen listener here; a
+  // second invalidation timer made every display refetch more often than its
+  // visible freshness contract.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (navigator.onLine) void qc.invalidateQueries({ queryKey: KITCHEN_TICKETS_QUERY_KEY });
-    }, 15000);
     const changed = () => setFull(document.fullscreenElement === panel.current);
     document.addEventListener("fullscreenchange", changed);
     return () => {
-      window.clearInterval(timer);
       document.removeEventListener("fullscreenchange", changed);
     };
-  }, [qc]);
+  }, []);
   const allowedIds = new Set(stations.map((s) => s.id));
   const tickets = queue.tickets.filter(
     (t) =>
@@ -207,7 +207,7 @@ function DisplayBoard({
   return (
     <div ref={panel} className="space-y-4 bg-background p-4 fullscreen:overflow-auto">
       <PageHeader
-        title={DISPLAY_LABELS[department]}
+        title={combined ? combinedDisplayLabel(propertyName) : DISPLAY_LABELS[department]}
         eyebrow={propertyName}
         description={
           readOnly
@@ -254,7 +254,9 @@ function DisplayBoard({
                           : permittedPairStationIds,
                         department === "overview"
                           ? `${propertyName} - Production Overview`
-                          : `${propertyName} - ${selectedPairStations.map((station) => station.name).join(" + ")}`,
+                          : permittedPairStationIds.length > 1
+                            ? combinedDisplayLabel(propertyName)
+                            : `${propertyName} - ${selectedPairStations.map((station) => station.name).join(" + ")}`,
                         department === "overview",
                       );
                     } catch (error) {

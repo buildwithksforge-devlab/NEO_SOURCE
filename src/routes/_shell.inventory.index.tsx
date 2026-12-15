@@ -8,7 +8,7 @@ import { ReceiveStockDialog } from "@/components/inventory/ReceiveStockDialog";
 import { QueryState } from "@/components/pms/PmsShared";
 
 import { useTenant } from "@/lib/tenant";
-import { useWriteBranchId } from "@/lib/branch-filter";
+import { useActivePropertyFilter } from "@/lib/branch-filter";
 import {
   daysUntil,
   formatMoney,
@@ -70,10 +70,8 @@ function Page() {
   const batches = useExpiringBatches();
   const movements = useStockMovements(20);
   const raiseRequest = useRaiseReorderRequest();
-  // A purchase request belongs to exactly one property, so the action is only
-  // offered once a property is resolved (selected, or the user's home property).
-  const writeBranchId = useWriteBranchId();
-  const mayRequest = can("procurement", "requests", "create") && Boolean(writeBranchId);
+  const { branchId } = useActivePropertyFilter();
+  const mayRequest = can("procurement", "requests", "create") && Boolean(branchId);
   // Stock-item authority is `stores.items.*` only; supplier administration is
   // not an alternative route into editing the catalogue.
   const mayEditItems = can("stores", "items", "edit");
@@ -159,7 +157,7 @@ function Page() {
           isEmpty={reorderRows.length === 0}
           empty={
             <p className="py-6 text-sm text-muted-foreground">
-              No items are below their minimum level.
+              {branchId ? "No items are at or below their configured reorder points." : "Select one property to see its reorder suggestions."}
             </p>
           }
         >
@@ -184,7 +182,7 @@ function Page() {
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={raiseRequest.isPending}
+                      disabled={raiseRequest.isPending || reorderQuantityFor(r) <= 0}
                       onClick={() =>
                         raiseRequest.mutate({ item: r, quantity: reorderQuantityFor(r) })
                       }
@@ -209,7 +207,7 @@ function Page() {
           isEmpty={(recommendations.data ?? []).length === 0}
           empty={
             <p className="py-6 text-sm text-muted-foreground">
-              No open replenishment recommendations. Consumption has stayed above every configured threshold.
+              {branchId ? "No open replenishment recommendations for this property." : "Select one property to see its open recommendations."}
             </p>
           }
         >

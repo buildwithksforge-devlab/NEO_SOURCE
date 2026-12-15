@@ -45,6 +45,6 @@ describe("sign-in never provisions", () => {
   });
 
   it("resolves access through the read-only effective-access resolver", () => {
-    expect(authSource.includes('guardedRpc(supabase, "my_effective_access")')).toBe(true);
+    expect(authSource).toMatch(/guardedRpc\(\s*supabase, "my_effective_access",/);
   });
 });

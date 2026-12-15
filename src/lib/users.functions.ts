@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Database } from "@/integrations/supabase/types";
 import { buildStaffInviteMetadata } from "@/lib/auth-email-metadata";
+import { stationMatchesAssignment } from "@/lib/role-scoping";
 import { normaliseStaffAccountInput, validateStaffAccountInput, requireStaffProvisioningResult } from "@/lib/staff-account-input";
 
 type CapabilityClient = Pick<SupabaseClient<Database>, "rpc">;
@@ -64,6 +65,7 @@ async function requireValidAssignment(
   branchId: string | null,
   departmentId: string | null,
   roleIds: string[],
+  stationId?: string | null,
 ) {
   const { error } = await supabase.rpc(
     "neo_validate_role_assignment" as never,
@@ -74,6 +76,19 @@ async function requireValidAssignment(
     } as never,
   );
   if (error) throw new Error(error.message);
+  if (stationId) {
+    if (!branchId) throw new Error("Select a property before assigning a station.");
+    const { data: stations, error: stationError } = await supabase.rpc("neo_scoped_stations", {
+      _branch: branchId,
+      ...(departmentId ? { _department: departmentId } : {}),
+    });
+    if (stationError) throw new Error(stationError.message);
+    if (!stations?.some((station) =>
+      station.id === stationId && stationMatchesAssignment(station, branchId, departmentId),
+    )) {
+      throw new Error("The selected station does not belong to the selected property and department.");
+    }
+  }
 }
 
 type CreateInput = {
@@ -116,7 +131,7 @@ export const createStaffUser = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     await requireCapability(supabase, "users", "create");
-    await requireValidAssignment(supabase, data.branch_id, data.department_id, data.role_ids);
+    await requireValidAssignment(supabase, data.branch_id, data.department_id, data.role_ids, data.station_id);
 
     const { data: me } = await supabase
       .from("profiles")
@@ -267,7 +282,7 @@ export const updateStaffAssignment = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
 
     await requireCapability(supabase, "users", "edit");
-    await requireValidAssignment(supabase, data.branch_id, data.department_id, data.role_ids);
+    await requireValidAssignment(supabase, data.branch_id, data.department_id, data.role_ids, data.station_id);
 
     const { data: me } = await supabase
       .from("profiles")

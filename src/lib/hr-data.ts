@@ -596,31 +596,57 @@ export function usePayrollInputs(periodId?: string) {
   );
 }
 
+async function readPayrollSource(query: any): Promise<Row[]> {
+  const records: Row[] = [];
+  const pageSize = 500;
+  const ordered = query.order("id");
+  let expected: number | null = null;
+  for (let offset = 0; expected === null || offset < expected; offset += pageSize) {
+    const source = await ordered.range(offset, offset + pageSize - 1);
+    if (source.error) throw source.error;
+    const count: unknown = source.count;
+    if (typeof count !== "number") throw new Error("The payroll source count is unavailable.");
+    const expectedCount: number = expected ?? count;
+    const page = rows(source.data);
+    if (count !== expectedCount || page.length !== Math.min(pageSize, expectedCount - offset)) {
+      throw new Error("Payroll source records changed while loading. Try again. No inputs were saved.");
+    }
+    expected = expectedCount;
+    records.push(...page);
+  }
+  if (new Set(records.map((record) => record["id"])).size !== records.length) {
+    throw new Error("Payroll source records changed while loading. Try again. No inputs were saved.");
+  }
+  return records;
+}
+
 /**
  * Build payroll inputs for a period from approved attendance, overtime and leave.
  * Nothing is calculated as money here — payroll processing stays external.
  */
 export function useBuildPayrollInputs() {
-  const { applyTo, filterKey } = useActivePropertyFilter();
+  const { applyTo } = useActivePropertyFilter();
   const ctx = useHrCtx();
   const invalidate = useHrInvalidate();
   return useMutation({
     mutationFn: async (period: Row) => {
+      if (!ctx.organizationId || !period["id"] || !["draft", "hr_review"].includes(String(period["status"]))) {
+        throw new Error("Select a draft or HR review payroll period before building inputs.");
+      }
       const from = String(period["period_start"]);
       const to = String(period["period_end"]);
       const [employees, attendance, overtime, leave] = await Promise.all([
-        applyTo(db.from("employees").select("id, branch_id, department_id, employment_status"), "employees"),
-        applyTo(db.from("attendance_records").select("employee_id, worked_minutes, late_minutes, status"), "attendance_records").gte("work_date", from).lte("work_date", to),
-        applyTo(db.from("overtime_requests").select("employee_id, hours, status"), "overtime_requests").gte("overtime_date", from).lte("overtime_date", to),
-        applyTo(db.from("leave_requests").select("employee_id, days, status, leave_types(paid)"), "leave_requests").gte("start_date", from).lte("end_date", to),
+        readPayrollSource(applyTo(db.from("employees").select("id, branch_id, department_id, employment_status", { count: "exact" }), "employees").eq("organization_id", ctx.organizationId)),
+        readPayrollSource(applyTo(db.from("attendance_records").select("id, employee_id, worked_minutes, late_minutes", { count: "exact" }), "attendance_records").eq("organization_id", ctx.organizationId).eq("status", "approved").gte("work_date", from).lte("work_date", to)),
+        readPayrollSource(applyTo(db.from("overtime_requests").select("id, employee_id, hours", { count: "exact" }), "overtime_requests").eq("organization_id", ctx.organizationId).eq("status", "approved").gte("overtime_date", from).lte("overtime_date", to)),
+        readPayrollSource(applyTo(db.from("leave_requests").select("id, employee_id, days, leave_types(paid)", { count: "exact" }), "leave_requests").eq("organization_id", ctx.organizationId).eq("status", "approved").gte("start_date", from).lte("end_date", to)),
       ]);
-      if (employees.error) throw employees.error;
 
-      const active = rows(employees.data).filter((e) => e["employment_status"] !== "exited");
+      const active = employees.filter((e) => e["employment_status"] !== "exited");
       const payload = active.map((e) => {
-        const att = rows(attendance.data).filter((a) => a["employee_id"] === e["id"]);
-        const ot = rows(overtime.data).filter((o) => o["employee_id"] === e["id"] && o["status"] === "approved");
-        const lv = rows(leave.data).filter((l) => l["employee_id"] === e["id"] && l["status"] === "approved");
+        const att = attendance.filter((a) => a["employee_id"] === e["id"]);
+        const ot = overtime.filter((o) => o["employee_id"] === e["id"]);
+        const lv = leave.filter((l) => l["employee_id"] === e["id"]);
         const workedMinutes = att.reduce((sum, a) => sum + Number(a["worked_minutes"] ?? 0), 0);
         const paidLeave = lv
           .filter((l) => (l["leave_types"] as Row | null)?.["paid"])

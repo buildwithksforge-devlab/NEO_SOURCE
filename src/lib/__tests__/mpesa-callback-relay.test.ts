@@ -33,6 +33,19 @@ describe("existing managed M-Pesa callback transport", () => {
     expect(init.redirect).toBe('manual'); expect(response?.headers.get('cache-control')).toBe('private, no-store');
     expect(await response?.json()).toEqual({ ResultCode: 0, ResultDesc: 'Accepted' });
   });
+  it("forwards direct Paybill and Till confirmation to the original backend under the existing callback gate", async () => {
+    const fetch = upstream();
+    const directPath = "/api/public/mpesa/c2b-confirmation/" + "b".repeat(43);
+    const directRequest = (body: string) => new Request(`https://neo-preview.neo-hospitality.workers.dev${directPath}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body,
+    });
+    const body = '{"BusinessShortCode":"123456","TransID":"FIXTURE123","TransAmount":"120"}';
+    expect((await forwardManagedMpesaCallback(directRequest(body), { ...enabled, NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED: "false" }, fetch))?.status).toBe(503);
+    expect((await forwardManagedMpesaCallback(directRequest("x".repeat(8193)), enabled, fetch))?.status).toBe(413);
+    expect(fetch).not.toHaveBeenCalled();
+    expect((await forwardManagedMpesaCallback(directRequest(body), enabled, fetch))?.status).toBe(200);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(`https://horizon-prime-os.lovable.app${directPath}`, expect.objectContaining({ method: "POST", redirect: "manual" }));
+  });
   it.each([401,403,500,503])("preserves backend failure %s without acknowledging or leaking details", async status => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('internal-secret', { status }));
     const response = await forwardManagedMpesaCallback(request(), enabled, fetch);

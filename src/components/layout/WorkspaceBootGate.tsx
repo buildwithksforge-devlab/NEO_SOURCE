@@ -1,10 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, TriangleAlert, UserCog } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { prefetchWorkspaceData } from "@/lib/boot-prefetch";
 import { perfMark } from "@/lib/access-cache";
 import { WorkspaceShellSkeleton } from "@/components/common/ShellSkeleton";
 
@@ -52,26 +50,15 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
     accessLoaded,
     canRecoverWorkspace,
     recoverWorkspace,
+    refresh,
     signOut,
-    organizationId,
-    user,
   } = useAuth();
-  const queryClient = useQueryClient();
   const [recovering, setRecovering] = useState(false);
 
-  /**
-   * Once access is confirmed, warm the shared workspace queries while the
-   * browser is idle. Nothing is granted or invented here — every prefetch is
-   * the same RLS-checked read the screen would make on entry.
-   */
   const ready = phase === "ready" && access.accountType === "staff";
-  const branchId = access.branchIds.length === 1 ? (access.branchIds[0] ?? null) : null;
-  const userId = user?.id ?? null;
   useEffect(() => {
-    if (!ready) return;
-    perfMark("workspace-ready");
-    return prefetchWorkspaceData(queryClient, { organizationId, branchId, userId });
-  }, [ready, queryClient, organizationId, branchId, userId]);
+    if (ready) perfMark("workspace-ready");
+  }, [ready]);
 
   /**
    * Stage 1 — staff / customer separation. A guest (customer) account never
@@ -175,8 +162,11 @@ export function WorkspaceBootGate({ children }: { children: ReactNode }) {
           "The system could not confirm your permissions. This is a recoverable error — no data is shown until access is confirmed."
         }
       >
-        <Button className="mt-6" onClick={() => window.location.reload()}>
-          Try again
+        <Button className="mt-6" disabled={recovering} onClick={() => {
+          setRecovering(true);
+          void refresh().finally(() => setRecovering(false));
+        }}>
+          {recovering ? "Connecting…" : "Try again"}
         </Button>
       </BootPanel>
     );

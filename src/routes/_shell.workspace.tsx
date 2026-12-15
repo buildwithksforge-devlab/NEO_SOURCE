@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Monitor, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { resolveWorkHome } from "@/lib/work-home";
@@ -26,6 +26,7 @@ import {
   displayStations,
   DISPLAY_LABELS,
   DISPLAY_ROUTES,
+  combinedDisplayLabel,
   stationAccountSignInPath,
   stationDepartment,
   type DisplayDepartment,
@@ -101,6 +102,8 @@ function Dashboard() {
     branches,
     activeBranchId,
     loading: branchesLoading,
+    failed: branchesFailed,
+    refetch: reloadBranches,
     setActiveBranchId,
   } = useBranchScope();
   const navigate = useNavigate();
@@ -221,6 +224,17 @@ function Dashboard() {
     }
   }
 
+  if (branchesFailed && branches.length === 0) {
+    return (
+      <section className="mx-auto mt-8 max-w-2xl rounded-xl border border-border p-6" aria-label="Property loading error">
+        <p role="status">Your properties could not load.</p>
+        <Button className="mt-4" variant="outline" onClick={() => void reloadBranches()}>
+          Retry properties
+        </Button>
+      </section>
+    );
+  }
+
   if (askedForHome) {
     if (
       phase !== "ready" ||
@@ -323,14 +337,19 @@ function WorkspaceEntrance({
   onAuthorizeDevice: () => void;
   trustedDevice: TrustedStaffDevice | null;
 }) {
-  const stationScope = useScopedStations();
+  const stationScope = useScopedStations(propertyId);
   const alreadyAuthorized = trustedDevice?.branchId === propertyId;
   const [selectedDisplay, setSelectedDisplay] = useState<DisplayChoice | null>(null);
   const [selectedStationIds, setSelectedStationIds] = useState<string[]>([]);
   const [displayDepartments, setDisplayDepartments] = useState<DisplayChoice["department"][]>([]);
-  const [displayLabel, setDisplayLabel] = useState("");
+  const [customDisplayLabel, setCustomDisplayLabel] = useState<string | null>(null);
   const [pairingDisplay, setPairingDisplay] = useState(false);
   const [displayActivation, setDisplayActivation] = useState<{ code: string; expires_at: string } | null>(null);
+  const combinedDisplay = selectedStationIds.length > 1;
+  const defaultDisplayLabel = combinedDisplay
+    ? combinedDisplayLabel(propertyName)
+    : `${selectedDisplay?.label ?? "Production display"} · ${propertyName}`.slice(0, 80);
+  const displayLabel = customDisplayLabel ?? defaultDisplayLabel;
 
   const availableStations = useMemo(
     () =>
@@ -363,7 +382,7 @@ function WorkspaceEntrance({
     setDisplayDepartments([display.department]);
     setDisplayActivation(null);
     setSelectedStationIds(stations.length === 1 && stations[0] ? [stations[0].id] : []);
-    setDisplayLabel(`${propertyName} · ${display.label}`);
+    setCustomDisplayLabel(null);
   }
 
   async function copyStationSignInLink() {
@@ -381,6 +400,7 @@ function WorkspaceEntrance({
   }
 
   function toggleStation(stationId: string) {
+    setDisplayActivation(null);
     setSelectedStationIds((current) => {
       if (current.includes(stationId)) {
         return current.filter((id) => id !== stationId);
@@ -475,11 +495,17 @@ function WorkspaceEntrance({
               Standalone production screen
             </p>
             <h2 className="mt-1 text-lg font-semibold text-foreground">
-              Configure {selectedDisplay.label}
+              {combinedDisplay ? "Configure combined display" : `Configure ${selectedDisplay.label}`}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               This device will be restricted to the selected property and stations. The supervisor
               account signs out when pairing succeeds.
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Before pairing, set the display PIN for an eligible staff account in{" "}
+              <Link to="/staff-display-code" search={{ property: propertyId, stations: selectedStationIds }}
+                className="font-medium text-primary underline">Display sign-in setup</Link>.
+              Staff use their own personal PIN for ticket actions.
             </p>
           </div>
 
@@ -488,7 +514,11 @@ function WorkspaceEntrance({
             <input
               value={displayLabel}
               maxLength={80}
-              onChange={(event) => setDisplayLabel(event.target.value)}
+              disabled={pairingDisplay}
+              onChange={(event) => {
+                setCustomDisplayLabel(event.target.value);
+                setDisplayActivation(null);
+              }}
               className="min-h-11 w-full rounded-xl border border-border bg-background px-4 text-foreground outline-none focus:border-neo-turquoise focus:ring-2 focus:ring-neo-turquoise/20"
             />
           </label>
@@ -498,12 +528,14 @@ function WorkspaceEntrance({
             <div className="flex flex-wrap gap-2">
               {displays.map((display) => (
                 <Button key={display.department} type="button" variant="outline"
+                  disabled={pairingDisplay}
                   aria-pressed={displayDepartments.includes(display.department)}
                   onClick={() => {
                     const next = displayDepartments.includes(display.department)
                       ? displayDepartments.filter((entry) => entry !== display.department)
                       : [...displayDepartments, display.department];
                     if (!next.length) return;
+                    setDisplayActivation(null);
                     setDisplayDepartments(next);
                     setSelectedStationIds((ids) => ids.filter((id) => stationScope.stations.some((station) =>
                       station.id === id && next.includes(stationDepartment(station) as DisplayChoice["department"]))));
@@ -522,6 +554,7 @@ function WorkspaceEntrance({
                   <button
                     key={station.id}
                     type="button"
+                    disabled={pairingDisplay}
                     aria-pressed={selected}
                     onClick={() => toggleStation(station.id)}
                     className={`min-h-11 rounded-xl border px-4 text-left text-sm font-medium transition ${
@@ -544,7 +577,7 @@ function WorkspaceEntrance({
               onClick={() => {
                 setSelectedDisplay(null);
                 setSelectedStationIds([]);
-                setDisplayLabel("");
+                setCustomDisplayLabel(null);
                 setDisplayActivation(null);
               }}
               className="min-h-11 rounded-xl border border-border px-5 text-sm font-semibold text-foreground"
@@ -580,7 +613,12 @@ function WorkspaceEntrance({
             <aside className="space-y-2 rounded-xl border p-4" role="status">
               <p className="font-semibold">One-use station activation code</p>
               <code className="block select-all break-all">{displayActivation.code}</code>
-              <p className="text-sm">Enter it on the PIN screen of the new device. Expires {new Date(displayActivation.expires_at).toLocaleTimeString()}.</p>
+              <p className="text-sm">On the new device, open{" "}
+                <Link to="/auth" search={{ mode: "pin" }} className="font-medium text-primary underline">Staff PIN sign-in</Link>
+                {" "}and choose Enter an activation code. Keep the full code, including its prefix.
+                It expires at {new Date(displayActivation.expires_at).toLocaleTimeString()}.
+              </p>
+              <p className="text-sm">If the paired screen asks for a display PIN, use the six-digit PIN saved under Display sign-in setup.</p>
             </aside>
           ) : null}
         </section>

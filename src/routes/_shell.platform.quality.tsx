@@ -47,7 +47,7 @@ import {
   useTestSuites,
   useUatSignoffs,
 } from "@/lib/platform-data";
-import { defectGate, reference } from "@/lib/platform";
+import { defectGate, isOpenDefect, reference } from "@/lib/platform";
 import { PublicAppChecks } from "@/components/platform/PublicAppChecks";
 
 export const Route = createFileRoute("/_shell/platform/quality")({
@@ -90,6 +90,8 @@ function QualityScreen() {
   const saveDefect = useSaveRecord("defects", "quality.defect_saved");
   const saveUat = useSaveRecord("uat_signoffs", "quality.uat_updated");
   const [defectOpen, setDefectOpen] = useState(false);
+  const [showDefectHistory, setShowDefectHistory] = useState(false);
+  const displayedDefects = (defects.data ?? []).filter((row) => showDefectHistory || isOpenDefect(String(row["status"])));
 
   const canView = can("quality", "view");
   const canEdit = can("quality", "edit");
@@ -143,18 +145,25 @@ function QualityScreen() {
           <SectionCard
             title="Defect register"
             description="Reproduction steps, severity, owner and retest outcome for every reported issue."
-            actions={
-              canEdit ? (
+            actions={<div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" aria-pressed={showDefectHistory} onClick={() => setShowDefectHistory((v) => !v)}>
+                {showDefectHistory ? "Show open defects" : "Include closed history"}
+              </Button>
+              {canEdit ? (
                 <Button size="sm" onClick={() => setDefectOpen(true)}>
                   <Plus className="mr-2 size-4" />
                   Log defect
                 </Button>
-              ) : null
-            }
+              ) : null}
+            </div>}
           >
-            {(defects.data ?? []).length === 0 ? (
+            {defects.isError ? (
+              <p role="alert">The defect register could not be loaded.</p>
+            ) : defects.isPending ? (
+              <p role="status">Loading defects…</p>
+            ) : displayedDefects.length === 0 ? (
               <EmptyState
-                title="No defects logged"
+                title={showDefectHistory ? "No defects logged" : "No open defects"}
                 body="Issues found during testing or pilot operation are recorded here."
               />
             ) : (
@@ -167,11 +176,12 @@ function QualityScreen() {
                       <TableHead>Module</TableHead>
                       <TableHead>Severity</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Retest</TableHead>
                       <TableHead>Logged</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {(defects.data ?? []).map((d) => (
+                    {displayedDefects.map((d) => (
                       <TableRow key={String(d["id"])}>
                         <TableCell className="font-mono text-xs">
                           {String(d["reference"])}
@@ -214,6 +224,9 @@ function QualityScreen() {
                               {humanise(String(d["status"]))}
                             </TonePill>
                           )}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {d["retest_status"] ? humanise(String(d["retest_status"])) : "—"}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {formatDateTime(d["created_at"] as string)}

@@ -108,11 +108,6 @@ export function prefetchWorkspaceData(
     for (const job of bootPrefetchJobs(scope)) {
       void queryClient.prefetchQuery(job).catch(() => {});
     }
-    // Start-up health check: confirm the critical routines are still executable
-    // by the role the callable-surface manifest declares.
-    void import("@/lib/rpc-health")
-      .then((m) => m.runRpcPrivilegeCheck())
-      .catch(() => {});
   });
 }
 

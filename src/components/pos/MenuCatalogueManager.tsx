@@ -30,6 +30,7 @@ import {
   MENU_STATUSES,
   MENU_OUTLETS,
   MENU_OUTLET_LABELS,
+  type MenuOutlet,
   menusForBranch,
   pruneMenuSelection,
 } from "@/lib/menu-scoping";
@@ -52,6 +53,7 @@ type MenuRow = {
   description?: string | null;
   branch_id: string | null;
   service_type?: string | null;
+  outlet?: MenuOutlet | null;
   status?: string | null;
   valid_from?: string | null;
   valid_to?: string | null;
@@ -332,7 +334,7 @@ export function MenuFormDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                A bar terminal sells only bar menus. Leave on all outlets to sell it everywhere.
+                Choose All outlets for a shared menu containing only the items you want to offer across outlets.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -485,12 +487,16 @@ export function MenuItemFormDialog({
     [menus.data, chain.branchId],
   );
 
+  const selectedMenu = branchMenus.find((menu) =>
+    menu.id === (menuId ?? categories.data?.find((category) => category.id === categoryId)?.menu_id)
+  );
+  const selectedMenuId = selectedMenu?.id;
   const branchCategories = useMemo(() => {
     const allowed = new Set(branchMenus.map((m) => m.id));
     return ((categories.data ?? []) as Record<string, unknown>[]).filter(
-      (c) => allowed.has(String(c["menu_id"])) && (!menuId || String(c["menu_id"]) === menuId),
+      (c) => allowed.has(String(c["menu_id"])) && (!selectedMenuId || String(c["menu_id"]) === selectedMenuId),
     );
-  }, [categories.data, branchMenus, menuId]);
+  }, [categories.data, branchMenus, selectedMenuId]);
 
   // A category from a menu of another property can never survive a property
   // change — but a still-loading category list is not a wrong property, so the
@@ -567,13 +573,22 @@ export function MenuItemFormDialog({
       }
     >
         <div className="grid gap-4">
-          <ChainPicker {...chain} onChange={setChain} />
+          <ChainPicker
+            {...chain}
+            onChange={(next) => {
+              if (next.branchId !== chain.branchId) {
+                setMenuId(null);
+                setCategoryId(null);
+              }
+              setChain(next);
+            }}
+          />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label>Menu</Label>
               <Select
-                value={menuId ?? ""}
+                value={selectedMenuId ?? ""}
                 disabled={!chain.branchId}
                 onValueChange={(v) => {
                   setMenuId(v);
@@ -586,7 +601,7 @@ export function MenuItemFormDialog({
                 <SelectContent>
                   {branchMenus.map((m) => (
                     <SelectItem key={m.id} value={m.id}>
-                      {m.name}
+                      {m.name} · {MENU_OUTLET_LABELS[m.outlet ?? "all"]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -596,7 +611,7 @@ export function MenuItemFormDialog({
               <Label>Category</Label>
               <Select value={categoryId ?? ""} disabled={!chain.branchId} onValueChange={setCategoryId}>
                 <SelectTrigger aria-label="Select category">
-                  <SelectValue placeholder={menuId ? "Select a category" : "Select a menu first"} />
+                  <SelectValue placeholder={selectedMenu ? "Select a category" : "Select a menu first"} />
                 </SelectTrigger>
                 <SelectContent>
                   {branchCategories.map((c) => (

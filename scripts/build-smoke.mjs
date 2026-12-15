@@ -133,6 +133,9 @@ async function smokeRoutes() {
       passThroughOnException() {},
     });
     const body = await res.text();
+    if (route === "/" && (res.status !== 200 || !body.includes("Find somewhere to stay,"))) {
+      throw new Error("The front door did not render its public content in the initial HTML");
+    }
     if ((route === "/privacy" || route === "/terms") &&
         (res.status !== 200 || !body.includes("NEO Group Africa Technologies Ltd"))) {
       throw new Error(`${route} did not render the legal document (HTTP ${res.status})`);
@@ -160,7 +163,12 @@ async function smokeRoutes() {
 async function main() {
   if (!SKIP_BUILD) {
     console.log("→ production build");
-    await run(process.execPath, [path.join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build"]);
+    await run(process.execPath, [
+      path.join(ROOT, "node_modules", "vite", "bin", "vite.js"),
+      "build",
+      "--configLoader",
+      "runner",
+    ]);
   }
 
   console.log("→ scanning bundles for ESM/CommonJS interop crashes");

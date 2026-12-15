@@ -45,6 +45,20 @@ function secret(): string | null {
   return value.length >= MIN_SECRET_LENGTH ? value : null;
 }
 
+function configuredOrigin(): string | null {
+  const raw = (process.env["NEO_BRIDGE_ORIGIN"] ?? "").trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "localhost")) {
+      return url.origin;
+    }
+  } catch {
+    // The configured address could not be parsed.
+  }
+  return null;
+}
+
 async function digest(value: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 }
@@ -84,16 +98,8 @@ export type BridgeTarget = { origin: string; secret: string };
  */
 export function bridgeTarget(incoming?: Request | null): BridgeTarget | null {
   const key = secret();
-  const raw = (process.env["NEO_BRIDGE_ORIGIN"] ?? "").trim().replace(/\/+$/, "");
-  if (!key || !raw) return null;
-  let origin: string;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" && url.hostname !== "localhost") return null;
-    origin = url.origin;
-  } catch {
-    return null;
-  }
+  const origin = configuredOrigin();
+  if (!key || !origin) return null;
   if (incoming) {
     if (incoming.headers.get(BRIDGE_HEADER)) return null;
     try {
@@ -172,6 +178,13 @@ export async function runMpesaViaBridge(
   data: unknown,
 ): Promise<{ result: unknown } | null> {
   const request = await currentRequest();
+  if (process.env["NEO_BRIDGE_ORIGIN"]?.trim() && !request?.headers.has(BRIDGE_HEADER)) {
+    const origin = configuredOrigin();
+    if (!origin) throw new Error("This deployment's M-Pesa bridge requires a valid HTTPS origin.");
+    if ((!request || new URL(request.url).origin !== origin) && !secret()) {
+      throw new Error("This deployment's NEO_BRIDGE_SECRET must contain at least 32 characters.");
+    }
+  }
   const target = bridgeTarget(request);
   if (!target) return null;
   if (!isMpesaBridgeFunction(name)) throw new Error(`${name} cannot run through the bridge.`);
@@ -203,7 +216,7 @@ export async function runMpesaViaBridge(
       throw new Error("The live NEØ app refused the bridge password. Check NEO_BRIDGE_SECRET on both sides.");
     }
     if (upstream.status === 503 && payload.error === "bridge_not_configured") {
-      throw new Error("The live NEØ app has no bridge password set yet.");
+      throw new Error("The live NEØ app needs a NEO_BRIDGE_SECRET of at least 32 characters.");
     }
     throw new Error(payload.error || `The live NEØ app answered ${upstream.status}.`);
   }

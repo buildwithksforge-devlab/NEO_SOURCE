@@ -93,7 +93,7 @@ export const USER_ACTIONS: UserAction[] = [
     label: "View profile & effective access",
     group: "profile",
     capability: cap("users", "view_access"),
-    alt: [cap("users", "view")],
+    alt: [cap("workspace", "edit")],
   },
   {
     id: "manage_photo",
@@ -276,7 +276,7 @@ export const USER_ACTIONS: UserAction[] = [
 export type CanFn = (module: string, feature: string, action?: string) => boolean;
 
 function authorised(action: UserAction, can: CanFn, isSuperuser: boolean): boolean {
-  if (isSuperuser) return true;
+  if (isSuperuser && action.id !== "view_profile") return true;
   const refs = [action.capability, ...(action.alt ?? [])];
   return refs.some((r) => can(r.module, r.feature, r.action));
 }

@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
+import { canAccessPath } from "@/lib/nav-permissions";
 
 export function CashierOperationalWorkspace() {
-  const { can } = useAuth();
+  const { can, permissionsLoaded } = useAuth();
 
   const sections = [
     {
@@ -12,25 +13,21 @@ export function CashierOperationalWorkspace() {
           title: "My till",
           description: "Current collection point and payment requests.",
           to: "/finance/till",
-          visible: true,
         },
         {
           title: "Collection history",
           description: "Review recorded payments and collection evidence.",
           to: "/finance/collections",
-          visible: true,
         },
         {
           title: "Cashier shifts",
           description: "Opening cash, shift activity and closing records.",
           to: "/pos/shifts",
-          visible: true,
         },
         {
           title: "Till reconciliation",
           description: "Review expected collections and discrepancies.",
           to: "/finance/till-reconciliation",
-          visible: can?.("finance", "view") === true,
         },
       ],
     },
@@ -41,25 +38,21 @@ export function CashierOperationalWorkspace() {
           title: "Customer directory",
           description: "Register or find a customer before recording an authorised payment or account transaction.",
           to: "/crm/customers",
-          visible: can?.("crm", "view") === true || can?.("crm", "customers.create") === true,
         },
         {
           title: "Deposits",
           description: "Review customer advance payments and deposit records.",
           to: "/finance/deposits",
-          visible: can?.("finance", "view") === true,
         },
         {
           title: "Outstanding receivables",
           description: "Review debts and authorised payment allocations.",
           to: "/finance/receivables",
-          visible: can?.("finance", "view") === true,
         },
         {
           title: "Credit accounts",
           description: "Review approved credit accounts, outstanding obligations and payment history.",
           to: "/credit-accounts",
-          visible: can?.("finance", "view") === true,
         },
       ],
     },
@@ -81,7 +74,7 @@ export function CashierOperationalWorkspace() {
       </div>
 
       {sections.map((section) => {
-        const items = section.items.filter((item) => item.visible);
+        const items = section.items.filter((item) => permissionsLoaded && canAccessPath(can, item.to));
 
         if (items.length === 0) return null;
 

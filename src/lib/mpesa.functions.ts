@@ -141,6 +141,21 @@ export type SaveResult = {
   reason?: string;
 };
 
+const publicSettingsFields = [
+  "authorised", "reason", "configured", "environment", "short_code", "party_b",
+  "account_reference", "transaction_type", "enabled", "has_consumer_key",
+  "has_consumer_secret", "has_passkey", "callback_base_url", "last_check_at",
+  "last_check_status", "last_check_detail", "callback_url", "callback_source",
+  "callback_temporary", "status", "production_ready",
+] as const satisfies readonly (keyof MpesaSettings)[];
+
+function publicMpesaSettings(settings: MpesaSettings | null | undefined): MpesaSettings {
+  if (settings?.authorised !== true) return { authorised: false };
+  return Object.fromEntries(publicSettingsFields
+    .filter((field) => Object.hasOwn(settings, field))
+    .map((field) => [field, settings[field]])) as MpesaSettings;
+}
+
 /** The public origin this workspace is served from — used when no base URL was configured. */
 async function requestOrigin(): Promise<string> {
   try {
@@ -182,12 +197,12 @@ export const getMpesaSettings = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<MpesaSettings> => {
     const bridged = await viaBridge("getMpesaSettings", undefined);
-    if (bridged) return bridged.result as never;
+    if (bridged) return publicMpesaSettings(bridged.result as MpesaSettings);
     const client = context.supabase as unknown as Rpc;
     const { data, error } = await client.rpc("neo_mpesa_settings_get");
     if (error) throw new Error(error.message);
     const settings = (data ?? { authorised: false }) as MpesaSettings;
-    if (!settings.authorised) return settings;
+    if (!settings.authorised) return { authorised: false };
     const configuredBase = (settings.callback_base_url ?? "").trim();
     const base = await baseUrl(settings.callback_base_url);
     const url = base && settings.callback_token ? callbackUrl(base, settings.callback_token) : null;
@@ -200,7 +215,7 @@ export const getMpesaSettings = createServerFn({ method: "POST" })
     );
     const tested = settings.last_check_status === "ok";
     return {
-      ...settings,
+      ...publicMpesaSettings(settings),
       callback_url: url,
       callback_source: configuredBase ? "configured" : url ? "this-site" : "none",
       callback_temporary: temporary,

@@ -88,7 +88,9 @@ function StockByStorePage() {
   const [search, setSearch] = useState("");
 
   const locationRows = (locations.data ?? []) as Row[];
-  const activeLocation = locationId || (locationRows[0] ? str(locationRows[0]["id"]) : "");
+  const activeLocation = locationRows.some((row) => row["id"] === locationId)
+    ? locationId
+    : str(locationRows[0]?.["id"]);
   const replenishment = useLocationReorderSuggestions(activeLocation);
 
   const lines = useMemo<StoreLine[]>(() => {

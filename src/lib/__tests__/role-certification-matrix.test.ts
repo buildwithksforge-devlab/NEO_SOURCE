@@ -5,9 +5,7 @@
  * exact chain step it must be able to perform, and against the neighbouring
  * authority it must never inherit. Grants come from the same templates the
  * database compiles, scope comes from the same catalogue, and pages resolve
- * through the same capability registry the sidebar and route guard use — so a
- * pass here means the interface cannot offer what the backend would refuse,
- * and a role cannot quietly gain a step of somebody else's chain.
+ * through the same capability registry the sidebar and route guard use.
  *
  * This certifies policy, not a live session: it proves the authority model,
  * while an authenticated walkthrough proves the data.
@@ -406,6 +404,46 @@ const MATRIX: Certification[] = [
       ["stores", "issues", "create"],
       ["stores", "requisitions", "create"],
     ],
+  },
+  {
+    role: "head-pastry-chef",
+    chain: "Bakery production plan, wastage review and Stores requisition",
+    opens: ["/pastry/production", "/pastry/my-production", "/pastry/wastage", "/pastry/requisitions"],
+    holds: [["kitchen", "pastry-schedule", "create"], ["kitchen", "pastry-requisition", "create"]],
+    denied: ["/finance/till", "/procurement/orders", "/inventory/issues"],
+    withheld: [["stores", "issues", "create"], ["finance", "journals", "create"]],
+  },
+  {
+    role: "pastry-chef",
+    chain: "Assigned Pastry and Bakery work",
+    opens: ["/pastry/my-production", "/pastry/wastage"],
+    holds: [["kitchen", "pastry-production", "edit"]],
+    denied: ["/pastry/production", "/pastry/custom-cakes", "/pastry/requisitions", "/finance/till"],
+    withheld: [["kitchen", "pastry-schedule", "edit"], ["kitchen", "pastry-requisition", "create"]],
+  },
+  {
+    role: "laundry-manager",
+    chain: "Laundry intake, batches, assignment and supplies",
+    opens: ["/laundry", "/laundry/batches", "/laundry/my-work", "/laundry/incidents", "/laundry/supplies"],
+    holds: [["laundry", "batches", "assign"], ["laundry", "linen", "manage"]],
+    denied: ["/finance/till", "/finance/journals", "/inventory/issues"],
+    withheld: [["finance", "journals", "create"], ["housekeeping", "inspections", "edit"]],
+  },
+  {
+    role: "laundry-supervisor",
+    chain: "Laundry batches and incident coordination",
+    opens: ["/laundry/batches", "/laundry/my-work", "/laundry/incidents"],
+    holds: [["laundry", "batches", "edit"]],
+    denied: ["/finance/till", "/finance/journals", "/inventory/issues"],
+    withheld: [["finance", "journals", "create"], ["laundry", "linen", "manage"]],
+  },
+  {
+    role: "laundry-attendant",
+    chain: "Assigned Laundry work and supplies",
+    opens: ["/laundry/my-work", "/laundry/supplies"],
+    holds: [["laundry", "my-work", "edit"]],
+    denied: ["/laundry/batches", "/laundry/incidents", "/finance/till", "/pms/folios"],
+    withheld: [["laundry", "batches", "assign"], ["laundry", "linen", "manage"]],
   },
   {
     role: "front-office-manager",

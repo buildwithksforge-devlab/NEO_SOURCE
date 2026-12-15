@@ -33,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  BrandMark,
   PoweredByNeo,
   PublicCreatorCredit,
   useWorkspace,
@@ -45,38 +46,12 @@ import { unreadCount, useGuestNotifications } from "@/lib/guest-notifications";
 
 /** The hotel's mark: configured media first, a lettered plate only as fallback. */
 function PropertyMark({ ws, size = 44 }: { ws: PublicWorkspace; size?: number }) {
-  const label = ws.hotel_name || ws.app_name || "Hotel";
-  const media = ws.logo_url || ws.icon_url;
-  if (media) {
-    return (
-      <span
-        className="grid shrink-0 place-items-center overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/15"
-        style={{ width: size, height: size }}
-      >
-        <img
-          src={media}
-          alt={`${label} logo`}
-          width={size}
-          height={size}
-          className="size-full object-cover"
-          draggable={false}
-        />
-      </span>
-    );
-  }
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-xl font-semibold text-white ring-1 ring-white/15"
-      style={{
-        width: size,
-        height: size,
-        background: ws.primary_color || brandFallback.primary,
-        color: "var(--pa-on-primary)",
-        fontSize: size * 0.34,
-      }}
-      aria-hidden
+      className="grid shrink-0 place-items-center overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/15"
+      style={{ width: size, height: size }}
     >
-      {brandInitials(label)}
+      <BrandMark workspace={{ ...ws, logo_url: ws.logo_url || ws.icon_url }} size={size} />
     </span>
   );
 }
@@ -132,6 +107,7 @@ export function GuestHeader({ hotelSlug }: { hotelSlug: string }) {
           <PropertyMark ws={ws} />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="neo-hospitality-brand truncate text-sm font-semibold text-white sm:text-base">{name}</span>
+            {ws.organization_name ? <span className="truncate text-xs text-white/75">{ws.organization_name}</span> : null}
             <span className="flex min-w-0 items-center gap-1 text-[0.7rem] text-white/75">
               {ws.contact_address ? (
                 <>

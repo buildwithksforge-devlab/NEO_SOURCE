@@ -17,6 +17,7 @@ import { supabase as db } from "@/integrations/supabase/client";
 import { SectionCard, StatusPill } from "@/components/common/DataDisplay";
 import { MoneyValue } from "@/components/common/MoneyValue";
 import { cn } from "@/lib/utils";
+import { useEventsCtx } from "@/lib/events-data";
 
 export type BanquetBooking = {
   id: string;
@@ -46,17 +47,21 @@ export type DepartmentReadiness = {
 };
 
 export function useBanquetBooking(bookingId: string | null) {
+  const { organizationId, branchId, userId } = useEventsCtx();
   return useQuery({
-    queryKey: ["sales-events", "command-centre", "booking", bookingId],
-    enabled: Boolean(bookingId),
+    queryKey: ["sales-events", "command-centre", "booking", organizationId, branchId, userId, bookingId],
+    enabled: Boolean(organizationId && userId && bookingId),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
-      const { data, error } = await db
+      let query = db
         .from("event_bookings")
         .select(
           "id,event_reference,event_name,event_date,status,billing_status,payment_status,expected_guests,guaranteed_guests,final_guests,total_amount,paid_amount,deposit_required,deposit_paid,venue_id,event_venues(name)",
         )
-        .eq("id", bookingId as string)
-        .maybeSingle();
+        .eq("id", bookingId!).eq("organization_id", organizationId!);
+      if (branchId) query = query.eq("branch_id", branchId);
+      const { data, error } = await query.maybeSingle();
       if (error) throw new Error(error.message);
       return (data ?? null) as BanquetBooking | null;
     },
@@ -64,9 +69,12 @@ export function useBanquetBooking(bookingId: string | null) {
 }
 
 export function useDepartmentReadiness(bookingId: string | null) {
+  const { organizationId, branchId, userId } = useEventsCtx();
   return useQuery({
-    queryKey: ["sales-events", "command-centre", "readiness", bookingId],
-    enabled: Boolean(bookingId),
+    queryKey: ["sales-events", "command-centre", "readiness", organizationId, branchId, userId, bookingId],
+    enabled: Boolean(organizationId && userId && bookingId),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "events_department_readiness", {
         _booking: bookingId as string,
@@ -130,11 +138,17 @@ export function BanquetingCommandCentre({
   tasks,
   assignments,
   openIssues,
+  taskStatus,
+  assignmentStatus,
+  issueStatus,
 }: {
   bookingId: string;
   tasks: readonly Record<string, unknown>[];
   assignments: readonly Record<string, unknown>[];
   openIssues: readonly Record<string, unknown>[];
+  taskStatus: "loading" | "ready" | "unavailable";
+  assignmentStatus: "loading" | "ready" | "unavailable";
+  issueStatus: "loading" | "ready" | "unavailable";
 }) {
   const booking = useBanquetBooking(bookingId);
   const readiness = useDepartmentReadiness(bookingId);
@@ -142,7 +156,7 @@ export function BanquetingCommandCentre({
   const row = booking.data ?? null;
   const progress = taskProgress(tasks);
   const money = billingPosition(row);
-  const departments = readiness.data ?? [];
+  const departments = readiness.isError ? [] : readiness.data ?? [];
   const blockedDepartments = departments.filter((d) => Number(d.blocked ?? 0) > 0);
   const risks = openIssues.filter((i) => String(i["booking_id"] ?? "") === bookingId);
   const guests = row?.final_guests ?? row?.guaranteed_guests ?? row?.expected_guests ?? null;
@@ -178,14 +192,16 @@ export function BanquetingCommandCentre({
               icon={CheckCircle2}
               tone={blockedDepartments.length ? "bad" : undefined}
               value={
-                readiness.isLoading
+                readiness.isError ? "Unavailable" : readiness.isLoading
                   ? "…"
                   : departments.length === 0
                     ? "Not declared"
                     : `${departments.filter((d) => Number(d.ready ?? 0) >= Number(d.total ?? 0) && Number(d.total ?? 0) > 0).length} / ${departments.length}`
               }
               hint={
-                departments.length === 0
+                readiness.isError ? "Readiness could not be verified. Refresh to try again." : readiness.isLoading
+                  ? "Checking department confirmations"
+                  : departments.length === 0
                   ? "No department has declared a requirement yet"
                   : blockedDepartments.length
                     ? `${blockedDepartments.length} department(s) blocked`
@@ -195,16 +211,17 @@ export function BanquetingCommandCentre({
             <Fact
               label="Team on the floor"
               icon={Users}
-              value={String(assignments.length)}
+              value={assignmentStatus === "ready" ? String(assignments.length) : assignmentStatus === "loading" ? "Loading" : "Unavailable"}
               hint={guests !== null ? `${guests} guest(s) on the booking` : "Guest count not set"}
             />
             <Fact
               label="Setup tasks"
               icon={ClipboardList}
               tone={progress.blocked ? "warn" : undefined}
-              value={progress.total === 0 ? "None yet" : `${progress.done} / ${progress.total}`}
+              value={taskStatus !== "ready" ? taskStatus === "loading" ? "Loading" : "Unavailable"
+                : progress.total === 0 ? "None yet" : `${progress.done} / ${progress.total}`}
               hint={
-                progress.total === 0
+                taskStatus !== "ready" ? undefined : progress.total === 0
                   ? "Break the setup into tasks below"
                   : progress.blocked
                     ? `${progress.blocked} blocked`
@@ -232,8 +249,8 @@ export function BanquetingCommandCentre({
               label="Unresolved risks"
               icon={AlertTriangle}
               tone={risks.length ? "bad" : undefined}
-              value={String(risks.length)}
-              hint={risks.length ? "Raised on the floor, still open" : "Nothing outstanding"}
+              value={issueStatus === "ready" ? String(risks.length) : issueStatus === "loading" ? "Loading" : "Unavailable"}
+              hint={issueStatus === "ready" ? risks.length ? "Raised on the floor, still open" : "Nothing outstanding" : undefined}
             />
           </div>
 

@@ -73,8 +73,16 @@ function TillPage() {
     opening_float: number | null;
     shift_number?: string | null;
   } | null;
-  const expectedCash = expected.data === undefined ? null : Number(expected.data);
-  const variance = expectedCash !== null && counted !== "" ? Number(counted) - expectedCash : null;
+  const expectedCash =
+    expected.isSuccess && expected.data != null && Number.isFinite(Number(expected.data))
+      ? Number(expected.data)
+      : null;
+  const countedCash = counted.trim() ? Number(counted) : NaN;
+  const openingCash = float.trim() ? Number(float) : NaN;
+  const movementCash = Number(amount);
+  const variance = expectedCash !== null && Number.isFinite(countedCash)
+    ? countedCash - expectedCash
+    : null;
 
   return (
     <div className="space-y-6">
@@ -86,7 +94,13 @@ function TillPage() {
       <CashierOperationalWorkspace />
       <CashierCollectionReport />
 
-      {session ? (
+      {mine.isError ? (
+        <SectionCard title="Till status unavailable" description="Retry to check whether you have an open till.">
+          <Button variant="outline" onClick={() => void mine.refetch()}>Retry till lookup</Button>
+        </SectionCard>
+      ) : mine.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">Checking your till…</p>
+      ) : session ? (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <StatCard
@@ -96,7 +110,7 @@ function TillPage() {
             />
             <StatCard
               label="Expected cash now"
-              value={expectedCash === null ? "Calculating…" : money(expectedCash)}
+              value={expected.isError ? "Unavailable" : expectedCash === null ? "Calculating…" : money(expectedCash)}
               icon={Banknote}
             />
             <StatCard
@@ -160,8 +174,8 @@ function TillPage() {
               </div>
               <Button
                 disabled={
-                  amount === "" ||
-                  Number(amount) <= 0 ||
+                  !Number.isFinite(movementCash) ||
+                  movementCash <= 0 ||
                   movementReason.trim().length < 3 ||
                   record.isPending
                 }
@@ -170,7 +184,7 @@ function TillPage() {
                     {
                       shift: session.id,
                       type,
-                      amount: Number(amount),
+                      amount: movementCash,
                       reason: movementReason,
                       reference: "",
                     },
@@ -237,6 +251,12 @@ function TillPage() {
             title="Declare and close"
             description="Declare the cash you physically counted. A difference must be explained and is reviewed by someone other than you."
           >
+            {expected.isError ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <p role="alert" className="text-sm">Expected cash could not be verified.</p>
+                <Button variant="outline" onClick={() => void expected.refetch()}>Retry expected cash</Button>
+              </div>
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
               <div className="grid gap-1.5">
                 <Label htmlFor="counted-cash">Counted cash</Label>
@@ -258,14 +278,14 @@ function TillPage() {
               </div>
               <Button
                 disabled={
-                  counted === "" ||
-                  Number(counted) < 0 ||
+                  variance === null ||
+                  countedCash < 0 ||
                   closeTill.isPending ||
-                  (variance !== null && Math.abs(variance) > 0.009 && reason.trim().length < 3)
+                  (Math.abs(variance) > 0.009 && reason.trim().length < 3)
                 }
                 onClick={() =>
                   closeTill.mutate(
-                    { shift: session.id, counted: Number(counted), reason },
+                    { shift: session.id, counted: countedCash, reason },
                     {
                       onSuccess: () => {
                         setCounted("");
@@ -296,10 +316,10 @@ function TillPage() {
               />
             </div>
             <Button
-              disabled={float === "" || openTill.isPending}
+              disabled={!Number.isFinite(openingCash) || openingCash < 0 || openTill.isPending}
               onClick={() =>
                 openTill.mutate(
-                  { branch: branchId ?? null, station: null, float: Number(float) },
+                  { branch: branchId ?? null, station: null, float: openingCash },
                   { onSuccess: () => setFloat("") },
                 )
               }

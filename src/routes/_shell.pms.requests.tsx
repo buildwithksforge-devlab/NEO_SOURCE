@@ -40,8 +40,14 @@ import {
   useRequestFeedback,
 } from "@/lib/frontdesk-ops";
 import { useChargeRequestToFolio } from "@/lib/request-charges";
+import { PermittedLink } from "@/components/common/PermittedLink";
 
 export const Route = createFileRoute("/_shell/pms/requests")({
+  validateSearch: (search: Record<string, unknown>): { request?: string } => {
+    const request = search["request"];
+    return typeof request === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request)
+      ? { request } : {};
+  },
   head: () => ({
     meta: [
       { title: "Guest Requests — NEØ" },
@@ -74,8 +80,9 @@ function dueTone(due: string | null, status: string) {
 
 function RequestsPage() {
   const { can } = useAuth();
+  const { request } = Route.useSearch();
   const [status, setStatus] = useState("new");
-  const requests = useGuestRequests(status);
+  const requests = useGuestRequests(status, request);
   const update = useUpdateGuestRequestStatus();
   const rows = requests.data ?? [];
   const mayEdit = can("pms", "requests.edit");
@@ -90,8 +97,9 @@ function RequestsPage() {
         eyebrow="Front Office"
         title="Guest Requests"
         description="Requests raised at the desk, in the room or through the guest portal — routed to a department, owned by a worker, escalated when overdue and closed with evidence."
-        actions={
-          <Select value={status} onValueChange={setStatus}>
+        actions={request ? (
+            <PermittedLink className="text-sm underline" to="/pms/requests" search={{}}>All guest requests</PermittedLink>
+          ) : <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-48" aria-label="Filter requests by status">
               <SelectValue />
             </SelectTrigger>
@@ -103,8 +111,7 @@ function RequestsPage() {
                 </SelectItem>
               ))}
             </SelectContent>
-          </Select>
-        }
+          </Select>}
       />
 
       <SectionCard
@@ -202,7 +209,7 @@ function RequestsPage() {
                               Guest feedback
                             </Button>
                           )}
-                          {r.status !== "cancelled" ? (
+                          {r.status !== "cancelled" && r.reservation_id && can("pms", "folios.post_charge") ? (
                             <Button size="sm" variant="outline" onClick={() => setCharging(r.id)}>
                               Charge to folio
                             </Button>
@@ -218,17 +225,21 @@ function RequestsPage() {
         </QueryState>
       </SectionCard>
 
-      <AssignDialog requestId={assigning} onClose={() => setAssigning(null)} />
+      {assigning && <AssignDialog key={assigning} requestId={assigning}
+        initialDepartment={rows.find((row) => row.id === assigning)?.department_id ?? null}
+        onClose={() => setAssigning(null)} />}
       <CompleteDialog requestId={completing} onClose={() => setCompleting(null)} />
       <FeedbackDialog requestId={rating} onClose={() => setRating(null)} />
-      <ChargeDialog requestId={charging} onClose={() => setCharging(null)} />
+      {charging && <ChargeDialog key={charging} requestId={charging} onClose={() => setCharging(null)} />}
     </div>
   );
 }
 
-function AssignDialog({ requestId, onClose }: { requestId: string | null; onClose: () => void }) {
+function AssignDialog({ requestId, initialDepartment, onClose }: {
+  requestId: string; initialDepartment: string | null; onClose: () => void;
+}) {
   const [assignee, setAssignee] = useState("");
-  const [department, setDepartment] = useState("");
+  const [department, setDepartment] = useState(initialDepartment ?? "");
   const [reason, setReason] = useState("");
 
   const departments = useDepartmentsLite();
@@ -241,7 +252,7 @@ function AssignDialog({ requestId, onClose }: { requestId: string | null; onClos
         <DialogHeader>
           <DialogTitle>Assign this request</DialogTitle>
           <DialogDescription>
-            Reassignments are kept in the request history and the new owner is notified.
+            Select a worker or route to the department manager. Operations handles requests when the department has no eligible manager.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -290,7 +301,7 @@ function AssignDialog({ requestId, onClose }: { requestId: string | null; onClos
             <Input id="assign-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
           <Button
-            disabled={(!assignee && !department) || assign.isPending}
+            disabled={assign.isPending}
             onClick={() =>
               assign.mutate(
                 {
@@ -303,7 +314,7 @@ function AssignDialog({ requestId, onClose }: { requestId: string | null; onClos
               )
             }
           >
-            Assign
+            {assignee ? "Assign worker" : "Route request"}
           </Button>
         </div>
       </DialogContent>
@@ -427,8 +438,14 @@ function ChargeDialog({ requestId, onClose }: { requestId: string | null; onClos
   const [taxRate, setTaxRate] = useState("0");
   const [reason, setReason] = useState("");
 
-  const net = Number(quantity || 0) * Number(unitPrice || 0);
-  const total = net + (net * Number(taxRate || 0)) / 100;
+  const price = Number(unitPrice);
+  const qty = Number(quantity);
+  const rate = Number(taxRate);
+  const net = Math.round((qty * price + Number.EPSILON) * 100) / 100;
+  const tax = Math.round(net * rate + Number.EPSILON) / 100;
+  const total = net + tax;
+  const valid = [price, qty, rate, total].every(Number.isFinite) &&
+    price > 0 && qty > 0 && rate >= 0 && rate <= 100 && total > 0 && total <= 100_000_000;
 
   return (
     <Dialog open={Boolean(requestId)} onOpenChange={(o) => !o && onClose()}>
@@ -486,14 +503,18 @@ function ChargeDialog({ requestId, onClose }: { requestId: string | null; onClos
             <Label htmlFor="charge-reason">Reason (optional)</Label>
             <Input id="charge-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </div>
-          <p className="text-sm text-muted-foreground">
-            Total to post: <strong>{total.toLocaleString()}</strong>
-          </p>
+          {valid && <p className="text-sm text-muted-foreground">
+            Estimated total <strong>{total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+          </p>}
+          {charge.data?.folio_id && (
+            <PermittedLink to="/pms/folios/$id" params={{ id: charge.data.folio_id }} className="text-sm underline">
+              Open folio {charge.data.folio_number}
+            </PermittedLink>
+          )}
           <Button
             disabled={
               description.trim().length < 3 ||
-              Number(quantity) <= 0 ||
-              Number(unitPrice) <= 0 ||
+              !valid || charge.isSuccess ||
               charge.isPending
             }
             onClick={() =>
@@ -506,11 +527,10 @@ function ChargeDialog({ requestId, onClose }: { requestId: string | null; onClos
                   taxRate: Number(taxRate || 0),
                   reason,
                 },
-                { onSuccess: onClose },
               )
             }
           >
-            {charge.isPending ? "Posting…" : "Post charge"}
+            {charge.isPending ? "Posting…" : charge.isSuccess ? "Posted" : "Post charge"}
           </Button>
         </div>
       </DialogContent>

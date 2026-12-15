@@ -15,7 +15,7 @@ describe("standalone production display entry", () => {
   it("pairs a station-restricted display from the property entrance", () => {
     const workspace = read("src/routes/_shell.workspace.tsx");
 
-    expect(workspace).toContain("useScopedStations()");
+    expect(workspace).toContain("useScopedStations(propertyId)");
     expect(workspace).toContain("displayStations(");
     expect(workspace).toContain("pairSharedDisplay(");
     expect(workspace).toContain("data-neo-display-device-setup");

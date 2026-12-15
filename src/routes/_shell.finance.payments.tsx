@@ -30,20 +30,24 @@ import {
   FinStatus,
   financeHead,
 } from "@/components/finance/FinanceShared";
-import { money, shortDate, titleCase } from "@/lib/finance";
+import { shortDate, titleCase } from "@/lib/finance";
+import { formatFigureExact, formatMoneyExact } from "@/lib/money-format";
 import { useFinanceFactScope } from "@/lib/finance-data";
 import { useAuth } from "@/lib/auth";
-import { usePaymentLifecycle } from "@/lib/payment-lifecycle";
+import { usePaymentLifecycle, type PaymentLifecycleRow } from "@/lib/payment-lifecycle";
 import { DeliveryTillVerification } from "@/components/finance/DeliveryTillVerification";
 import {
   PAYMENT_STATES,
+  PAYMENT_REGISTER_LIMIT,
   PAYMENT_STATE_HINT,
   PAYMENT_STATE_LABEL,
-  summarisePaymentRegister,
+  registerCurrency,
+  summarisePaymentRegisterByCurrency,
   usePaymentRegister,
   useVerifyManualTender,
   type PaymentAttempt,
   type PaymentState,
+  type PaymentRegisterTotals,
 } from "@/lib/payment-register";
 
 export const Route = createFileRoute("/_shell/finance/payments")({
@@ -102,59 +106,48 @@ function PaymentsPage() {
     to: scope.to,
   });
   const ledgerByPayment = useMemo(() => {
-    const map = new Map<string, { stageLabel: string; journalNumber: string | null }>();
-    for (const l of lifecycle.data ?? []) {
-      map.set(l.paymentId, { stageLabel: l.stageLabel, journalNumber: l.journalNumber });
+    const map = new Map<string, Pick<PaymentLifecycleRow, "stage" | "journalNumber">>();
+    if (!lifecycle.error) {
+      for (const l of lifecycle.data ?? []) {
+        map.set(l.paymentId, { stage: l.stage, journalNumber: l.journalNumber });
+      }
     }
     return map;
-  }, [lifecycle.data]);
+  }, [lifecycle.data, lifecycle.error]);
 
-  const totals = useMemo(() => summarisePaymentRegister(rows), [rows]);
+  const { summaries, unresolvedCurrencyCount } = useMemo(() => summarisePaymentRegisterByCurrency(rows), [rows]);
   const mayVerify = can("finance", "approve") || can("finance", "collections.approve");
-
-  const lead: SummaryFigure = {
-    id: "received",
-    label: "Money received",
-    value: money(totals.received),
-    hint: `${totals.count} collections`,
-  };
-  const figures: SummaryFigure[] = [
-    { id: "posted", label: "In the ledger", value: money(totals.posted) },
-    {
-      id: "awaiting",
-      label: "Awaiting confirmation",
-      value: money(totals.awaiting),
-      hint: totals.awaitingCount ? `${totals.awaitingCount} not received yet` : "Nothing waiting",
-    },
-    {
-      id: "unsuccessful",
-      label: "Did not go through",
-      value: money(totals.unsuccessful),
-      hint: totals.unsuccessfulCount
-        ? `${totals.unsuccessfulCount} failed, cancelled or timed out`
-        : "None",
-      tone: totals.unsuccessfulCount ? "destructive" : "default",
-    },
-    {
-      id: "unverified",
-      label: "Unverified tenders",
-      value: String(totals.unverified),
-      hint: totals.unverified
-        ? "Recorded by hand, not yet checked against outside evidence"
-        : "All checked",
-      tone: totals.unverified ? "destructive" : "default",
-    },
-  ];
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Finance"
         title="Payment register"
-        description="One record per act of collection, from the request through to the ledger. A payment is never treated as received until the provider or the cashier says so."
+        description="Follow collections from request through confirmation and ledger posting. Check bank reconciliation for settlement."
       />
 
-      {register.data && lifecycle.data && !register.error && !lifecycle.error ? <SummaryStrip lead={lead} figures={figures} /> : null}
+      {register.data && !register.error ? (
+        <>
+          {lifecycle.error ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Ledger details could not be loaded. Collection status comes from the Payment Register.
+            </p>
+          ) : lifecycle.isLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading journal details…</p>
+          ) : null}
+          {register.data.length >= PAYMENT_REGISTER_LIMIT ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Totals cover the latest {PAYMENT_REGISTER_LIMIT.toLocaleString()} records returned. Narrow the date range for a complete view.
+            </p>
+          ) : null}
+          {unresolvedCurrencyCount ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Currency totals exclude {unresolvedCurrencyCount} {unresolvedCurrencyCount === 1 ? "record" : "records"} with missing or invalid currency codes.
+            </p>
+          ) : null}
+          {summaries.map(({ currency, totals }) => <CurrencySummary key={currency} currency={currency} totals={totals} />)}
+        </>
+      ) : null}
 
       {mayVerify ? <DeliveryTillVerification /> : null}
 
@@ -200,8 +193,8 @@ function PaymentsPage() {
       </div>
 
       <FinanceQueryState
-        isLoading={register.isLoading || lifecycle.isLoading}
-        error={register.error ?? lifecycle.error}
+        isLoading={register.isLoading}
+        error={register.error}
         isEmpty={rows.length === 0}
         empty={
           <FinanceEmpty
@@ -230,6 +223,38 @@ function PaymentsPage() {
   );
 }
 
+function CurrencySummary({ currency, totals }: { currency: string; totals: PaymentRegisterTotals }) {
+  const figures: SummaryFigure[] = [
+    { id: "posted", label: "In the ledger", value: formatMoneyExact(totals.posted, currency) },
+    {
+      id: "awaiting",
+      label: "Awaiting confirmation",
+      value: formatMoneyExact(totals.awaiting, currency),
+      hint: totals.awaitingCount ? `${totals.awaitingCount} waiting` : "Nothing waiting",
+    },
+    {
+      id: "unsuccessful",
+      label: "Failed, cancelled or timed out",
+      value: formatMoneyExact(totals.unsuccessful, currency),
+      hint: totals.unsuccessfulCount ? `${totals.unsuccessfulCount} attempts` : "None",
+      tone: totals.unsuccessfulCount ? "destructive" : "default",
+    },
+    {
+      id: "unverified",
+      label: "Unverified tenders",
+      value: String(totals.unverified),
+      hint: totals.unverified ? "Outside evidence still needs checking" : "All checked",
+      tone: totals.unverified ? "destructive" : "default",
+    },
+  ];
+  return <SummaryStrip figures={figures} lead={{
+    id: "received",
+    label: "Confirmed collections",
+    value: formatMoneyExact(totals.received, currency),
+    hint: `${totals.receivedCount} ${totals.receivedCount === 1 ? "collection" : "collections"}`,
+  }} />;
+}
+
 function Row({
   row,
   ledger,
@@ -238,13 +263,15 @@ function Row({
   busy,
 }: {
   row: PaymentAttempt;
-  ledger: { stageLabel: string; journalNumber: string | null } | null;
+  ledger: Pick<PaymentLifecycleRow, "stage" | "journalNumber"> | null;
   mayVerify: boolean;
   onVerify: (id: string) => void;
   busy: boolean;
 }) {
-  const settled = row.state === "confirmed" || row.state === "posted";
-  const needsVerification = row.manual_tender && settled && !row.verified_at;
+  const confirmed = row.state === "confirmed" || row.state === "posted";
+  const displayState = confirmed && ledger?.stage === "in_ledger" ? "posted" : row.state;
+  const needsVerification = row.manual_tender && confirmed && !row.verified_at;
+  const currency = registerCurrency(row.currency);
   return (
     <tr>
       <td className="py-2 pr-4 font-medium">
@@ -262,16 +289,16 @@ function Row({
         <span className="block text-xs text-muted-foreground">{paymentEvidenceLabel(row)}</span>
       </td>
       <td className="py-2 pr-4">
-        <FinStatus value={ledger?.stageLabel ?? PAYMENT_STATE_LABEL[row.state]} />
+        <FinStatus value={PAYMENT_STATE_LABEL[displayState]} />
         <span className="block text-xs text-muted-foreground">
           {ledger?.journalNumber ?? row.state_detail ?? PAYMENT_STATE_HINT[row.state]}
         </span>
       </td>
       <td className="py-2 pr-4 tabular-nums">
-        {money(Number(row.amount))}
+        {currency ? formatMoneyExact(row.amount, currency) : `${formatFigureExact(row.amount)} · Currency missing`}
         {row.change_due ? (
           <span className="block text-xs text-muted-foreground">
-            Change {money(Number(row.change_due))}
+            Change {currency ? formatMoneyExact(row.change_due, currency) : formatFigureExact(row.change_due)}
           </span>
         ) : null}
       </td>

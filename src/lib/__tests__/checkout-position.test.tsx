@@ -35,9 +35,9 @@ describe("checkout review reads canonical positions for all stay folios",()=>{
   const hook=mount();await waitFor(()=>expect(hook.result.current.isSuccess).toBe(true));
   expect(hook.result.current.data).toMatchObject({amountDue:50,creditDue:50});
   expect(state.rpc.mock.calls.map(([, name]) => name)).toEqual([
-    "neo_folio_projection",
-    "neo_folio_projection",
     "neo_pms_checkout_accommodation_position",
+    "neo_folio_projection",
+    "neo_folio_projection",
   ]);
   expect(state.reads).toHaveBeenCalledWith("folios",[["organization_id","org"],["stay_id","stay"]]);
   hook.unmount();

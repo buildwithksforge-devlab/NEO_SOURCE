@@ -44,18 +44,23 @@ export function evaluateCollection(attempt: CollectionAttempt): CollectionVerdic
   const value = attempt.amount === "" ? balance : Number(attempt.amount);
   const isCash = attempt.method === "cash";
   const valid = Number.isFinite(value) && value > 0;
+  const amountHasCents = Math.abs(Math.round(value * 100) - value * 100) <= 0.000001;
   const overpaid = valid && value > balance + 0.009;
   const tenderedValue = attempt.tendered === "" ? value : Number(attempt.tendered);
   const shortTender =
-    isCash && attempt.tendered !== "" && Number.isFinite(tenderedValue) && tenderedValue < value - 0.009;
-  const change = isCash && Number.isFinite(tenderedValue) ? Math.max(0, tenderedValue - value) : 0;
+    isCash && attempt.tendered !== "" && Number.isFinite(tenderedValue) && tenderedValue < value;
+  const validTender = Number.isFinite(tenderedValue) &&
+    Math.abs(Math.round(tenderedValue * 100) - tenderedValue * 100) <= 0.000001;
+  const change = isCash && validTender ? Math.max(0, Math.round((tenderedValue - value) * 100) / 100) : 0;
   const tillMissing = isCash && !attempt.openShiftId;
 
   let reason: string | null = null;
   if (!valid) reason = "Enter the amount being collected.";
+  else if (!amountHasCents) reason = "Enter a collection amount with at most two decimal places.";
   else if (overpaid)
     reason = "More than the outstanding balance — an overpayment needs an approved refund instead.";
   else if (tillMissing) reason = "Open your till before taking cash, so the shift reconciles.";
+  else if (isCash && !validTender) reason = "Enter cash tendered with at most two decimal places.";
   else if (shortTender) reason = "Cash tendered is less than the amount being collected.";
 
   return {

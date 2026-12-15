@@ -206,13 +206,13 @@ export function pruneScopeSelection(
  * Hooks — the property scope always comes from the header selection
  * ------------------------------------------------------------------ */
 
-export function useScopedDepartments(branchOverride?: string | null) {
+export function useScopedDepartments(branchOverride?: string | null, enabled = true) {
   const { organizationId } = useAuth();
   const { branchId: active } = useActivePropertyFilter();
   const branchId = branchOverride !== undefined ? branchOverride : active;
   return useQuery({
     queryKey: ["scope", "departments", organizationId, branchId],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "neo_scoped_departments", { _branch: branchId ?? null });
       if (error) throw new Error(error.message);
@@ -221,13 +221,13 @@ export function useScopedDepartments(branchOverride?: string | null) {
   });
 }
 
-export function useScopedStations(departmentId?: string | null, branchOverride?: string | null) {
+export function useScopedStations(departmentId?: string | null, branchOverride?: string | null, enabled = true) {
   const { organizationId } = useAuth();
   const { branchId: active } = useActivePropertyFilter();
   const branchId = branchOverride !== undefined ? branchOverride : active;
   return useQuery({
     queryKey: ["scope", "stations", organizationId, branchId, departmentId ?? null],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: async () => {
       const { data, error } = await guardedRpc(db, "neo_scoped_stations", {
         _branch: branchId ?? null,
@@ -373,15 +373,18 @@ export function useScopedWorkerOptions(options?: {
     ...(options?.branch !== undefined ? { branch: options.branch } : {}),
     ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
   });
-  const { branchId } = useActivePropertyFilter();
+  const { branchId: activeBranchId } = useActivePropertyFilter();
+  const branchId = options?.branch !== undefined ? options.branch : activeBranchId;
   const rows = query.data;
+  const departmentId = options?.departmentId ?? null;
+  const departmentKey = options?.departmentKey ?? null;
   const pattern = options?.jobTitlePattern ?? null;
   const data = useMemo<ScopedWorker[]>(() => {
     const scoped = scopeWorkers(
       rows ?? [],
       branchId,
-      options?.departmentId ?? null,
-      options?.departmentKey ?? null,
+      departmentId,
+      departmentKey,
     );
     if (!pattern) return scoped;
     const test = new RegExp(pattern, "i");
@@ -390,6 +393,8 @@ export function useScopedWorkerOptions(options?: {
   }, [
     rows,
     branchId,
+    departmentId,
+    departmentKey,
     pattern,
   ]);
   return { ...query, data } as Omit<typeof query, "data"> & { data: ScopedWorker[] };

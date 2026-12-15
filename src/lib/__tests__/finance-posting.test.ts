@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EXPORT_COLUMNS, rangeFor, reconciliationCsv, type ExportRow } from "@/lib/finance-posting";
 import { RPC_MANIFEST } from "@/lib/rpc-manifest";
 import { capabilityForPath } from "@/lib/capabilities";
+import { formatMoneyExact } from "@/lib/money-format";
+import { readFileSync } from "node:fs";
 
 const row: ExportRow = {
   property: "Zawadi Springs",
@@ -67,6 +69,21 @@ describe("reporting ranges", () => {
 });
 
 describe("posting surface contract", () => {
+  const postingPage = readFileSync("src/routes/_shell.finance.posting.tsx", "utf8");
+  const cashierPage = readFileSync("src/routes/_shell.finance.queue.tsx", "utf8");
+
+  it("shows posting amounts with accounting precision", () => {
+    expect(postingPage).toContain('import { formatMoneyExact as money } from "@/lib/money-format"');
+    expect(formatMoneyExact(8.47, "KES")).toBe("KES 8.47");
+  });
+
+  it("shows the events posting family and refuses an unscoped cashier batch", () => {
+    expect(cashierPage).toContain('{ value: "events", label: "Event bills" }');
+    expect(cashierPage).toMatch(/if \(!postModule\) return;\s*postBatch\.mutate\(\{\s*scope,\s*module: postModule/);
+    expect(cashierPage).toContain("usePostingQueue(scope, maySeePosting)");
+    expect(cashierPage).toContain('value={maySeePosting ? stage : "collect"}');
+  });
+
   it("declares every posting routine in the callable manifest", () => {
     for (const fn of [
       "neo_finance_posting_queue",

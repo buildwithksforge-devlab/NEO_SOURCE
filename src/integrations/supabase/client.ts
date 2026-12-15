@@ -2,12 +2,28 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
+import { NEO_PREVIEW_HOST, PUBLIC_SIGNUP_PATH } from '@/lib/public-signup-path';
+import { startupReadSignal } from '@/lib/startup-deadline';
+
+let authStorage: ReturnType<typeof brokeredPreviewStorage>;
+let authStorageKey: string;
+
+/** Remove this app's saved credentials when remote revocation is unavailable. */
+export async function clearStoredAuthSession() {
+  if (!authStorage) return;
+  await Promise.all([
+    authStorage.removeItem(authStorageKey),
+    authStorage.removeItem(`${authStorageKey}-user`),
+    authStorage.removeItem(`${authStorageKey}-code-verifier`),
+  ]);
+}
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
 }
 
-function createSupabaseFetch(supabaseKey: string): typeof fetch {
+function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof fetch {
+  const authOrigin = new URL(supabaseUrl).origin;
   return (input, init) => {
     const headers = new Headers(
       typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined,
@@ -15,6 +31,23 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 
     if (init?.headers) {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+    }
+
+    if (typeof window !== 'undefined') {
+      const request = input instanceof Request ? input : null;
+      const target = new URL(request?.url ?? String(input), window.location.origin);
+      const authRequest = target.origin === authOrigin && target.pathname.startsWith('/auth/v1/');
+      if (authRequest) {
+        const timeout = target.pathname === '/auth/v1/logout' ? 3_000 : 18_000;
+        init = { ...init, signal: startupReadSignal(init?.signal ?? request?.signal ?? undefined, timeout) };
+      }
+      if (window.location.hostname === NEO_PREVIEW_HOST && authRequest
+        && (init?.method ?? request?.method)?.toUpperCase() === 'POST'
+        && !request && target.pathname === '/auth/v1/signup') {
+        headers.delete('Authorization');
+        headers.delete('apikey');
+        return fetch(`${PUBLIC_SIGNUP_PATH}${target.search}`, { ...init, headers });
+      }
     }
 
     // New Supabase API keys are opaque strings, not bearer JWTs.
@@ -44,12 +77,15 @@ function createSupabaseClient() {
     throw new Error(message);
   }
 
+  authStorageKey = `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`;
+  authStorage = brokeredPreviewStorage();
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     global: {
-      fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
+      fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
-      storage: brokeredPreviewStorage(),
+      storage: authStorage,
+      storageKey: authStorageKey,
       persistSession: true,
       autoRefreshToken: true,
     }

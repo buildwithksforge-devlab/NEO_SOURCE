@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  clearTrustedStaffDevice,
   activateTrustedStaffDevice,
   readTrustedStaffDevice,
   signInWithStaffPin,
@@ -38,13 +37,6 @@ export function StaffPinSignIn({ redirect }: { redirect?: string | undefined }) 
   function deleteDigit() {
     setFormError(null);
     setPin((current) => current.slice(0, -1));
-  }
-
-  function forgetDevice() {
-    clearTrustedStaffDevice();
-    setDevice(null);
-    setPin("");
-    setFormError(null);
   }
 
   async function handleSubmit(
@@ -292,14 +284,6 @@ export function StaffPinSignIn({ redirect }: { redirect?: string | undefined }) 
       <button type="button" disabled={busy} onClick={() => { setActivating(true); setFormError(null); }}
         className="min-h-11 w-full text-sm font-semibold text-neo-aqua">
         Enter an activation code
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={forgetDevice}
-        className="w-full text-center text-xs font-medium text-neo-steel hover:text-destructive hover:underline"
-      >
-        Forget this browser's PIN setup
       </button>
     </form>
   );

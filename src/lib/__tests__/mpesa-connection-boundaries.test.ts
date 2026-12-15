@@ -25,7 +25,8 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-import { reconcileMpesaTransaction, testMpesaConnection } from "@/lib/mpesa.functions";
+import { getMpesaSettings, reconcileMpesaTransaction, testMpesaConnection } from "@/lib/mpesa.functions";
+import { getAiProviderSettings } from "@/lib/ai-provider.functions";
 
 const rpc = vi.fn();
 const maybeSingle = vi.fn();
@@ -42,6 +43,21 @@ type TestHandler = (input: {
   context: typeof context;
 }) => Promise<Result>;
 const testConnection = testMpesaConnection as unknown as TestHandler;
+
+it("returns status and public configuration without unknown secret fields", async () => {
+  const read = (handler: unknown) => (handler as (args: { context: typeof context }) => Promise<unknown>)({ context });
+  rpc.mockResolvedValue({ data: {
+    authorised: true, provider: "openai", short_code: "123456",
+    has_key: true, has_consumer_key: true, has_consumer_secret: true, has_passkey: true,
+    callback_token: "configuration-only-token", api_key: "private-ai-example",
+    consumer_key: "private-provider-example", consumer_secret: "private-secret-example", passkey: "private-passkey-example",
+  }, error: null });
+  const [ai, mpesa] = await Promise.all([read(getAiProviderSettings), read(getMpesaSettings)]);
+  expect(ai).toMatchObject({ authorised: true, provider: "openai", has_key: true });
+  expect(mpesa).toMatchObject({ authorised: true, short_code: "123456", has_passkey: true });
+  expect(mpesa).not.toHaveProperty("callback_token");
+  expect(JSON.stringify([ai, mpesa])).not.toMatch(/private-/);
+});
 
 beforeEach(() => {
   vi.resetAllMocks();

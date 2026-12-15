@@ -35,6 +35,7 @@ import {
 import { EmptyState, MetricTile, NotConfigured } from "@/components/marketing/MarketingShared";
 import {
   useBuildAudience,
+  useCampaign,
   useCampaignAudience,
   useCampaignStatus,
   useCampaigns,
@@ -88,15 +89,15 @@ function Page() {
   const { can } = useAuth();
   const [status, setStatus] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [selected, setSelected] = useState<Row | null>(null);
-  const { data: campaigns, isLoading } = useCampaigns(status === "all" ? undefined : status);
+  const [selected, setSelected] = useState<string>();
+  const { data: campaigns, isLoading, isError, refetch } = useCampaigns(status === "all" ? undefined : status);
 
   return (
     <div>
       <PageHeader
         eyebrow="Marketing & CRM"
         title="Campaigns"
-        description="A campaign can only be launched once it has an approved definition and a frozen audience. Every recipient is re-checked against consent, suppression, frequency caps and quiet hours before queueing."
+        description="Launch an approved campaign with a frozen audience. Consent and suppression are checked again before queueing."
         actions={
           can("marketing", "create") ? (
             <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -125,6 +126,8 @@ function Page() {
       <SectionCard title="Campaign register">
         {isLoading ? (
           <LoadingState variant="rows" rows={5} />
+        ) : isError ? (
+          <Button variant="outline" onClick={() => void refetch()}>Campaigns could not load. Retry</Button>
         ) : !campaigns?.length ? (
           <EmptyState
             icon={Megaphone}
@@ -148,7 +151,7 @@ function Page() {
                   <TableRow
                     key={String(c["id"])}
                     className="cursor-pointer"
-                    onClick={() => setSelected(c)}
+                    onClick={() => setSelected(String(c["id"]))}
                   >
                     <TableCell>
                       <p className="font-medium text-foreground">{String(c["name"])}</p>
@@ -177,7 +180,7 @@ function Page() {
       </SectionCard>
 
       <CreateDialog open={createOpen} onOpenChange={setCreateOpen} />
-      <CampaignDrawer campaign={selected} onClose={() => setSelected(null)} />
+      <CampaignDrawer id={selected} onClose={() => setSelected(undefined)} />
     </div>
   );
 }
@@ -336,10 +339,11 @@ function CreateDialog({
   );
 }
 
-function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: () => void }) {
+function CampaignDrawer({ id, onClose }: { id: string | undefined; onClose: () => void }) {
   const { can } = useAuth();
-  const id = campaign ? String(campaign["id"]) : undefined;
-  const { data: audience } = useCampaignAudience(id);
+  const current = useCampaign(id);
+  const campaign = current.data;
+  const { data: audience, isError: audienceError } = useCampaignAudience(id);
   const { data: settings } = useMarketingSettings();
   const { data: templates } = useMessageTemplates(
     campaign ? String(campaign["channel"]) : undefined,
@@ -350,7 +354,19 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
   const statusMutation = useCampaignStatus();
   const [testRecipient, setTestRecipient] = useState("");
 
-  if (!campaign) return null;
+  if (!id) return null;
+  if (current.isPending || current.isError || !campaign) {
+    return (
+      <Sheet open onOpenChange={(open) => !open && onClose()}>
+        <SheetContent>
+          <SheetHeader><SheetTitle>Campaign</SheetTitle></SheetHeader>
+          {current.isPending ? <LoadingState variant="rows" rows={2} /> : (
+            <Button variant="outline" onClick={() => void current.refetch()}>Campaign unavailable. Retry</Button>
+          )}
+        </SheetContent>
+      </Sheet>
+    );
+  }
 
   const channel = String(campaign["channel"]);
   const providerKey = `${channel}_status`;
@@ -361,6 +377,7 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
   const rows = (audience ?? []) as Row[];
   const eligible = rows.filter((a) => a["eligible"] === true).length;
   const excluded = rows.length - eligible;
+  const mayApprove = can("marketing", "approve");
 
   return (
     <Sheet open={Boolean(campaign)} onOpenChange={(v) => !v && onClose()}>
@@ -429,9 +446,8 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
           <div className="space-y-2 rounded-lg border border-border p-3">
             <p className="text-sm font-medium">1 · Freeze the audience</p>
             <p className="text-xs text-muted-foreground">
-              Each candidate is checked server-side for consent, suppression, frequency caps and
-              quiet hours. Ineligible customers are stored with their exclusion reason rather than
-              silently dropped.
+              Each candidate is checked for consent and suppression. The audience records why a
+              customer was excluded.
             </p>
             <Button
               size="sm"
@@ -494,7 +510,7 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
               >
                 Submit for approval
               </Button>
-              {can("marketing", "approve") ? (
+              {mayApprove ? (
                 <Button
                   size="sm"
                   variant="outline"
@@ -505,15 +521,15 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
                   Approve
                 </Button>
               ) : null}
-              <Button
+              {mayApprove ? <Button
                 size="sm"
                 disabled={
-                  launch.isPending || String(campaign["status"]) !== "approved" || eligible === 0
+                  launch.isPending || audienceError || String(campaign["status"]) !== "approved" || eligible === 0
                 }
-                onClick={() => launch.mutate({ campaign, subject, body })}
+                onClick={() => launch.mutate(id)}
               >
                 {launch.isPending ? "Queueing…" : "Launch"}
-              </Button>
+              </Button> : null}
               <Button
                 size="sm"
                 variant="outline"
@@ -544,7 +560,7 @@ function CampaignDrawer({ campaign, onClose }: { campaign: Row | null; onClose: 
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Frozen audience ({rows.length})
             </p>
-            {!rows.length ? (
+            {audienceError ? <p role="status">The frozen audience could not be loaded.</p> : !rows.length ? (
               <p className="text-sm text-muted-foreground">No audience frozen yet.</p>
             ) : (
               <ul className="space-y-1 text-sm">

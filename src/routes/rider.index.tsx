@@ -87,12 +87,22 @@ function RiderHome() {
       >
          <div className="neo-rider-card w-full max-w-sm p-6">
           <h1 className="text-lg font-semibold" style={{ color: brandFallback.secondary }}>
-            Rider access not open
+            {rider.isError ? "Rider profile could not load" : "Rider access not open"}
           </h1>
           <p className="mt-2 text-sm" style={{ color: brandFallback.steel }}>
-            This account is not on an active rider roster. Ask your delivery manager to add you, or
-            to put you back on the roster if your access was withdrawn.
+            {rider.isError
+              ? "Try again to check your delivery roster."
+              : "Ask your delivery manager to add you to the Rider roster for your property."}
           </p>
+          <button
+            type="button"
+            className="mt-5 block w-full text-sm font-medium"
+            style={{ color: brandFallback.primary }}
+            disabled={rider.isFetching}
+            onClick={() => void rider.refetch()}
+          >
+            {rider.isFetching ? "Checking roster…" : "Check roster again"}
+          </button>
           <button
             className="mt-5 text-sm font-medium"
             style={{ color: brandFallback.primary }}
@@ -124,7 +134,8 @@ function RiderHome() {
            <div className="flex min-w-0 items-center gap-2">
             {brand.property ? <span className="max-w-10 shrink-0 overflow-hidden rounded-lg"><BrandMark size={32} workspace={{
               hotel_name: brand.property.property_name, app_name: "Rider", primary_color: brand.primary,
-              logo_url: brand.property.media?.logo_url || brand.property.logo_url, button_style: "rounded",
+              logo_url: brand.property.media?.logo_url || brand.property.logo_url,
+              fallback_logo_url: brand.property.fallback_logo_url || null, button_style: "rounded",
             }} /></span> : null}
             <div className="min-w-0">
              <p className="truncate text-sm font-semibold text-white">

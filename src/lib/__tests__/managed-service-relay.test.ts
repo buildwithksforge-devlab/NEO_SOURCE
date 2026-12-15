@@ -149,6 +149,7 @@ describe("conditional existing managed communications and account routes", () =>
 describe("managed Simulation", () => {
   const health = "e147f1a7d3e4fa6db8c865a12a139885a10acd9f524b22965821cd6eec8c7b55";
   const run = "375cd295efdbb60b57f3139b04766ba70d3091f31a8bca9490bc5dd3b9821724";
+  const create = "30b6abba53a588fa11989106dbe2c6b30e947b8e44a5a7d920b47fd9946692cf";
   const statusOnly = {
     NEO_MANAGED_SIMULATION_ENABLED: "true",
     NEO_MANAGED_SIMULATION_ACTIONS_ENABLED: "false",
@@ -188,11 +189,21 @@ describe("managed Simulation", () => {
     expect(fetchHorizon.mock.calls[0]![0]).toBe(horizon + health);
   });
 
+  it("rejects a healthy older runner before forwarding a test action", async () => {
+    const fetchHorizon = vi.fn<typeof fetch>().mockResolvedValue(Response.json(
+      { available: true },
+      { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" } },
+    ));
+    expect((await forwardManagedServiceRequest(req(run), actions, fetchHorizon))?.status).toBe(503);
+    expect(fetchHorizon).toHaveBeenCalledOnce();
+  });
+
   it("sends the original request once after Horizon verifies the Simulation contract", async () => {
     const fetchHorizon = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(
         { available: true },
-        { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1" } },
+        { headers: { "x-neo-simulation-contract": "routed-cash-journal-v1",
+          "x-neo-simulation-fixtures": "linked-stay-sale-and-purchase-v1" } },
       ))
       .mockResolvedValueOnce(Response.json({ state: "completed" }));
     const body = '{"data":{}}';
@@ -206,5 +217,33 @@ describe("managed Simulation", () => {
     expect(execute?.[0]).toBe(horizon + run);
     expect(execute?.[1]?.method).toBe("POST");
     expect(new TextDecoder().decode(execute?.[1]?.body as Uint8Array)).toBe(body);
+  });
+
+  it.each([
+    ["workspace provisioning", create, 60_000],
+    ["full Simulation", run, 240_000],
+  ])("allows %s to finish within its relay deadline", async (_name, operation, elapsed) => {
+    vi.useFakeTimers();
+    try {
+      const fetchHorizon = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({}, {
+          headers: { "x-neo-simulation-contract": "routed-cash-journal-v1",
+            "x-neo-simulation-fixtures": "linked-stay-sale-and-purchase-v1" },
+        }))
+        .mockImplementationOnce((_request, options) => new Promise((resolve, reject) => {
+          const signal = options?.signal;
+          const pending = setTimeout(() => resolve(Response.json({ completed: true })), elapsed);
+          signal?.addEventListener("abort", () => {
+            clearTimeout(pending);
+            reject(new Error("request aborted"));
+          }, { once: true });
+        }));
+      const result = forwardManagedServiceRequest(req(operation), actions, fetchHorizon);
+      await vi.advanceTimersByTimeAsync(elapsed);
+      expect((await result)?.status).toBe(200);
+      expect(fetchHorizon).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

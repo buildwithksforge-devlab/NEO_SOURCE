@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { cashTender } from "@/lib/pos-payment-display";
 import { useRequestPosCashPayment, useTillContext } from "@/lib/cash-routing";
@@ -33,23 +34,25 @@ import { methodsFor, PaymentMethodPicker } from "@/components/payments/PaymentMe
 import { ReceivingAccountSelect } from "@/components/payments/ReceivingAccountSelect";
 import { QrPaymentPanel } from "@/components/payments/QrPaymentPanel";
 import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
+import { DirectMpesaReceiptDialog } from "@/components/pos/DirectMpesaReceiptDialog";
 
 export function PaymentDialog({
   open,
   onOpenChange,
   orderId,
+  orderNumber,
   branchId,
   balance,
-  shiftId,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   orderId: string;
+  orderNumber?: string | undefined;
   branchId: string | null;
   balance: number;
-  shiftId: string | null;
 }) {
   const record = useRecordPayment();
+  const cache = useQueryClient();
   // Cash never settles straight from the billing screen: it follows the same
   // request → cashier confirmation path as folio billing, so the notes are
   // always attributed to a named, open till.
@@ -57,6 +60,7 @@ export function PaymentDialog({
   const till = useTillContext(branchId);
   const { can } = useAuth();
   const [method, setMethod] = useState("cash");
+  const [directReceipt, setDirectReceipt] = useState(false);
   const [amount, setAmount] = useState(String(balance.toFixed(2)));
   useEffect(() => {
     if (!open) setAmount(String(balance.toFixed(2)));
@@ -83,6 +87,23 @@ export function PaymentDialog({
   const [providerAttemptStarted, setProviderAttemptStarted] = useState(false);
   const [qr, setQr] = useState<{ payload: string | null; imageUrl: string | null } | null>(null);
   const intent = usePaymentIntentStatus(intentId);
+  const providerConfirmed = intent.data?.ok === true &&
+    ["confirmed", "posted"].includes(intent.data.state ?? "");
+  useEffect(() => {
+    if (providerConfirmed) {
+      void cache.invalidateQueries({ queryKey: ["pos"] });
+      void cache.invalidateQueries({ queryKey: ["finance"] });
+    }
+  }, [cache, providerConfirmed]);
+  useEffect(() => {
+    if (open || !providerConfirmed) return;
+    providerAttemptLock.current = false;
+    setProviderAttemptStarted(false);
+    setIntentId(null);
+    setIntentProblem(null);
+    setQr(null);
+    setAttemptKey(crypto.randomUUID());
+  }, [open, providerConfirmed]);
   const definition = paymentMethod(method);
   const readiness = usePaymentReadiness();
   const providerReady =
@@ -118,8 +139,15 @@ export function PaymentDialog({
     record.isPending ||
     routeCash.isPending;
 
-  // Every POS M-Pesa entry point uses the actual STK collection flow. Never
-  // create an ordinary recorded payment as a substitute for sending a prompt.
+  if (directReceipt && open) {
+    return <DirectMpesaReceiptDialog orderId={orderId} orderNumber={orderNumber} branchId={branchId} balance={balance}
+      onClose={() => setDirectReceipt(false)} onSubmitted={() => {
+        setDirectReceipt(false);
+        onOpenChange(false);
+      }} />;
+  }
+
+  // The M-Pesa prompt option always uses the STK collection flow.
   if (method === "mpesa") {
     return (
       <MpesaPromptDialog
@@ -171,6 +199,11 @@ export function PaymentDialog({
               }
             }}
           />
+          {branchId && !providerAttemptStarted ? (
+            <Button type="button" variant="outline" onClick={() => setDirectReceipt(true)}>
+              Already paid by Paybill or Till
+            </Button>
+          ) : null}
           <div className="grid gap-1.5">
             <Label htmlFor="pay-amount">Amount</Label>
             <Input
@@ -315,7 +348,10 @@ export function PaymentDialog({
               starting another collection; closing this dialog does not cancel the attempt.
             </p>
           ) : null}
-          {qr ? <QrPaymentPanel payload={qr.payload} imageUrl={qr.imageUrl} /> : null}
+          {qr && !providerConfirmed ? <QrPaymentPanel payload={qr.payload} imageUrl={qr.imageUrl} /> : null}
+          {intentId && (intent.isError || intent.data?.ok === false) ? (
+            <p role="alert" className="text-sm text-destructive">The processor status could not be loaded. Keep this payment and check its status again.</p>
+          ) : null}
           {intentId && intent.data?.ok ? (
             <p className="rounded-lg border border-border bg-muted/40 p-3 text-xs">
               Request sent to the {titleCase(method.replace("-", " "))}. Current answer:{" "}
@@ -323,7 +359,12 @@ export function PaymentDialog({
                 {titleCase(String(intent.data.state ?? "requested").replace("_", " "))}
               </strong>
               . {intent.data.detail ?? ""}
+              {intent.data.provider_reference ? ` Processor reference ${intent.data.provider_reference}.` : ""}
             </p>
+          ) : null}
+          {intentId && !providerConfirmed ? (
+            <Button type="button" variant="outline" disabled={intent.isFetching}
+              onClick={() => void intent.refetch()}>Check processor status</Button>
           ) : null}
           {external && canManualConfirm ? (
             <div className="grid gap-2 rounded-lg border border-border p-3">
@@ -373,10 +414,12 @@ export function PaymentDialog({
             onClick={() => {
               if (blocked || providerAttemptLock.current) return;
               if (isCash) {
+                if (cash.tendered === null) return;
                 routeCash.mutate(
                   {
                     order: orderId,
                     amount: amountValue,
+                    tendered: cash.tendered,
                     ...(reference ? { reference } : {}),
                     idempotencyKey: `pos-cash:${orderId}:${attemptKey}`,
                   },
@@ -414,7 +457,7 @@ export function PaymentDialog({
                         },
                       }
                     : {}),
-                  shiftId,
+                  shiftId: branchId && till.isSuccess ? till.data?.my_shift_id ?? null : null,
                   idempotencyKey: `pos-pay:${orderId}:${attemptKey}`,
                   manualConfirm: manualConfirm && external,
                   ...(manualConfirm && note.trim() ? { note: note.trim() } : {}),

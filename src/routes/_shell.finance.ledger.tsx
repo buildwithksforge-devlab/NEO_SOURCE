@@ -23,10 +23,12 @@ import {
   type FieldSpec,
 } from "@/components/finance/FinanceShared";
 import { ACCOUNT_CATEGORIES, titleCase } from "@/lib/finance";
+import { useAuth } from "@/lib/auth";
 import {
   useAccounts,
   useFinanceInsert,
   useFinanceUpdate,
+  useRestaurantRevenueAccount,
   useSeedFinanceDefaults,
   useTaxCodes,
 } from "@/lib/finance-data";
@@ -44,6 +46,7 @@ export const Route = createFileRoute("/_shell/finance/ledger")({
 });
 
 function LedgerPage() {
+  const { access, isAdmin, organizationId } = useAuth();
   const accounts = useAccounts();
   const taxCodes = useTaxCodes();
   const create = useFinanceInsert("chart_of_accounts", "finance.account.created", {
@@ -128,6 +131,10 @@ function LedgerPage() {
         }
       />
 
+      {isAdmin && access.accessScope === "organisation" && accounts.data && (
+        <RestaurantRevenueAccount key={organizationId} accounts={accounts.data} />
+      )}
+
       <SectionCard
         title={`${rows.length} account(s)`}
         description="Filter by category or search by code and name."
@@ -208,5 +215,45 @@ function LedgerPage() {
         </FinanceQueryState>
       </SectionCard>
     </div>
+  );
+}
+
+function RestaurantRevenueAccount({ accounts }: { accounts: NonNullable<ReturnType<typeof useAccounts>["data"]> }) {
+  const { query, save } = useRestaurantRevenueAccount();
+  const [selection, setSelection] = useState<string | null>(null);
+  const eligible = accounts.filter((account) => account["active"] === true && account["postable"] === true
+    && !account["is_header"] && ["revenue", "other_income"].includes(String(account["category"])));
+  const value = selection ?? query.data ?? "";
+
+  return (
+    <SectionCard
+      title="Restaurant revenue"
+      description="Choose the organization-wide ledger account used when Finance posts restaurant sales."
+    >
+      {query.isError ? (
+        <Button variant="outline" onClick={() => void query.refetch()}>Retry loading revenue account</Button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={value} onValueChange={setSelection} disabled={query.isPending || save.isPending}>
+            <SelectTrigger className="w-full sm:w-72" aria-label="Restaurant revenue account">
+              <SelectValue placeholder={query.isPending ? "Loading account…" : "Choose revenue account"} />
+            </SelectTrigger>
+            <SelectContent>
+              {eligible.map((account) => (
+                <SelectItem key={String(account["id"])} value={String(account["id"])}>
+                  {String(account["code"])} · {String(account["name"])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            disabled={query.isPending || save.isPending || !eligible.some((account) => account["id"] === value)}
+            onClick={() => save.mutate(value)}
+          >
+            {save.isPending ? "Saving…" : "Save revenue account"}
+          </Button>
+        </div>
+      )}
+    </SectionCard>
   );
 }

@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NeoDateRangePicker } from "@/components/common/DatePicker";
-import { RESERVATION_STATUSES, formatDate, money, titleCase } from "@/lib/pms";
+import { RESERVATION_STATUSES, formatDate, money, titleCase, today as pmsToday } from "@/lib/pms";
 import { useReservations } from "@/lib/pms-data";
 import {
   EmptyState,
@@ -82,7 +82,7 @@ function ReservationDirectory() {
   const query = useReservations({ scope: "all", status, search, from, to });
   const rows = (query.data ?? []) as unknown as ReservationRow[];
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pmsToday();
 
   const counts = useMemo(() => {
     let arrivals = 0;

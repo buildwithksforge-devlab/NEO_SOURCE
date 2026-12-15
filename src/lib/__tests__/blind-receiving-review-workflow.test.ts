@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 
 const migration = readFileSync(
   "supabase/migrations/20261112160000_atomic_blind_receiving_review.sql",
@@ -735,9 +736,14 @@ describe("reviewed receiving engine with actual inventory receipt posting", () =
     const clerkGrn = (await clerkPost()).rows[0]?.result?.["grn_id"];
     expect(clerkGrn).toEqual(expect.any(String));
     expect((await clerkPost()).rows[0]?.result).toMatchObject({ replayed: true, grn_id: clerkGrn });
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("receiving GRN posting replay", async () => {
+        expect((await clerkPost()).rows[0]?.result).toMatchObject({ replayed: true, grn_id: clerkGrn });
+      });
+    }
     await db.exec("RESET ROLE");
     expect((await db.query("SELECT received_by FROM goods_receipts WHERE id=$1", [clerkGrn])).rows).toEqual([{ received_by: submitter }]);
     expect((await db.query("SELECT quantity FROM movement_evidence WHERE receipt=$1", [clerkGrn])).rows).toEqual([{ quantity: "4" }]);
     expect((await db.query("SELECT debit,credit FROM journal_evidence WHERE receipt=$1", [clerkGrn])).rows).toEqual([{ debit: "200", credit: "200" }]);
-  }, 60000);
+  }, workflowBurstEnabled ? workflowBurstTimeoutMs : 60_000);
 });

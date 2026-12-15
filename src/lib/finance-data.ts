@@ -147,6 +147,47 @@ export function useMenuSalesTaxProfile(itemId: string) {
 export const useAccountMappings = () =>
   useList("mappings", "account_mappings", "*", (q) => q.order("source_module").order("event_key"));
 
+export function useRestaurantRevenueAccount() {
+  const { organizationId } = useFinanceCtx();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["finance", "restaurant-revenue-account", organizationId],
+    enabled: Boolean(organizationId),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("account_mappings")
+        .select("credit_account_id")
+        .eq("organization_id", organizationId!)
+        .eq("source_module", "restaurant")
+        .eq("event_key", "revenue")
+        .eq("active", true)
+        .is("branch_id", null)
+        .is("payment_method", null)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.credit_account_id ?? null;
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (accountId: string) => {
+      const { data, error } = await guardedRpc<string>(db, "neo_finance_set_restaurant_revenue_account", {
+        _account: accountId,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (code) => {
+      toast.success(`Restaurant revenue account saved as ${code}`);
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey }) =>
+          (queryKey[0] === "finance" || queryKey[0] === "finance-posting") &&
+          queryKey[2] === organizationId,
+      });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  return { query, save };
+}
+
 export const useFinancialYears = () =>
   useList("years", "financial_years", "*", (q) => q.order("starts_on", { ascending: false }));
 
@@ -350,7 +391,7 @@ export const useStatementEntries = (bankAccountId: string | null) =>
   useList(
     "statement-entries",
     "bank_statement_entries",
-    "*, bank_accounts(name, account_kind)",
+    "*, bank_accounts(name, account_kind, currency)",
     (q) => {
       let b = q.order("value_date", { ascending: false }).limit(300);
       if (bankAccountId) b = b.eq("bank_account_id", bankAccountId);
@@ -528,9 +569,13 @@ export function useSeedFinanceDefaults() {
         module: "finance",
         newValue: data,
       });
-      const refresh = invalidate();
-      toast.success("Finance defaults ready");
-      return refresh;
+      await invalidate();
+      const readiness = await guardedRpc(db, "neo_finance_readiness");
+      if (readiness.error || readiness.data?.ready !== true) {
+        toast.warning("Finance defaults were saved. Review the remaining setup before posting.");
+        return;
+      }
+      toast.success("Finance setup verified");
     },
     onError: (e: Error) => toast.error(e.message),
   });

@@ -35,6 +35,19 @@ describe("authority changes drop the shared answer", () => {
     expect((await readPermissionFingerprint()).value).toBe("v2");
   });
 
+  it("keeps a late response from restoring the previous authority after a reset", async () => {
+    let completeOldRequest!: (value: { data: string; error: null }) => void;
+    rpc.mockReturnValueOnce(new Promise((resolve) => { completeOldRequest = resolve; }));
+    const oldRequest = readPermissionFingerprint();
+    resetPermissionFingerprint();
+    rpc.mockResolvedValueOnce({ data: "new-workspace", error: null });
+    await expect(readPermissionFingerprint()).resolves.toMatchObject({ value: "new-workspace" });
+    completeOldRequest({ data: "old-workspace", error: null });
+    await oldRequest;
+    await expect(readPermissionFingerprint()).resolves.toMatchObject({ value: "new-workspace" });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("clears the shared fingerprint when the workspace state is torn down", () => {
     const auth = read("src/lib/auth.tsx");
     const teardown = auth.slice(auth.indexOf("clearWorkspaceState"));
@@ -50,8 +63,8 @@ describe("authority changes drop the shared answer", () => {
 
   it("tears the whole session down on sign-out rather than invalidating selectively", () => {
     const auth = read("src/lib/auth.tsx");
-    const signOut = auth.slice(auth.indexOf("const signOut"), auth.indexOf("const signOut") + 600);
-    expect(signOut).toContain("supabase.auth.signOut()");
+    const signOut = auth.slice(auth.indexOf("const endSession"), auth.indexOf("const signOut"));
+    expect(signOut).toContain("neoSignOut(queryClient");
     expect(signOut).toContain("clearWorkspaceState()");
   });
 });

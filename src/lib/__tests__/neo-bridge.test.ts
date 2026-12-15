@@ -124,4 +124,21 @@ describe("forwarding", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "bridge_unauthorized" }, { status: 401 })));
     await expect(runMpesaViaBridge("testMpesaConnection", {})).rejects.toThrow(/bridge password/);
   });
+
+  it("reports a configured relay with a short local secret before attempting payment", async () => {
+    process.env["NEO_BRIDGE_SECRET"] = "short-password";
+    req.current = new Request("http://localhost:8080/_serverFn/x");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runMpesaViaBridge("chargeWithMpesa", {})).rejects.toThrow(/NEO_BRIDGE_SECRET.*32/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports the live bridge configuration error without attempting a local payment", async () => {
+    req.current = new Request("http://localhost:8080/_serverFn/x", { headers: { authorization: "Bearer a.b.c" } });
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ error: "bridge_not_configured" }, { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runMpesaViaBridge("chargeWithMpesa", {})).rejects.toThrow(/live NEØ app.*NEO_BRIDGE_SECRET.*32/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

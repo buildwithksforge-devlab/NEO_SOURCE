@@ -7,6 +7,7 @@ import {
   verifyMpesaServerAccess,
   normaliseMsisdn,
   stkPush,
+  stkQuery,
   type MpesaCredentials,
 } from "@/lib/mpesa.server";
 
@@ -54,6 +55,16 @@ afterEach(() => {
 });
 
 describe("server-side Daraja requests", () => {
+  it("does not treat a failed HTTP status check as evidence of settlement", async () => {
+    const upstream = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "synthetic-token" }))
+      .mockResolvedValueOnce(Response.json({ ResultCode: "0", CheckoutRequestID: "checkout" }, { status: 502 }));
+    vi.stubGlobal("fetch", upstream);
+    expect(await stkQuery(credentials, "checkout")).toMatchObject({ ok: false, status: "http-502" });
+    expect(upstream.mock.calls).toHaveLength(2);
+    expect(upstream.mock.calls.every(([, options]) => options?.redirect === "error")).toBe(true);
+  });
+
   it("rejects a guest-payment preflight when the database gateway rejects the configured key", async () => {
     await expect(verifyMpesaServerAccess()).rejects.toThrow("No guest payment was started");
   });
@@ -159,6 +170,26 @@ describe("server-side Daraja requests", () => {
     expect(JSON.stringify(result)).not.toContain(credentials.consumerSecret);
   });
 
+  it("uses the configured Till destination separately from its business short code", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: "synthetic-access-token" }))
+      .mockResolvedValueOnce(Response.json({ ResponseCode: "0", CheckoutRequestID: "till-checkout" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = {
+      msisdn: "254712345678", amount: 125, accountReference: "POS-42",
+      description: "Test", callbackUrl: "https://example.invalid/callback/test",
+    };
+    const till = { ...credentials, transactionType: "CustomerBuyGoodsOnline", partyB: "678901" };
+    expect(await stkPush(till, input)).toMatchObject({ ok: true });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
+      BusinessShortCode: credentials.shortCode, PartyB: "678901", TransactionType: "CustomerBuyGoodsOnline",
+    });
+    fetchMock.mockClear();
+    expect(await stkPush({ ...till, partyB: "" }, input)).toMatchObject({ ok: false, status: "configuration" });
+    expect(await stkPush({ ...credentials, partyB: "678901" }, input)).toMatchObject({ ok: false, status: "configuration" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("uses the Daraja STK password but redacts password and callback bearer URL from stored request", async () => {
     const fetchMock = vi
       .fn()
@@ -191,6 +222,7 @@ describe("server-side Daraja requests", () => {
     expect(fetchMock.mock.calls[1]![0]).toBe(
       "https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest",
     );
+    expect(init?.redirect).toBe("error");
     expect(body).toMatchObject({
       BusinessShortCode: credentials.shortCode,
       TransactionType: "CustomerPayBillOnline",

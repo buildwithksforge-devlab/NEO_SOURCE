@@ -4,6 +4,7 @@ import { useActivePropertyFilter, useWriteBranchId } from "@/lib/branch-filter";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { readViewAccess, VISIBLE_VIEW_REFRESH } from "@/lib/view-freshness";
 import { useScopedDepartments, useScopedWorkerOptions } from "@/lib/scoped-options";
 
 /* ------------------------------------------------------------------ *
@@ -65,6 +66,15 @@ export function useGroupMasterFolio(groupId: string, masterId: string | null | u
   });
 }
 
+export function useEnsureGroupMasterFolio() {
+  const invalidate = useInvalidate(["pms"]);
+  return useMutation({
+    mutationFn: (groupId: string) => callRpc<string>("pms_group_master_folio", { _group: groupId }),
+    onSuccess: () => invalidate(),
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
 export function useGroupBlocks(groupId: string) {
   return useQuery({
     queryKey: ["pms", "group-blocks", groupId],
@@ -72,7 +82,7 @@ export function useGroupBlocks(groupId: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("group_room_blocks")
-        .select("*, room_types(name, code), rate_plans(name), meal_plans(code)")
+        .select("*, room_types(name, code)")
         .eq("group_booking_id", groupId)
         .order("start_date");
       if (error) throw error;
@@ -190,6 +200,7 @@ export function useAddRoomingRow() {
       children: number;
       sharingWith: string;
       billingInstruction: string;
+      folioTarget: "inherit" | "master" | "guest";
       complimentary: boolean;
       specialRequests: string;
     }) => {
@@ -208,6 +219,7 @@ export function useAddRoomingRow() {
         children: input.children,
         sharing_with: input.sharingWith || null,
         billing_instruction: input.billingInstruction || null,
+        folio_target: input.folioTarget === "inherit" ? null : input.folioTarget,
         complimentary: input.complimentary,
         special_requests: input.specialRequests || null,
         status: "listed",
@@ -267,7 +279,10 @@ export function useCreateGroupBooking() {
     mutationFn: async (input: {
       name: string; organizer?: string; groupType?: string; arrival: string; departure: string;
       rooms: number; guests: number; cutoff?: string | null; depositRequired?: number;
-      billingInstructions?: string; status?: string;
+      billingInstructions?: string; status?: string; corporateAccountId?: string | null;
+      corporateContactId?: string | null; contactCustomerId?: string | null;
+      ratePlanId?: string | null; mealPlanId?: string | null;
+      billingMode?: "master" | "separate";
     }) => {
       if (!writeBranchId) throw new Error("Select a property before creating a group booking");
       return callRpc<{ ok: boolean; id: string; reference: string }>("pms_group_create", {
@@ -275,6 +290,9 @@ export function useCreateGroupBooking() {
           branch_id: writeBranchId,
           name: input.name,
           organizer: input.organizer ?? null,
+          corporate_account_id: input.corporateAccountId ?? null,
+          corporate_contact_id: input.corporateContactId ?? null,
+          contact_customer_id: input.contactCustomerId ?? null,
           group_type: input.groupType ?? "group",
           arrival_date: input.arrival,
           departure_date: input.departure,
@@ -283,12 +301,32 @@ export function useCreateGroupBooking() {
           cutoff_date: input.cutoff ?? null,
           deposit_required: input.depositRequired ?? 0,
           billing_instructions: input.billingInstructions ?? null,
+          rate_plan_id: input.ratePlanId ?? null,
+          meal_plan_id: input.mealPlanId ?? null,
+          billing_mode: input.billingMode ?? "separate",
           status: input.status ?? "tentative",
         },
       });
     },
     onSuccess: (r) => {
       toast.success(`Group ${r.reference} created`);
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+}
+
+/** Consolidates eligible unpaid group-room folio charges onto the verified master folio. */
+export function useConsolidateGroupFolios() {
+  const invalidate = useInvalidate(["pms"]);
+  return useMutation({
+    mutationFn: (groupId: string) =>
+      callRpc<{ ok: boolean; group_id: string; master_folio_id: string; transferred: number }>(
+        "pms_group_consolidate_folios",
+        { _group: groupId },
+      ),
+    onSuccess: (result) => {
+      toast.success(`${result.transferred} charge(s) moved to the group master folio`);
       invalidate();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -405,8 +443,10 @@ export function useAssignRequest() {
         _department: input.department,
         _reason: input.reason,
       }),
-    onSuccess: () => {
-      toast.success("Request reassigned — the new owner has been notified");
+    onSuccess: (result) => {
+      const saved = result as { assignee_id?: string | null };
+      if (saved.assignee_id) toast.success("Request assignment saved");
+      else toast.warning("Request is in the queue. No assignee is available.");
       invalidate();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -480,15 +520,20 @@ export function useFolioLines(folioId: string) {
   });
 }
 
-export function useFolioPayments(folioId: string) {
+export function useFolioPayments(folioId: string, enabled = true) {
   const { applyTo, filterKey } = useActivePropertyFilter();
+  const auth = useAuth();
+  const { identity, ready } = readViewAccess(auth);
   return useQuery({
-    queryKey: ["pms", "folio-payments", folioId, filterKey],
-    enabled: Boolean(folioId),
+    ...VISIBLE_VIEW_REFRESH,
+    queryKey: ["pms", "folio-payments", folioId, filterKey, auth.organizationId, identity],
+    enabled: enabled && ready && Boolean(folioId),
     queryFn: async () => {
-      const { data, error } = await applyTo(supabase.from("payments").select("*"), "payments")
+      const { data, error } = await applyTo(supabase.from("payments")
+        .select("id,paid_at,method,receipt_number,external_reference,status,amount,currency"), "payments")
+        .eq("organization_id", auth.organizationId!)
         .eq("folio_id", folioId)
-        .order("paid_at", { ascending: false });
+        .order("paid_at", { ascending: false, nullsFirst: false });
       if (error) throw error;
       return data ?? [];
     },
@@ -596,18 +641,41 @@ export function useOpenFolios() {
  * Corporate credit accounts
  * ------------------------------------------------------------------ */
 
-export function useCorporateAccounts(search: string) {
+export function useCorporateAccounts(search: string, enabled = true) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   return useQuery({
     queryKey: ["credit", "accounts", organizationId, search, filterKey],
-    enabled: Boolean(organizationId),
+    enabled: Boolean(organizationId && enabled),
     queryFn: async () => {
       let q = applyTo(supabase.from("corporate_accounts").select("*, corporate_credit_settings(*)"), "corporate_accounts")
         .order("legal_name")
         .limit(200);
       if (search.trim().length >= 2) q = q.ilike("legal_name", `%${search.trim()}%`);
       const { data, error } = await q;
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+
+export function useCorporateContacts(accountId: string | null, enabled = true) {
+  const { organizationId } = useAuth();
+  return useQuery({
+    queryKey: ["credit", "contacts", organizationId, accountId],
+    enabled: Boolean(organizationId && accountId && enabled),
+    staleTime: 60_000,
+    queryFn: async () => {
+      if (!organizationId || !accountId) return [];
+      const { data, error } = await supabase
+        .from("corporate_contacts")
+        .select("id, corporate_account_id, customer_id, full_name, job_title, email, phone, is_booking, is_billing, active")
+        .eq("organization_id", organizationId)
+        .eq("corporate_account_id", accountId)
+        .eq("active", true)
+        .order("is_primary", { ascending: false })
+        .order("full_name")
+        .limit(100);
       if (error) throw error;
       return data ?? [];
     },

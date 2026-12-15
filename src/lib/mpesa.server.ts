@@ -102,14 +102,15 @@ export async function loadMpesaCredentials(
   const consumerKey = String(row["consumer_key"] ?? "").trim();
   const consumerSecret = String(row["consumer_secret"] ?? "").trim();
   const passkey = String(row["passkey"] ?? "").trim();
+  const transactionType = String(row["transaction_type"] ?? "CustomerPayBillOnline");
   if (!shortCode || !consumerKey || !consumerSecret || !passkey) return null;
   return {
     organizationId,
     environment:
       String(row["environment"] ?? "sandbox") === "production" ? "production" : "sandbox",
     shortCode,
-    partyB: String(row["party_b"] ?? "").trim() || shortCode,
-    transactionType: String(row["transaction_type"] ?? "CustomerPayBillOnline"),
+    partyB: String(row["party_b"] ?? "").trim() || (transactionType === "CustomerPayBillOnline" ? shortCode : ""),
+    transactionType,
     accountReference: (row["account_reference"] as string | null) ?? null,
     consumerKey,
     consumerSecret,
@@ -129,6 +130,7 @@ export async function darajaToken(
       `${darajaHost(creds.environment)}/oauth/v1/generate?grant_type=client_credentials`,
       {
         headers: { Authorization: `Basic ${auth}` },
+        redirect: "error",
         signal: AbortSignal.timeout(20_000),
       },
     );
@@ -188,6 +190,16 @@ export async function stkPush(
       detail: "M-Pesa requires a whole KES amount greater than zero. No prompt was sent.",
     };
   }
+  const paybill = creds.transactionType === "CustomerPayBillOnline";
+  const till = creds.transactionType === "CustomerBuyGoodsOnline";
+  if ((!paybill && !till) || !/^\d{5,12}$/.test(creds.shortCode) || !/^\d{5,12}$/.test(creds.partyB) ||
+      (paybill && creds.partyB !== creds.shortCode)) {
+    return {
+      ok: false,
+      status: "configuration",
+      detail: "Check the Daraja transaction type and receiving numbers. Paybill uses its short code for Party B. Till requires the receiving number assigned by Safaricom. No prompt was sent.",
+    };
+  }
   const tokenResult = await darajaToken(creds);
   if (!tokenResult.ok) return tokenResult;
 
@@ -211,6 +223,7 @@ export async function stkPush(
       method: "POST",
       headers: { Authorization: `Bearer ${tokenResult.data}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
     const text = await res.text();
@@ -291,6 +304,7 @@ export async function stkQuery(
     const res = await fetch(`${darajaHost(creds.environment)}/mpesa/stkpushquery/v1/query`, {
       method: "POST",
       headers: { Authorization: `Bearer ${tokenResult.data}`, "Content-Type": "application/json" },
+      redirect: "error",
       signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         BusinessShortCode: creds.shortCode,
@@ -310,7 +324,7 @@ export async function stkQuery(
         detail: `Safaricom returned an unreadable status response (HTTP ${res.status}).`,
       };
     }
-    if (!res.ok && !parsed.ResultCode) {
+    if (!res.ok) {
       return {
         ok: false,
         status: `http-${res.status}`,

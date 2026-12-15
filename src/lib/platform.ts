@@ -311,8 +311,12 @@ export function readinessScore(gates: GateLike[]): {
 
 export type DefectLike = { severity: string; status: string; release_blocking?: boolean };
 
+export function isOpenDefect(status: string): boolean {
+  return !["closed", "rejected", "accepted"].includes(status);
+}
+
 export function defectGate(defects: DefectLike[]): { blocking: number; open: number; releasable: boolean } {
-  const open = defects.filter((d) => !["closed", "rejected", "accepted"].includes(d.status));
+  const open = defects.filter((d) => isOpenDefect(d.status));
   const blocking = open.filter((d) => d.severity === "critical" || d.release_blocking);
   return { blocking: blocking.length, open: open.length, releasable: blocking.length === 0 };
 }

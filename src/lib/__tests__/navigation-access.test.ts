@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { navigation } from "@/lib/navigation";
 import { capabilityForPath, isUniversalRoute, pathPermitted } from "@/lib/capabilities";
 import {
+  navigationAccessEvidence,
   navigationForAccess,
   permissionActionForPath,
   permissionModuleForPath,
@@ -86,10 +87,23 @@ describe("sidebar navigation matches granted permissions exactly", () => {
       g.items.map((i) => i.to),
     );
     for (const path of shown) expect(permissionModuleForPath(path)).toBeNull();
+    expect(shown).not.toContain("/approvals");
   });
 });
 
 describe("route guards agree with the sidebar", () => {
+  it("explains a narrow handoff without treating it as the owning department's access", () => {
+    const can = canFor(grantSet([["restaurant", "orders", "view"]]));
+    expect(navigationAccessEvidence(can, "/stays")).toMatchObject({
+      sidebarVisible: true,
+      matching: [{ module: "restaurant", feature: "orders", action: "view" }],
+    });
+    expect(navigationAccessEvidence(can, "/pms/folios")).toMatchObject({
+      sidebarVisible: false,
+      matching: [],
+    });
+  });
+
   it("guards every navigable path with the same module check the sidebar uses", () => {
     const can = canFor(grantSet(OPERATIONS_MANAGER));
     const shown = new Set(

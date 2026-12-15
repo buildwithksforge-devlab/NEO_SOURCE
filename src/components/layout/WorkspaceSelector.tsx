@@ -1,4 +1,6 @@
 import { Briefcase } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import {
   Select,
   SelectContent,
@@ -19,12 +21,19 @@ const itemClass =
  */
 export function WorkspaceSelector({ className }: { className?: string }) {
   const { organizationId } = useAuth();
-  const { data } = useMyWorkspaces();
+  const { data, isError, isFetching, refetch } = useMyWorkspaces();
   const switcher = useSwitchWorkspace();
   // Until the membership list has actually arrived, no group choice is shown.
   const workspaces = Array.isArray(data) ? data : [];
 
-  if (workspaces.length < 2) return null;
+  if (workspaces.length < 2) {
+    return isError ? (
+      <Button variant="ghost" size="sm" className={className} disabled={isFetching}
+        onClick={() => void refetch()}>
+        Retry loading workspaces
+      </Button>
+    ) : null;
+  }
 
 
   const current =
@@ -35,7 +44,9 @@ export function WorkspaceSelector({ className }: { className?: string }) {
       value={current}
       disabled={switcher.isPending}
       onValueChange={(v) => {
-        if (v !== current) switcher.mutate(v);
+        if (v !== current) switcher.mutate(v, {
+          onError: () => toast.error("Workspace switch could not be confirmed. Reopen your workspaces and try again."),
+        });
       }}
     >
       <SelectTrigger

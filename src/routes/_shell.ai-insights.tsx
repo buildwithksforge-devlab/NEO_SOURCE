@@ -1192,7 +1192,7 @@ function IntelligencePage() {
 
                 <SectionCard
                   title="Menu & recipe profitability"
-                  description={data?.menu?.note ?? ""}
+                  description={data?.menu?.note || "Recipe costs and margins. Check the item's selling status and availability in Menu or POS."}
                 >
                   <MetricGrid className="mb-3">
                     <MetricTile label="Menu items" value={count(data?.menu?.items_total)} />
@@ -1208,7 +1208,7 @@ function IntelligencePage() {
                   {(data?.menu?.items ?? []).length === 0 ? (
                     <AwaitingData
                       title="No costed menu item yet"
-                      detail="A margin is only reported when a menu item has both a price and a costed recipe."
+                      detail="A margin needs a price and a costed recipe. Check selling availability separately in Menu or POS."
                     />
                   ) : (
                     <TableScroll>

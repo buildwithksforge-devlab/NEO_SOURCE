@@ -6,12 +6,27 @@ vi.mock('@/lib/branch-filter',()=>({useActivePropertyFilter:()=>({applyTo:(value
 vi.mock('@/lib/rpc-guard',()=>({guardedRpc:m.rpc}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:m.from,rpc:m.direct}}));
 vi.mock('@/lib/audit',()=>({logAudit:vi.fn()}));
-import {useReservationFolios,useReservationHistory,useAvailability} from '@/lib/pms-data';
+import {useReservationFolios,useReservationHistory,useReservations,useAvailability} from '@/lib/pms-data';
 import {useRecordDeposit} from '@/lib/deposits';
 type Options={queryKey:unknown[];enabled:boolean;queryFn:()=>Promise<unknown>};
 type Chain={select:()=>Chain;eq:(...args:unknown[])=>Chain;order:()=>Chain;then:(resolve:(value:unknown)=>unknown)=>unknown};
 beforeEach(()=>{vi.clearAllMocks();m.org='org-a';let chain:Chain;chain={select:()=>chain,eq:(...args)=>{m.eq(...args);return chain},order:()=>chain,then:resolve=>resolve({data:[],error:null})};m.from.mockReturnValue(chain)});
 describe('reservation reads keep their workspace scope',()=>{
+ it("searches guest names and booking references with one reservation query", async () => {
+  const chain = {
+   select: vi.fn().mockReturnThis(),
+   or: vi.fn().mockReturnThis(),
+   order: vi.fn().mockReturnThis(),
+   limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+  };
+  m.from.mockReturnValue(chain);
+  await (useReservations({ search: "Amina" }) as unknown as Options).queryFn();
+  expect(m.from).toHaveBeenCalledTimes(1);
+  expect(m.from).toHaveBeenCalledWith("reservations");
+  expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("guest_match:customers()"));
+  expect(chain.or).toHaveBeenNthCalledWith(1, expect.stringContaining("full_name.ilike"), { referencedTable: "guest_match" });
+  expect(chain.or).toHaveBeenNthCalledWith(2, expect.stringMatching(/confirmation_number\.ilike.*guest_match\.not\.is\.null/));
+ });
  for(const [name,hook] of [['folios',useReservationFolios],['history',useReservationHistory]] as const){
   it(`${name} uses the current organization in both cache and query`,async()=>{const query=hook('reservation') as unknown as Options;expect(query.queryKey).toContain('org-a');await query.queryFn();expect(m.eq).toHaveBeenCalledWith('organization_id','org-a');expect(m.eq).toHaveBeenCalledWith('reservation_id','reservation');m.org='org-b';expect((hook('reservation') as unknown as Options).queryKey).not.toEqual(query.queryKey)});
   it(`${name} cannot refetch without an organization`,async()=>{m.org=null;const query=hook('reservation') as unknown as Options;expect(query.enabled).toBe(false);await expect(query.queryFn()).rejects.toThrow(/scope/);expect(m.from).not.toHaveBeenCalled()});

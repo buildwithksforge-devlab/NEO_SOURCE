@@ -5,8 +5,7 @@
  * canonical `pos_orders` record through `useCreateOrder`, and the routing
  * triggers fan its lines out to `station_tickets`. This suite proves that for a
  * mixed food + drink order the beverage station only ever receives the drink
- * lines, and that the bar can only put bar-eligible items on the tab in the
- * first place (`neo_bar_menu` is bounded by `neo_bar_station_ids`).
+ * lines. The bar's reference list shows what its stations prepare.
  *
  * Runs read-only against the connected project database; skips when no
  * connection is configured rather than passing silently.
@@ -48,6 +47,7 @@ describe("bar sell surface", () => {
     const route = readFileSync("src/routes/_shell.bar.sell.tsx", "utf8");
     expect(route).toContain("useCreateOrder");
     expect(route).toContain("useBarMenu");
+    expect(route).toContain('to: "/pos/orders/$id"');
     // No parallel order model: the bar sells from the shared POS contracts.
     expect(route).not.toMatch(/from\s+["']@\/lib\/bar-orders["']/);
     expect(route).not.toMatch(/\.from\(\s*["']bar_orders["']\s*\)/);
@@ -55,7 +55,7 @@ describe("bar sell surface", () => {
 });
 
 describe.skipIf(!HAS_SQL)("bar sell mixed orders", () => {
-  it("offers only bar-station menu items on the selling surface", () => {
+  it("shows only bar-station menu items in the bar reference list", () => {
     const src = routine("neo_bar_menu");
     expect(src, "neo_bar_menu must exist").not.toBe("");
     expect(src).toMatch(/st\.id in \(select public\.neo_bar_station_ids/i);

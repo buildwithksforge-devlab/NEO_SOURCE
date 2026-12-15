@@ -6,6 +6,8 @@ import { sourceFingerprint } from "./scripts/build-identity.ts";
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { execSync } from "node:child_process";
+import { resolve } from "node:path";
+import type { NitroConfig } from "nitro/types";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 /**
@@ -22,6 +24,17 @@ function sourceRevision(): string {
 }
 
 export default defineConfig({
+  // Nitro writes its build pointer to <rootDir>/node_modules/.nitro even when
+  // buildDir is overridden. Keep both locations inside this writable checkout;
+  // move only the root used by its final metadata write, after bundling is done.
+  nitro: {
+    buildDir: ".nitro",
+    hooks: {
+      compiled(nitro) {
+        nitro.options.rootDir = resolve(process.cwd(), ".nitro-metadata-root") + "/";
+      },
+    },
+  } as NitroConfig,
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

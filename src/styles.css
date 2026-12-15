@@ -1136,6 +1136,7 @@
   /* Printing must never inherit the on-screen zoom transform. */
   .neo-doc-scroll > div {
     transform: none !important;
+    zoom: 1 !important;
     width: auto !important;
   }
   .neo-doc-sheet {
@@ -2931,6 +2932,25 @@ html[data-guest-appearance="light"] .neo-guest-app[data-guest-appearance="system
   background: #f8ede6;
   color: #873a2a;
   border-color: transparent;
+}
+:is(.neo-guest-app, .neo-delivery-app)[data-property-brand="true"] {
+  --hospitality-evergreen: var(--pa-primary);
+  --hospitality-limestone: var(--pb-surface);
+}
+.neo-delivery-app[data-property-brand="true"] { background: var(--pb-surface); }
+:is(.neo-guest-app, .neo-delivery-app)[data-property-brand="true"] .neo-hospitality-brand {
+  font-family: var(--pb-display, var(--font-display));
+}
+:is(.neo-guest-app, .neo-delivery-app)[data-property-brand="true"] :is(.neo-guest-header, .neo-pub-header),
+:is(.neo-guest-app, .neo-delivery-app)[data-property-brand="true"] :is(.neo-guest-header, .neo-pub-header) [class*="text-white"] {
+  color: var(--pa-on-primary);
+}
+:is(.neo-guest-app, .neo-delivery-app)[data-property-brand="true"] :is(.neo-guest-tabbar, .neo-guest-commerce-nav, .neo-app-dock) a[aria-current="page"] {
+  background: var(--pb-accent, var(--pa-primary));
+  color: var(--pa-on-accent, var(--pa-on-primary));
+}
+.neo-delivery-app[data-property-brand="true"] .neo-customer-content :is(.neo-delivery-menu-heading ~ section > h2, [role="status"].text-white) {
+  color: var(--pb-ink);
 }
 [data-sold-out="true"] :is(.neo-guest-dish-photo, .neo-delivery-menu-photo, img) {
   filter: grayscale(.7) blur(.65px);

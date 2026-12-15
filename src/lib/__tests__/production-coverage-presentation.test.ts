@@ -92,6 +92,14 @@ describe("authoritative production coverage", () => {
     ).toBe("review-required");
   });
 
+  it("ignores a cancelled prior link when one active ticket serves the required station", () => {
+    expect(productionCoverageProgress(item([
+      task("kitchen", "served"),
+      task("bar", "cancelled"),
+      task("bar", "served"),
+    ]))).toBe("served");
+  });
+
   it("does not assume remake completion", () => {
     expect(
       productionCoverageProgress(

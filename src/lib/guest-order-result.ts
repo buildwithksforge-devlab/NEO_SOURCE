@@ -5,6 +5,7 @@ export type GuestOrderResult = {
   delivery_order_id: string;
   pos_order_id: string;
   order_number: string;
+  folio_line_id?: string | null;
   charged_to_room?: boolean;
   pin?: string | null;
   duplicate_suppressed?: boolean;
@@ -20,8 +21,8 @@ export function requireGuestOrderResult(value: unknown, roomCharge?: boolean): G
   if (roomCharge !== undefined && saved["charged_to_room"] !== roomCharge) {
     throw new Error("The server did not confirm the selected settlement option. Review your existing order before retrying.");
   }
-  // The existing idempotent replay deliberately does not return the old folio
-  // line ID. A first room-charge result must provide that saved evidence.
+  // Older backends can omit the folio line on a replay. A first room-charge
+  // result always requires the saved evidence.
   if (roomCharge && saved["duplicate_suppressed"] !== true
     && !UUID.test(String(saved["folio_line_id"] ?? ""))) {
     throw new Error("The order's saved room-bill charge was not confirmed. Review the existing order before retrying.");
