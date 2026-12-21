@@ -28,6 +28,15 @@ Because it is a separate Worker/site, provision and verify its own existing-runt
 
 The current Worker deployment script explicitly targets `neo-preview`. It must continue to do so for the legacy NEØ link. A second Worker needs an account-controlled name and verified bindings; changing the existing script target would replace the old service and is not the migration intended here. No domain purchase, new infrastructure spend, DNS change or production publication has been made.
 
+## Cloudflare connection check · 21 December 2026
+
+- The Enzua Cloudflare account has a `neo-source` Worker project connected to `buildwithksforge-devlab/NEO_SOURCE` on `work/neo-integrated-20261123-140657`. This is not the existing `neo-preview` Worker and must remain a separate release path.
+- The `neo-source` Production and Preview Base runtime-variable tables were empty, its Preview Base had no bindings, and build details showed no build variables. This account's Worker therefore did not have Supabase or bridge settings at inspection time.
+- The API-triggered build logs checked out `51196e3` and failed because that revision lacked the required `previews` block. Commit `9d3a233` added the block and completed the build/upload, but Wrangler reported that the branch preview had no active URL. `preview_urls: true` is now set here to let the next branch build publish its preview address without changing a production route.
+- The NEØ deployment path is separate: `scripts/deploy-neo-preview.ps1` fixes the target to Worker `neo-preview`, pins the legacy brand to `neo`, preserves saved Worker variables, and gates upload on typecheck, build smoke, release fingerprint, migration checks and payment-queue safeguards. That script must not be retargeted to Enzua.
+- The browser client uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` directly. The bridge covers selected privileged paths and cannot replace those browser settings. Keep `SUPABASE_SERVICE_ROLE_KEY` and `NEO_BRIDGE_SECRET` server-only. Configure the Enzua Worker with the same approved Supabase project and bridge setup through Cloudflare runtime/build settings; set `NEO_BRIDGE_ORIGIN` to the existing Horizon bridge origin and configure public origins only after Cloudflare assigns the Enzua URL.
+- Verification remains open: the local Enzua build succeeds, but Cloudflare's `9d3a233` branch build has no active URL and the account's Worker settings do not show the required Supabase or bridge values. Enzua sign-in and workspace data therefore have not been verified.
+
 ## Asset and installation register
 
 | Item | Source state | Migration state |

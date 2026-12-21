@@ -15,5 +15,6 @@
     "binding": "ASSETS",
     "directory": ".output/public"
   },
-  "previews": {}
+  "previews": {},
+  "preview_urls": true
 }
