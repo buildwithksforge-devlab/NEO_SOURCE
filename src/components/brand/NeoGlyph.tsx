@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { NEO_SYMBOL_SRC, NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 
 /**
  * Standalone NEØ Ø mark (supplied artwork). Used in the sidebar, mobile header
@@ -9,7 +10,7 @@ export function NeoGlyph({ className }: { className?: string }) {
   return (
     <img
       src={NEO_SYMBOL_SRC}
-      alt="NEØ"
+      alt={productIdentity.name}
       className={cn("size-8 object-contain", className)}
       draggable={false}
     />
@@ -21,7 +22,7 @@ export function NeoWordmark({ className }: { className?: string }) {
   return (
     <img
       src={NEO_WORDMARK_SRC}
-      alt="NEØ"
+      alt={productIdentity.name}
       className={cn("h-5 w-auto object-contain", className)}
       draggable={false}
     />

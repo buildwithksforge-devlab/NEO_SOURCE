@@ -560,15 +560,18 @@ export const resendStaffInvitation = createServerFn({ method: "POST" })
     // generateLink creates a secret link; it does not send an email. Use the
     // normal Auth recovery service after the existing capability/scope check.
     const redirect = data.redirect_to ? new URL(data.redirect_to) : null;
+    const configuredSiteOrigin = (process.env["PUBLIC_SITE_URL"] ?? import.meta.env["VITE_PUBLIC_SITE_URL"] ?? "").trim().replace(/\/+$/, "");
+    const approvedOrigins = new Set([
+      "https://neo-preview.neo-hospitality.workers.dev",
+      "https://horizon-prime-os.lovable.app",
+      ...(configuredSiteOrigin.startsWith("https://") ? [configuredSiteOrigin] : []),
+    ]);
     if (
       !redirect ||
       redirect.protocol !== "https:" ||
-      ![
-        "https://neo-preview.neo-hospitality.workers.dev",
-        "https://horizon-prime-os.lovable.app",
-      ].includes(redirect.origin)
+      !approvedOrigins.has(redirect.origin)
     )
-      throw new Error("Choose an approved NEØ setup address.");
+      throw new Error("Choose an approved product setup address.");
     redirect.pathname = "/auth/reset-password";
     redirect.search = "";
     redirect.hash = "";

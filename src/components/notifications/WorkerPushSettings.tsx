@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { getWorkerPushConfiguration } from "@/lib/worker-push.functions";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { productIdentity } from "@/lib/product-identity";
 
 function vapidBytes(key: string): Uint8Array<ArrayBuffer> {
   const padded = key.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(key.length / 4) * 4, "=");
@@ -57,7 +58,10 @@ export function WorkerPushSettings({ userId, organizationId }: { userId: string;
         setMessage("Phone alerts were not enabled. Allow notifications in your device settings to try again.");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/worker-push-sw.js", { scope: "/" });
+      const registration = await navigator.serviceWorker.register(
+        `/worker-push-sw.js?brand=${productIdentity.brand}`,
+        { scope: "/" },
+      );
       let existing = await registration.pushManager.getSubscription();
       if (existing) {
         const { data: owned, error: ownerError } = await supabase

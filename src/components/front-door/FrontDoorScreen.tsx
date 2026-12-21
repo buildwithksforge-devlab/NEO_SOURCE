@@ -38,6 +38,7 @@ import {
 } from "@/lib/front-door";
 import { brandInitials } from "@/lib/public-apps";
 import { NEO_SYMBOL_SRC, NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { forgetContext } from "@/lib/continue-context";
 import { CoverMedia, Display, Eyebrow, PublicPanel, PublicSurface } from "@/components/public/NeoPublic";
 
@@ -230,8 +231,8 @@ export function FrontDoorScreen() {
       {/* ── Header ─────────────────────────────────────────────── */}
       <header className="neo-pub-header">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-5">
-          <Link to="/" aria-label="NEØ home" className="shrink-0">
-            <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+          <Link to="/" aria-label={`${productIdentity.name} home`} className="shrink-0">
+            <img src={NEO_WORDMARK_SRC} alt={productIdentity.name} className="h-5 w-auto object-contain" />
           </Link>
           <nav aria-label="Sections" className="ml-2 hidden items-center gap-1 md:flex">
             <a className="neo-pub-navlink" href="#discover">
@@ -332,7 +333,7 @@ export function FrontDoorScreen() {
               </Display>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-white/70">
                 Your hotels are below, with the entrances your relationship allows. Everywhere else
-                on NEØ stays open to browse.
+                on {productIdentity.name} stays open to browse.
               </p>
             </>
           ) : (
@@ -343,7 +344,7 @@ export function FrontDoorScreen() {
                 <span className="block text-white/70">dine or experience.</span>
               </Display>
               <p className="mt-6 max-w-xl text-base leading-relaxed text-white/70">
-                Every hotel here runs its rooms, restaurants and services on NEØ. Browse freely —
+                Every hotel here runs its rooms, restaurants and services on {productIdentity.name}. Browse freely —
                 you only sign in when something becomes personal.
               </p>
             </>
@@ -666,12 +667,12 @@ export function FrontDoorScreen() {
       <footer className="neo-pub-footer mt-20">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 py-12 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-sm">
-            <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+            <img src={NEO_WORDMARK_SRC} alt={productIdentity.name} className="h-5 w-auto object-contain" />
             <p className="mt-4 text-sm leading-relaxed text-white/75">
-              One entrance to every hotel running on NEØ — for guests, staff, partners and riders.
+              One entrance to every hotel running on {productIdentity.name} — for guests, staff, partners and riders.
             </p>
           </div>
-          <nav aria-label="NEØ" className="flex flex-col gap-2 text-sm">
+          <nav aria-label={productIdentity.name} className="flex flex-col gap-2 text-sm">
             <a className="text-white/60 transition-colors hover:text-white" href="#discover">
               Discover hotels
             </a>
@@ -686,7 +687,7 @@ export function FrontDoorScreen() {
               search={{ mode: "create" }}
               className="text-white/60 transition-colors hover:text-white"
             >
-              Put your hotel on NEØ
+              Put your hotel on {productIdentity.name}
             </Link>
             <Link to="/privacy" className="text-white/75 hover:underline">Privacy Policy</Link>
             <Link to="/terms" className="text-white/75 hover:underline">Terms and Conditions</Link>

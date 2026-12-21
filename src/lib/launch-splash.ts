@@ -1,3 +1,5 @@
+import { productIdentity } from "./product-identity";
+
 /**
  * NEØ Pulse — the branded launch frame.
  *
@@ -27,9 +29,10 @@
 /** Milliseconds the complete lockup stays up on a cold launch. */
 export const LAUNCH_COLD_FLOOR_MS = 1150;
 
-/** Canonical NEØ wordmark (same artwork the footer attribution uses). */
-const NEO_WORDMARK_URL =
-  "/neo-wordmark.png";
+/** Product/platform marks are selected with the app build identity. */
+const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
+  ? "/imarvo-wordmark.svg"
+  : productIdentity.wordmark;
 
 /** Instagram glyph, identical in spirit to the footer creator credit. */
 const INSTAGRAM_GLYPH = `
@@ -53,20 +56,20 @@ export const LAUNCH_SPLASH_MARKUP = `
   <div class="neo-launch__stage">
     <div class="neo-launch__markwrap">
       <span class="neo-launch__halo"></span>
-      <img id="neo-launch-mark" class="neo-launch__mark" src="/neo-splash-mark.png" alt="" decoding="async" fetchpriority="high" />
+      <img id="neo-launch-mark" class="neo-launch__mark" src="${productIdentity.symbol}" alt="" decoding="async" fetchpriority="high" />
       <span class="neo-launch__sheen"></span>
     </div>
-    <p id="neo-launch-word" class="neo-launch__word">NEØ</p>
+    <p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>
     <p id="neo-launch-sub" class="neo-launch__sub" hidden></p>
     <div class="neo-launch__powered">
       <span class="neo-launch__poweredlabel">Powered by</span>
       <span class="neo-launch__poweredmark">
-        <img src="${NEO_WORDMARK_URL}" alt="" decoding="async" />
+        <img src="${PLATFORM_WORDMARK_URL}" alt="" decoding="async" />
       </span>
     </div>
     <span class="neo-launch__bar"><i></i></span>
     <div id="neo-launch-recovery" hidden>
-      <p role="status">NEØ is taking longer to open.</p>
+      <p role="status">${productIdentity.name} is taking longer to open.</p>
       <button id="neo-launch-retry" type="button">Reload app</button>
     </div>
   </div>
@@ -146,7 +149,20 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
     opacity:1;transform:none}
   #neo-launch .neo-launch__word{letter-spacing:.32em;text-indent:.32em}
   #neo-launch .neo-launch__halo,#neo-launch .neo-launch__sheen{display:none}
-}`;
+}
+html[data-product-brand="enzua"]:not(.neo-launched),
+html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#F4F6FA}
+html[data-product-brand="enzua"] #neo-launch{background:#F4F6FA;color:#252643}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
+  background:radial-gradient(60% 45% at 50% 42%,rgba(116,123,201,.18) 0%,rgba(220,228,244,.18) 38%,rgba(244,246,250,0) 72%)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__halo{background:radial-gradient(circle,rgba(229,45,69,.18) 0%,rgba(229,45,69,0) 68%)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#252643;letter-spacing:.04em;text-indent:.04em}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
+html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#555A78}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:#DCE4F4}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{background:rgba(37,38,67,.13)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__bar i{background:linear-gradient(90deg,rgba(116,123,201,0),#747BC9,rgba(116,123,201,0))}
+html[data-product-brand="enzua"] #neo-launch-retry{border-color:#747BC9;background:#252643;color:#F4F6FA}`;
 
 /**
  * Runs before hydration. Handles warm launches, the cached property logo, the
@@ -196,7 +212,7 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
       var brand = JSON.parse(raw);
       if (brand && brand.logo) {
         var img = document.getElementById('neo-launch-mark');
-        if (img) { img.onerror = function(){ img.src = '/neo-splash-mark.png'; }; img.src = brand.logo; }
+        if (img) { img.onerror = function(){ img.src = '${productIdentity.symbol}'; }; img.src = brand.logo; }
       }
       if (brand && brand.name) {
         var word = document.getElementById('neo-launch-word');

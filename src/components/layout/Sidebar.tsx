@@ -41,7 +41,7 @@ export function SidebarContent({
   return (
     <TooltipProvider delayDuration={120}>
       <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-        {/* Platform identity (NEØ) + hotel workspace identity */}
+        {/* Platform identity + hotel workspace identity */}
         <div
           className={cn(
             "flex items-center gap-3 border-b border-sidebar-border px-4 py-4",

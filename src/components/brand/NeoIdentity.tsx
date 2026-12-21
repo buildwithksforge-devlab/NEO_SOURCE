@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import neoSymbolSrc from "@/assets/neo-symbol.png";
+import { productIdentity } from "@/lib/product-identity";
 
 /**
  * NEØ canonical brand assets.
@@ -12,13 +13,13 @@ import neoSymbolSrc from "@/assets/neo-symbol.png";
  * - `NeoLockup`  — logo + "NEXT-GENERATION ENTERPRISE OPERATIONS" + tagline
  */
 
-export const NEO_WORDMARK_SRC = "/neo-wordmark.png";
-export const NEO_SYMBOL_SRC = neoSymbolSrc;
+export const NEO_WORDMARK_SRC = productIdentity.wordmark;
+export const NEO_SYMBOL_SRC = productIdentity.brand === "neo" ? neoSymbolSrc : productIdentity.symbol;
 
 export function NeoSymbol({
   className,
   animate = false,
-  title = "NEØ",
+  title = productIdentity.name,
 }: {
   className?: string;
   animate?: boolean;
@@ -44,7 +45,7 @@ export function NeoWordmark({
   return (
     <img
       src={NEO_WORDMARK_SRC}
-      alt="NEØ"
+      alt={productIdentity.name}
       className={cn("h-[1em] w-auto object-contain", animate && "neo-seq-letters", className)}
       draggable={false}
     />
@@ -83,13 +84,13 @@ export function NeoLockup({
           animate && "neo-seq-line1",
         )}
       >
-        Next-Generation <span className="text-neo-turquoise">Enterprise</span> Operations
+        {productIdentity.descriptor}
       </p>
 
       <div className={cn("mt-4 flex items-center gap-3", animate && "neo-seq-line2")}>
         <span className="h-px w-8 bg-gradient-to-r from-transparent to-neo-gold/70" />
         <p className="text-[0.58rem] uppercase tracking-[0.28em] text-neo-gold sm:text-[0.68rem]">
-          One System. Endless Solutions.
+          {productIdentity.tagline}
         </p>
         <span className="h-px w-8 bg-gradient-to-l from-transparent to-neo-gold/70" />
       </div>
@@ -98,7 +99,7 @@ export function NeoLockup({
 }
 
 /**
- * Platform signature: "Powered by" + the full NEØ wordmark (never the glyph
+ * Platform signature: "Powered by" + the platform wordmark (never the glyph
  * alone). The wordmark sits directly on the footer background — no chip or
  * rectangle — with a subtle dark drop shadow so the light artwork stays
  * legible on light surfaces.
@@ -116,8 +117,8 @@ export function PoweredByNeoSignature({
         Powered by
       </span>
       <img
-        src={NEO_WORDMARK_SRC}
-        alt="NEØ"
+        src={productIdentity.brand === "enzua" ? "/imarvo-wordmark.svg" : NEO_WORDMARK_SRC}
+        alt={productIdentity.poweredBy}
         className={cn("w-auto shrink-0 object-contain", height)}
         style={{ filter: "drop-shadow(0 1px 1.5px rgba(2,10,28,0.55)) drop-shadow(0 0 1px rgba(2,10,28,0.35))" }}
         draggable={false}

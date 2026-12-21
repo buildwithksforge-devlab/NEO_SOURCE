@@ -24,6 +24,10 @@ $EXPECTED_URL = "https://neo-preview.neo-hospitality.workers.dev"
 
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
+# This script owns the original NEØ Worker. Keep its product identity fixed
+# even when the operator shell is preparing a separate Enzua preview build.
+$env:VITE_PRODUCT_BRAND = 'neo'
+
 # Use installed package entrypoints; do not depend on the host NVM npm/npx trust shim.
 $tscEntry = Join-Path (Get-Location).Path "node_modules/typescript/bin/tsc"
 $viteEntry = Join-Path (Get-Location).Path "node_modules/vite/bin/vite.js"

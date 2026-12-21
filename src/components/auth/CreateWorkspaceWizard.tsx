@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { productIdentity } from "@/lib/product-identity";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -247,7 +248,7 @@ export function CreateWorkspaceWizard() {
         window.localStorage.removeItem(PENDING_WORKSPACE_KEY);
         setStage("ready");
         setDone("created");
-        toast.success("Your NEØ workspace is ready");
+        toast.success(`Your ${productIdentity.name} workspace is ready`);
       } else {
         // Email confirmation required. The saved draft is submitted on the
         // creator's first verified sign-in — never before.
@@ -282,7 +283,7 @@ export function CreateWorkspaceWizard() {
   if (done === "created") {
     return (
       <div className="rounded-2xl border border-neo-mist bg-white p-6">
-        <h2 className="font-display text-2xl text-neo-midnight">Your NEØ workspace is ready.</h2>
+        <h2 className="font-display text-2xl text-neo-midnight">Your {productIdentity.name} workspace is ready.</h2>
         <ol className="mt-5 space-y-2 text-sm text-neo-steel">
           {checklist.map((item, i) => (
             <li key={item} className="flex items-center gap-3">
@@ -407,7 +408,7 @@ export function CreateWorkspaceWizard() {
                 aria-label="Accept terms and privacy policy"
               />
               <span>
-                I accept the NEØ{" "}
+                I accept the {productIdentity.name}{" "}
                 <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline">Terms and Conditions</a>
                 {" "}and{" "}
                 <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a>.
@@ -627,7 +628,7 @@ export function CreateWorkspaceWizard() {
               ))}
             </dl>
             <p className="mt-4 text-xs text-neo-steel">
-              You will receive administration of this organisation only. NEØ platform
+              You will receive administration of this organisation only. {productIdentity.name} platform
               administration and other organisations remain out of reach.
             </p>
           </div>

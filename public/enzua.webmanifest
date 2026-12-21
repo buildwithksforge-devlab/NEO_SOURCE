@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Enzua — Enterprise Technology | Hospitality Ecosystem",
+  "short_name": "Enzua",
+  "description": "Enzua hospitality operations, powered by IMARVO.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F6FA",
+  "theme_color": "#F4F6FA",
+  "categories": ["business", "productivity", "travel"],
+  "icons": [
+    {
+      "src": "/enzua-symbol.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

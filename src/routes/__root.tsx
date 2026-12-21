@@ -17,6 +17,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { productIdentity } from "../lib/product-identity";
 import { TenantProvider } from "../lib/tenant";
 import { SessionProvider } from "../lib/session";
 import { AuthProvider, useAuth } from "../lib/auth";
@@ -95,7 +96,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "neo-build-id", content: buildInfo.sourceId },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "NEØ — Next-Generation Enterprise Operations" },
+      { title: `${productIdentity.name} — ${productIdentity.descriptor}` },
       {
         name: "description",
         content:
@@ -108,12 +109,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "robots", content: "noindex, nofollow" },
       // One launch palette across the shell, the browser chrome and the
       // installed wrapper: #0B0D0F, never a default white.
-      { name: "theme-color", content: "#0B0D0F" },
+      { name: "theme-color", content: productIdentity.themeColor },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "NEØ" },
+      { name: "apple-mobile-web-app-title", content: productIdentity.shortName },
       { name: "mobile-web-app-capable", content: "yes" },
-      { name: "application-name", content: "NEØ" },
+      { name: "application-name", content: productIdentity.name },
       {
         name: "google-site-verification",
         content: "vPzfK-w5RUIk1CxKYHj5F36QkcAyjO3zcgN1KMyerJs",
@@ -124,12 +125,19 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
-      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=neo-3" },
-      { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=neo-3" },
-      { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png?v=neo-3" },
-      { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=neo-3" },
-      { rel: "manifest", href: `/site.webmanifest?build=${buildInfo.sourceId}` },
+      ...(productIdentity.brand === "enzua"
+        ? [
+            { rel: "icon", type: "image/svg+xml", href: productIdentity.favicon },
+            { rel: "apple-touch-icon", sizes: "180x180", href: productIdentity.favicon },
+          ]
+        : [
+            { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
+            { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=neo-3" },
+            { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=neo-3" },
+            { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png?v=neo-3" },
+            { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=neo-3" },
+          ]),
+      { rel: "manifest", href: `${productIdentity.manifest}?build=${buildInfo.sourceId}` },
     ],
   }),
   shellComponent: RootShell,
@@ -140,7 +148,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-product-brand={productIdentity.brand}>
       <head>
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: APP_INSTALL_CAPTURE_SCRIPT }} />
@@ -158,6 +166,31 @@ function RootShell({ children }: { children: ReactNode }) {
       </body>
     </html>
   );
+}
+
+/** Route titles are authored by many modules; keep their product suffix on the
+ * selected deployment identity without touching tenant data or page content. */
+function ProductMetadataBridge() {
+  useEffect(() => {
+    if (productIdentity.brand !== "enzua") return;
+    const update = () => {
+      if (document.title) {
+        const nextTitle = document.title.replaceAll("NEØ", "Enzua").replaceAll("NEO Kilele", "Enzua");
+        if (nextTitle !== document.title) document.title = nextTitle;
+      }
+      document.head.querySelectorAll<HTMLMetaElement>("meta[content]").forEach((meta) => {
+        const content = meta.content;
+        if (content.includes("NEØ") || content.includes("NEO Kilele")) {
+          meta.content = content.replaceAll("NEØ", "Enzua").replaceAll("NEO Kilele", "Enzua");
+        }
+      });
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["content"] });
+    return () => observer.disconnect();
+  }, []);
+  return null;
 }
 
 /**
@@ -214,6 +247,7 @@ function RootComponent() {
         <TenantProvider>
           <SessionProvider>
             <AppInstallationProvider>
+              <ProductMetadataBridge />
               <LaunchGate />
               {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
               <Outlet />

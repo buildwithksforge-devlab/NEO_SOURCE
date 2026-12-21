@@ -159,6 +159,134 @@
   --elevation-3: 0 2px 4px oklch(0.16 0.032 264 / 0.06), 0 24px 48px -28px oklch(0.16 0.032 264 / 0.35);
 }
 
+/* Enzua's deployment-specific operating palette. Tenant appearance settings
+   continue to override the two brand tokens through the existing brand cache. */
+html[data-product-brand="enzua"] {
+  --font-sans: "Manrope", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-neo-midnight: #252643;
+  --color-neo-navy: #252643;
+  --color-neo-turquoise: #747BC9;
+  --color-neo-aqua: #747BC9;
+  --color-neo-white: #F4F6FA;
+  --color-neo-gold: #E52D45;
+  --color-neo-steel: #555A78;
+  --color-neo-mist: #DCE4F4;
+  --brand: #747BC9;
+  --brand-foreground: #252643;
+  --brand-accent: #E52D45;
+  --background: #F4F6FA;
+  --foreground: #252643;
+  --card: #FFFFFF;
+  --card-foreground: #252643;
+  --popover: #FFFFFF;
+  --popover-foreground: #252643;
+  --primary-soft: #DCE4F4;
+  --secondary: #DCE4F4;
+  --secondary-foreground: #252643;
+  --muted: #EDF0F8;
+  --muted-foreground: #555A78;
+  --accent: #E52D45;
+  --accent-foreground: #FFFFFF;
+  --border: #D8DEEF;
+  --input: #CDD4E8;
+  --ring: #747BC9;
+  --sidebar: #252643;
+  --sidebar-foreground: #DCE4F4;
+  --sidebar-primary: #9BA1EC;
+  --sidebar-primary-foreground: #252643;
+  --sidebar-accent: #343654;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: rgb(220 228 244 / 16%);
+  --sidebar-ring: #9BA1EC;
+  --surface-1: #FFFFFF;
+  --surface-2: #F4F6FA;
+  --surface-3: #E9EDF7;
+  --chip: #E9EDF7;
+  --chip-foreground: #424765;
+  --chip-selected: #DCE4F4;
+  --chip-selected-foreground: #252643;
+  --outline-subtle: #CDD4E8;
+  --elevation-1: 0 1px 2px rgb(37 38 67 / 6%);
+  --elevation-2: 0 1px 2px rgb(37 38 67 / 5%), 0 10px 24px -16px rgb(37 38 67 / 22%);
+  --elevation-3: 0 2px 4px rgb(37 38 67 / 7%), 0 24px 48px -28px rgb(37 38 67 / 28%);
+  font-family: "Manrope", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+html[data-product-brand="enzua"] body {
+  font-family: var(--font-sans);
+}
+
+html[data-product-brand="enzua"] .neo-pub {
+  color: #F4F6FA;
+  background:
+    radial-gradient(120% 80% at 12% -10%, rgb(116 123 201 / 24%) 0%, transparent 55%),
+    radial-gradient(90% 70% at 100% 0%, rgb(229 45 69 / 12%) 0%, transparent 50%),
+    linear-gradient(180deg, #343654 0%, #252643 55%, #1C1D31 100%);
+}
+html[data-product-brand="enzua"] .neo-pub-header {
+  background: rgb(37 38 67 / 82%);
+  box-shadow: inset 0 -1px 0 rgb(220 228 244 / 14%);
+}
+html[data-product-brand="enzua"] .neo-pub-cover {
+  background:
+    radial-gradient(80% 90% at 20% 0%, rgb(116 123 201 / 40%) 0%, transparent 60%),
+    linear-gradient(140deg, #343654 0%, #252643 60%, #1C1D31 100%);
+}
+html[data-product-brand="enzua"] .neo-pub-hero-veil {
+  background:
+    linear-gradient(180deg, rgb(37 38 67 / 52%) 0%, rgb(37 38 67 / 80%) 55%, #252643 100%),
+    linear-gradient(90deg, rgb(37 38 67 / 86%) 0%, rgb(37 38 67 / 24%) 70%);
+}
+html[data-product-brand="enzua"] .neo-pub-hero-mark {
+  filter: drop-shadow(0 0 80px rgb(116 123 201 / 42%));
+}
+html[data-product-brand="enzua"] .neo-pub-card:focus-visible,
+html[data-product-brand="enzua"] .neo-pub-navlink:focus-visible {
+  outline-color: #A9AEF1;
+}
+html[data-product-brand="enzua"] .neo-pub-card:hover {
+  box-shadow: inset 0 0 0 1px rgb(116 123 201 / 55%), 0 24px 48px -28px rgb(0 0 0 / 75%);
+}
+html[data-product-brand="enzua"] .neo-pub-float {
+  background: rgb(37 38 67 / 90%);
+  box-shadow: inset 0 0 0 1px rgb(220 228 244 / 16%), 0 18px 40px -20px rgb(0 0 0 / 82%);
+}
+html[data-product-brand="enzua"] .neo-pub-footer {
+  background: linear-gradient(180deg, rgb(220 228 244 / 4%) 0%, transparent 100%);
+  box-shadow: inset 0 1px 0 rgb(220 228 244 / 12%);
+}
+
+html[data-product-brand="enzua"].dark {
+  --background: #1C1D31;
+  --foreground: #F4F6FA;
+  --card: #252643;
+  --card-foreground: #F4F6FA;
+  --popover: #252643;
+  --popover-foreground: #F4F6FA;
+  --primary: #A9AEF1;
+  --primary-foreground: #252643;
+  --primary-soft: #343654;
+  --secondary: #343654;
+  --secondary-foreground: #F4F6FA;
+  --muted: #2D2F4A;
+  --muted-foreground: #C0C5DC;
+  --accent: #F05B6E;
+  --accent-foreground: #252643;
+  --border: rgb(220 228 244 / 16%);
+  --input: rgb(220 228 244 / 18%);
+  --ring: #A9AEF1;
+  --sidebar: #151627;
+  --sidebar-accent: #252643;
+  --surface-1: #252643;
+  --surface-2: #1C1D31;
+  --surface-3: #2D2F4A;
+  --chip: #2D2F4A;
+  --chip-foreground: #DCE4F4;
+  --chip-selected: #343654;
+  --chip-selected-foreground: #F4F6FA;
+  --outline-subtle: rgb(220 228 244 / 18%);
+}
+
 
 
 .dark {

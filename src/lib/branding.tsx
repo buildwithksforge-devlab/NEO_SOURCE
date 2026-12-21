@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useTenant } from "./tenant";
 import { pickThemedLogo } from "./brand-image";
 import { useIsDarkAppearance } from "./use-dark-appearance";
+import { productIdentity } from "./product-identity";
 
 /**
  * Compatibility layer used by operational screens.
@@ -21,9 +22,9 @@ export function useBranding() {
   return {
     branding: {
       businessName: tenant.organization.name || "Not Configured",
-      shortName: tenant.organization.name?.split(" ")[0] || "NEØ",
-      tagline: "Next-Generation Enterprise Operations",
-      logoText: brand.logoText || "NEØ",
+      shortName: tenant.organization.name?.split(" ")[0] || productIdentity.shortName,
+      tagline: productIdentity.tagline,
+      logoText: brand.logoText || productIdentity.name,
       // Dark shells need the light-on-dark mark; fall back to whichever exists.
       logo: pickThemedLogo(brand.logoLight, brand.logoDark, dark),
       currency: tenant.regional.currency,

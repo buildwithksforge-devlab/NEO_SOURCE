@@ -25,7 +25,7 @@ import { useTenant } from "@/lib/tenant";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { resolveDocumentIdentity, type DocumentIdentity } from "@/lib/document-identity";
 import { documentTraceCode } from "@/lib/document-trace";
-import neoSymbol from "@/assets/neo-symbol.png";
+import { productIdentity } from "@/lib/product-identity";
 import { MailGlyph, PhoneGlyph, PinGlyph, WireframeCorner } from "./DocumentArtwork";
 
 export type DocumentMetaEntry = { label: string; value: ReactNode };
@@ -466,7 +466,7 @@ export function DocumentPreview({
                       ))}
                     </div>
                     <p className="mt-8 text-center text-[9px] tracking-[0.08em] text-black/60">
-                      Powered by NEØ
+                      Powered by {productIdentity.poweredBy}
                     </p>
                     <p className="text-center text-[8px] text-black/50">
                       Built by AI, Data &amp; Marketing by Wambui
@@ -484,8 +484,8 @@ export function DocumentPreview({
                 {/* The permanent house mark, set into the existing lower-right
                     margin so it signs the sheet without displacing anything. */}
                 <img
-                  src={neoSymbol}
-                  alt="NEØ"
+                  src={productIdentity.symbol}
+                  alt={productIdentity.name}
                   data-document-house-mark
                   aria-hidden="true"
                   className="pointer-events-none absolute bottom-[8mm] right-[10mm] h-[9mm] w-[9mm] object-contain"

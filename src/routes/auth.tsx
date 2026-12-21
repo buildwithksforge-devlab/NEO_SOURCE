@@ -19,6 +19,7 @@ import {
 } from "@/components/auth/CreateWorkspaceWizard";
 import { cn } from "@/lib/utils";
 import { canonicalUrl, PRODUCTION_ORIGIN } from "@/lib/route-visibility";
+import { productIdentity } from "@/lib/product-identity";
 
 type AuthSearch = { redirect?: string | undefined; mode?: string | undefined };
 
@@ -35,17 +36,17 @@ export const Route = createFileRoute("/auth")({
   }),
   head: () => ({
     meta: [
-      { title: "Sign in or create a workspace — NEØ" },
+      { title: `Sign in or create a workspace — ${productIdentity.name}` },
       {
         name: "description",
         content:
-          "Sign in to your NEØ workspace, or create a new workspace for your hotel, lodge, resort or restaurant.",
+          `Sign in to your ${productIdentity.name} workspace, or create a new workspace for your hotel, lodge, resort or restaurant.`,
       },
-      { property: "og:title", content: "Sign in or create a workspace — NEØ" },
+      { property: "og:title", content: `Sign in or create a workspace — ${productIdentity.name}` },
       {
         property: "og:description",
         content:
-          "Secure staff sign-in and workspace creation for the NEØ hospitality operating system.",
+          `Secure staff sign-in and workspace creation for the ${productIdentity.name} hospitality operating system.`,
       },
       { property: "og:type", content: "website" },
       { property: "og:url", content: canonicalUrl("/auth") },
@@ -95,10 +96,10 @@ function AuthPage() {
 
   const subtitle =
     tab === "signin"
-      ? "Sign in to your NEØ workspace."
+      ? `Sign in to your ${productIdentity.name} workspace.`
       : tab === "pin"
         ? "Use a personal or display PIN on an authorised property device."
-        : "For a new hotel, restaurant, lodge, resort or hospitality business joining NEØ.";
+        : `For a new hotel, restaurant, lodge, resort or hospitality business joining ${productIdentity.name}.`;
 
   return (
     <AuthLayout
@@ -296,7 +297,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <p className="text-xs text-neo-steel">Use the email connected to your NEØ account.</p>
+        <p className="text-xs text-neo-steel">Use the email connected to your {productIdentity.name} account.</p>
       </div>
 
       <div className="space-y-2">

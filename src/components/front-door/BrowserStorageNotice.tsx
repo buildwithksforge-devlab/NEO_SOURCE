@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { productIdentity } from "@/lib/product-identity";
 
 const STORAGE_KEY = "neo.browser-storage-notice.v1";
 
@@ -35,7 +36,7 @@ export function BrowserStorageNotice() {
           className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-2xl flex-col gap-3 rounded-xl border border-white/20 bg-[#15191e] p-4 text-sm text-white shadow-xl sm:flex-row sm:items-center"
           style={{ bottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           <p className="leading-relaxed text-white/85">
-            NEØ uses essential browser storage to keep you signed in and remember your settings.{" "}
+            {productIdentity.name} uses essential browser storage to keep you signed in and remember your settings.{" "}
             <Link to="/privacy" className="font-medium text-white underline underline-offset-4">Privacy Policy</Link>
           </p>
           <button type="button" onClick={keepEssential}

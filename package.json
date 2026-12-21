@@ -128,7 +128,7 @@
   "overrides": {
     "@tanstack/router-core": "1.171.34",
     "@tanstack/history": "1.162.4",
-    "zod": "$zod",
+    "zod": "4.6.7",
     "seroval": "1.6.11",
     "source-map-js": "1.2.2",
     "tslib": "^2.8.1"

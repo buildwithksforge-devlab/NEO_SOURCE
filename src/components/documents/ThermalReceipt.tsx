@@ -14,6 +14,7 @@ import { useTenant } from "@/lib/tenant";
 import { documentTraceCode } from "@/lib/document-trace";
 import { useDocumentBranding } from "./DocumentPreview";
 import type { DocumentIdentity } from "@/lib/document-identity";
+import { productIdentity } from "@/lib/product-identity";
 
 export type ThermalReceiptProps = {
   documentType: string;
@@ -141,7 +142,7 @@ export function ThermalReceipt({
           </p>
         ) : null}
 
-        <p className="mt-2 text-[8px] tracking-[0.08em]">Powered by NEØ</p>
+        <p className="mt-2 text-[8px] tracking-[0.08em]">Powered by {productIdentity.poweredBy}</p>
         <p className="text-[7px]">Built by AI, Data &amp; Marketing by Wambui</p>
       </div>
     </article>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ExternalLink, Instagram } from "lucide-react";
 import { CREATOR_URL, NeoLockup, NeoSymbol, PoweredByNeoSignature } from "@/components/brand/NeoIdentity";
 import { cn } from "@/lib/utils";
+import { productIdentity } from "@/lib/product-identity";
 
 function CreatorCredit({ className }: { className?: string }) {
   return (
@@ -26,12 +27,13 @@ function CreatorCredit({ className }: { className?: string }) {
 }
 
 const brandBackground = {
-  backgroundColor: "#020a1c",
-  backgroundImage:
-    "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(24,196,200,0.16), transparent 70%), linear-gradient(180deg, #020a1c 0%, #07142d 100%)",
+  backgroundColor: productIdentity.brand === "enzua" ? "#252643" : "#020a1c",
+  backgroundImage: productIdentity.brand === "enzua"
+    ? "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(116,123,201,0.2), transparent 70%), linear-gradient(180deg, #252643 0%, #1c1d31 100%)"
+    : "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(24,196,200,0.16), transparent 70%), linear-gradient(180deg, #020a1c 0%, #07142d 100%)",
 };
 
-/** Left (desktop) / top (mobile) brand panel with the approved NEØ identity. */
+/** Left (desktop) / top (mobile) panel for the selected product identity. */
 function BrandPanel({ compact = false }: { compact?: boolean }) {
   return (
     <div
@@ -61,7 +63,7 @@ function BrandPanel({ compact = false }: { compact?: boolean }) {
 }
 
 /**
- * NEØ authentication shell.
+ * Product authentication shell.
  * Desktop: 48% brand / 52% authentication. Phone: vertical brand band with a
  * floating white panel beneath it.
  */

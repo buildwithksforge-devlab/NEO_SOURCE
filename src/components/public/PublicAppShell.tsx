@@ -10,6 +10,7 @@ import {
   type PublicWorkspace,
 } from "@/lib/public-apps";
 import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { CREATOR_CREDIT_URL, InstagramMark } from "@/components/brand/NeoGlyph";
 import { GuestNavigation } from "@/components/public/GuestNavigation";
 
@@ -47,7 +48,7 @@ export function useWorkspace() {
   return ctx;
 }
 
-/** Small, always-present platform attribution using the full NEØ wordmark. */
+/** Small, always-present attribution for the current product/platform. */
 export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
   return (
     <span className="inline-flex max-w-full items-center gap-2 whitespace-nowrap">
@@ -62,8 +63,8 @@ export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
       </span>
       <span className="inline-flex shrink-0 items-center rounded-md bg-neo-midnight px-2 py-1">
         <img
-          src={NEO_WORDMARK_SRC}
-          alt="NEØ"
+          src={productIdentity.brand === "enzua" ? "/imarvo-wordmark.svg" : NEO_WORDMARK_SRC}
+          alt={productIdentity.poweredBy}
           className="h-3.5 w-auto object-contain"
           draggable={false}
         />
