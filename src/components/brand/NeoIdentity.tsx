@@ -14,6 +14,9 @@ import { productIdentity } from "@/lib/product-identity";
  */
 
 export const NEO_WORDMARK_SRC = productIdentity.wordmark;
+export const NEO_WORDMARK_LIGHT_SRC = productIdentity.brand === "enzua"
+  ? "/enzua-wordmark-light.svg"
+  : productIdentity.wordmark;
 export const NEO_SYMBOL_SRC = productIdentity.brand === "neo" ? neoSymbolSrc : productIdentity.symbol;
 
 export function NeoSymbol({
@@ -44,7 +47,7 @@ export function NeoWordmark({
 }) {
   return (
     <img
-      src={NEO_WORDMARK_SRC}
+      src={NEO_WORDMARK_LIGHT_SRC}
       alt={productIdentity.name}
       className={cn("h-[1em] w-auto object-contain", animate && "neo-seq-letters", className)}
       draggable={false}
@@ -113,16 +116,25 @@ export function PoweredByNeoSignature({
 }) {
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-x-2 gap-y-1", className)}>
-      <span className="text-[0.62rem] uppercase tracking-[0.22em] text-muted-foreground">
+      <span className={cn(
+        "text-[0.62rem] uppercase tracking-[0.22em] text-muted-foreground",
+        productIdentity.brand === "enzua" && "font-semibold text-[#747BC9]",
+      )}>
         Powered by
       </span>
-      <img
-        src={productIdentity.brand === "enzua" ? "/imarvo-wordmark.svg" : NEO_WORDMARK_SRC}
-        alt={productIdentity.poweredBy}
-        className={cn("w-auto shrink-0 object-contain", height)}
-        style={{ filter: "drop-shadow(0 1px 1.5px rgba(2,10,28,0.55)) drop-shadow(0 0 1px rgba(2,10,28,0.35))" }}
-        draggable={false}
-      />
+      {productIdentity.brand === "enzua" ? (
+        <span className="inline-flex shrink-0 items-center rounded-md bg-[#DCE4F4] px-2 py-1">
+          <img src="/imarvo-wordmark.svg" alt={productIdentity.poweredBy} className={cn("w-auto object-contain", height)} draggable={false} />
+        </span>
+      ) : (
+        <img
+          src={NEO_WORDMARK_SRC}
+          alt={productIdentity.poweredBy}
+          className={cn("w-auto shrink-0 object-contain", height)}
+          style={{ filter: "drop-shadow(0 1px 1.5px rgba(2,10,28,0.55)) drop-shadow(0 0 1px rgba(2,10,28,0.35))" }}
+          draggable={false}
+        />
+      )}
     </span>
   );
 }

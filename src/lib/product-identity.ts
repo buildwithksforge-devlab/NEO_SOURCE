@@ -24,7 +24,7 @@ export const productIdentity = PRODUCT_BRAND === "enzua"
       symbol: "/enzua-symbol.svg",
       favicon: "/enzua-symbol.svg",
       manifest: "/enzua.webmanifest",
-      themeColor: "#F4F6FA",
+      themeColor: "#FBF5E8",
     }
   : {
       brand: "neo" as const,

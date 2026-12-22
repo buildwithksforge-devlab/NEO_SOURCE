@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" role="img" aria-labelledby="title desc">
+  <title id="title">Enzua</title>
+  <desc id="desc">Enzua hospitality technology</desc>
+  <text x="0" y="98" fill="#F4F6FA" font-family="Manrope, Plus Jakarta Sans, Arial, sans-serif" font-size="94" font-weight="600" letter-spacing="-5">enz</text>
+  <g transform="translate(167 9) scale(.72)" fill="none" stroke="#E52D45" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M35 24v45c0 23 11 36 29 36s29-13 29-36V24"/>
+    <path d="M92 24c12-4 19-12 18-22-10 1-19 8-22 19" fill="#E52D45" stroke="none"/>
+  </g>
+  <text x="258" y="98" fill="#F4F6FA" font-family="Manrope, Plus Jakarta Sans, Arial, sans-serif" font-size="94" font-weight="600" letter-spacing="-5">a</text>
+</svg>

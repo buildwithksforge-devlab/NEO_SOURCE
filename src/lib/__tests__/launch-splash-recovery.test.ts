@@ -46,6 +46,7 @@ it("uses the Enzua logo and staged U-to-circle launch when built for Enzua", () 
   if (productIdentity.brand !== "enzua") return;
 
   expect(LAUNCH_SPLASH_MARKUP).toContain('src="/enzua-wordmark.svg"');
+  expect(LAUNCH_SPLASH_MARKUP).toContain('data-product-brand="enzua"');
   expect(LAUNCH_SPLASH_MARKUP).toContain('src="/imarvo-wordmark.svg"');
   expect(LAUNCH_SPLASH_MARKUP).toContain('class="neo-launch__spinner"');
   expect(LAUNCH_SPLASH_STYLES).toContain("@keyframes enzua-mark-arrive");
@@ -53,4 +54,5 @@ it("uses the Enzua logo and staged U-to-circle launch when built for Enzua", () 
   expect(LAUNCH_SPLASH_STYLES).toContain("@keyframes enzua-wordmark-in");
   expect(LAUNCH_SPLASH_STYLES).toContain("prefers-reduced-motion: reduce");
   expect(LAUNCH_SPLASH_SCRIPT).toContain("var floor = 2450");
+  expect(LAUNCH_SPLASH_SCRIPT).toContain("if (wordmark && !keepProductBrand) wordmark.hidden = true");
 });

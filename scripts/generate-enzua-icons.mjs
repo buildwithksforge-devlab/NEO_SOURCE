@@ -5,6 +5,7 @@ import { deflateSync } from "node:zlib";
 // installable PWA icons the same artwork as the browser favicon.
 const view = 128;
 const strokeRadius = 9;
+const logoScale = 0.72;
 const cubic = (p0, p1, p2, p3, steps = 18) => Array.from({ length: steps + 1 }, (_, i) => {
   const t = i / steps;
   const u = 1 - t;
@@ -60,26 +61,38 @@ function renderPng(size) {
   const samples = 2;
   const scale = view / size;
   const background = [244, 246, 250];
-  const red = [229, 45, 69];
+  const markColor = [229, 45, 69];
+  const accentColor = [229, 45, 69];
   const rows = Buffer.alloc((size * 4 + 1) * size);
-  const radius2 = strokeRadius ** 2;
+  const radius2 = (strokeRadius * logoScale) ** 2;
   for (let py = 0; py < size; py++) {
     const row = py * (size * 4 + 1);
     rows[row] = 0;
     for (let px = 0; px < size; px++) {
-      let redHits = 0;
+      let markHits = 0;
+      let accentHits = 0;
       for (let sy = 0; sy < samples; sy++) for (let sx = 0; sx < samples; sx++) {
         const x = (px + (sx + 0.5) / samples) * scale;
         const y = (py + (sy + 0.5) / samples) * scale;
-        let marked = inPolygon(x, y, leaf);
-        for (let i = 1; !marked && i < path.length; i++) marked = dist2ToSegment(x, y, path[i - 1], path[i]) <= radius2;
-        if (marked) redHits++;
+        const logoX = view / 2 + (x - view / 2) / logoScale;
+        const logoY = view / 2 + (y - view / 2) / logoScale;
+        if (inPolygon(logoX, logoY, leaf)) accentHits++;
+        else {
+          for (let i = 1; i < path.length; i++) {
+            if (dist2ToSegment(logoX, logoY, path[i - 1], path[i]) <= radius2) {
+              markHits++;
+              break;
+            }
+          }
+        }
       }
-      const coverage = redHits / (samples * samples);
+      const markCoverage = markHits / (samples * samples);
+      const accentCoverage = accentHits / (samples * samples);
+      const totalCoverage = markCoverage + accentCoverage;
       const offset = row + 1 + px * 4;
-      rows[offset] = Math.round(red[0] * coverage + background[0] * (1 - coverage));
-      rows[offset + 1] = Math.round(red[1] * coverage + background[1] * (1 - coverage));
-      rows[offset + 2] = Math.round(red[2] * coverage + background[2] * (1 - coverage));
+      rows[offset] = Math.round((markColor[0] * markCoverage + accentColor[0] * accentCoverage + background[0] * (1 - totalCoverage)));
+      rows[offset + 1] = Math.round((markColor[1] * markCoverage + accentColor[1] * accentCoverage + background[1] * (1 - totalCoverage)));
+      rows[offset + 2] = Math.round((markColor[2] * markCoverage + accentColor[2] * accentCoverage + background[2] * (1 - totalCoverage)));
       rows[offset + 3] = 255;
     }
   }

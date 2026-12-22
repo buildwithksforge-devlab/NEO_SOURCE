@@ -16,7 +16,7 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query";
 import { Bike, Briefcase, Handshake, Loader2, LogOut, UtensilsCrossed } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NEO_WORDMARK_LIGHT_SRC } from "@/components/brand/NeoIdentity";
 import { Display, Eyebrow, PublicPanel, PublicSurface } from "@/components/public/NeoPublic";
 import {
   readRememberedContext,
@@ -129,7 +129,7 @@ function ContinueScreen() {
     <PublicSurface className="pb-0">
       <header className="neo-pub-header">
         <div className="mx-auto flex h-16 w-full max-w-4xl items-center gap-4 px-5">
-          <img src={NEO_WORDMARK_SRC} alt="NEØ" width={88} height={20} className="h-5 w-auto object-contain" />
+          <img src={NEO_WORDMARK_LIGHT_SRC} alt="Enzua" width={88} height={20} className="h-5 w-auto object-contain" />
           <div className="ml-auto flex items-center gap-3">
             {name ? (
               <span className="max-w-[10rem] truncate text-xs text-white/70 sm:max-w-[16rem]">{name}</span>

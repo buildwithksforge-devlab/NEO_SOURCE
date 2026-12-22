@@ -61,7 +61,7 @@ export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
       >
         Powered by
       </span>
-      <span className="inline-flex shrink-0 items-center rounded-md bg-neo-midnight px-2 py-1">
+      <span className={`inline-flex shrink-0 items-center rounded-md px-2 py-1 ${productIdentity.brand === "enzua" ? "bg-[#DCE4F4]" : "bg-neo-midnight"}`}>
         <img
           src={productIdentity.brand === "enzua" ? "/imarvo-wordmark.svg" : NEO_WORDMARK_SRC}
           alt={productIdentity.poweredBy}

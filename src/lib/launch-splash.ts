@@ -35,7 +35,7 @@ const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
   : productIdentity.wordmark;
 const IS_ENZUA_LAUNCH = productIdentity.brand === "enzua";
 const LAUNCH_BRAND_MARKUP = IS_ENZUA_LAUNCH
-  ? `<img id="neo-launch-wordmark" class="neo-launch__wordmark" src="${productIdentity.wordmark}" alt="${productIdentity.name}" decoding="async" fetchpriority="high" />
+  ? `<img id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" src="${productIdentity.wordmark}" alt="${productIdentity.name}" decoding="async" fetchpriority="high" />
     <p id="neo-launch-word" class="neo-launch__word" hidden>${productIdentity.name}</p>`
   : `<p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>`;
 const LAUNCH_MARK_ORBIT = IS_ENZUA_LAUNCH
@@ -161,7 +161,7 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
 @keyframes enzua-loader-close{
   0%{opacity:0;transform:rotate(-60deg);border-color:transparent transparent transparent #E52D45}
   20%{opacity:1}
-  73%{opacity:1;transform:rotate(300deg);border-color:transparent transparent #E52D45 #747BC9}
+  73%{opacity:1;transform:rotate(300deg);border-color:transparent transparent #E52D45 #123C39}
   100%{opacity:.42;transform:rotate(360deg);border-color:rgba(116,123,201,.48)}
 }
 @keyframes enzua-wordmark-in{to{opacity:1;transform:translateY(0) scale(1)}}
@@ -176,19 +176,19 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
   #neo-launch .neo-launch__halo,#neo-launch .neo-launch__sheen{display:none}
 }
 html[data-product-brand="enzua"]:not(.neo-launched),
-html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#F4F6FA}
-html[data-product-brand="enzua"] #neo-launch{background:linear-gradient(180deg,#F4F6FA 0%,#EEF1F9 100%);color:#252643}
+html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#FBF5E8}
+html[data-product-brand="enzua"] #neo-launch{background:linear-gradient(180deg,#FBF5E8 0%,#F4F6FA 100%);color:#252643}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
-  background:radial-gradient(58% 48% at 50% 38%,rgba(116,123,201,.18) 0%,rgba(220,228,244,.16) 42%,rgba(244,246,250,0) 76%)}
+  background:radial-gradient(58% 48% at 50% 38%,rgba(18,60,57,.13) 0%,rgba(229,45,69,.08) 42%,rgba(251,245,232,0) 76%)}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:92px;height:92px;display:grid;place-items:center;border-radius:50%;transform:scale(.22);opacity:0;animation:enzua-mark-arrive .68s cubic-bezier(.16,.84,.24,1) forwards}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:78px;height:78px;z-index:1;filter:drop-shadow(0 8px 18px rgba(37,38,67,.12))}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{position:absolute;inset:-18px;border-radius:50%;border:2px solid transparent;border-top-color:#E52D45;border-right-color:#747BC9;opacity:0;animation:enzua-loader-close 1.15s .54s cubic-bezier(.35,.05,.2,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{position:absolute;inset:-18px;border-radius:50%;border:2px solid transparent;border-top-color:#E52D45;border-right-color:#123C39;opacity:0;animation:enzua-loader-close 1.15s .54s cubic-bezier(.35,.05,.2,1) forwards}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:block;width:min(76vw,292px);height:72px;object-fit:contain;opacity:0;transform:translateY(10px) scale(.96);animation:enzua-wordmark-in .42s 1.62s cubic-bezier(.18,.7,.22,1) forwards}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#252643;letter-spacing:.04em;text-indent:.04em}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
 html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#555A78}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{gap:.55rem;margin-top:.7rem;opacity:0;transform:translateY(8px);animation:enzua-powered-in .4s 1.95s ease-out forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#252643}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#123C39;font-weight:700}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:transparent;padding:0;border-radius:0}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark img{height:30px;width:auto}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{display:none}
@@ -253,9 +253,10 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
         var word = document.getElementById('neo-launch-word');
         var wordmark = document.getElementById('neo-launch-wordmark');
         var sub = document.getElementById('neo-launch-sub');
-        if (wordmark) wordmark.hidden = true;
-        if (word) { word.textContent = brand.name; word.style.letterSpacing = '.06em'; word.style.textIndent='.06em'; word.style.animation='neo-launch-rise .4s .26s ease-out forwards'; word.style.opacity='0'; word.style.transform='translateY(8px)'; }
-        if (sub) { sub.textContent = 'Guest Experience'; sub.hidden = false; }
+        var keepProductBrand = wordmark && wordmark.getAttribute('data-product-brand') === 'enzua';
+        if (wordmark && !keepProductBrand) wordmark.hidden = true;
+        if (word && !keepProductBrand) { word.textContent = brand.name; word.style.letterSpacing = '.06em'; word.style.textIndent='.06em'; word.style.animation='neo-launch-rise .4s .26s ease-out forwards'; word.style.opacity='0'; word.style.transform='translateY(8px)'; }
+        if (sub) { sub.textContent = keepProductBrand ? brand.name : 'Guest Experience'; sub.hidden = false; }
       }
     }
   } catch (e) { /* fall back to the NEØ mark */ }

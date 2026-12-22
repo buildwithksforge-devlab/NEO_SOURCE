@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
   <title id="title">Enzua mark</title>
-  <path d="M35 24v45c0 23 11 36 29 36s29-13 29-36V24" fill="none" stroke="#E52D45" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M92 24c12-4 19-12 18-22-10 1-19 8-22 19" fill="#E52D45"/>
+  <g transform="translate(15.36 15.36) scale(.76)">
+    <path d="M35 24v45c0 23 11 36 29 36s29-13 29-36V24" fill="none" stroke="#E52D45" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M92 24c12-4 19-12 18-22-10 1-19 8-22 19" fill="#E52D45"/>
+  </g>
 </svg>

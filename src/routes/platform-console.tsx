@@ -21,7 +21,7 @@ import {
   type ConsoleProperty,
 } from "@/lib/platform-console";
 import { brandFallback } from "@/lib/public-apps";
-import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NEO_WORDMARK_LIGHT_SRC } from "@/components/brand/NeoIdentity";
 
 export const Route = createFileRoute("/platform-console")({
   ssr: false,
@@ -92,7 +92,7 @@ function PlatformConsolePage() {
       {/* Operator rail: the console's own navigation, separate from any
           hotel's administration. */}
        <aside className="min-w-0 shrink-0 border-b border-white/10 px-5 py-6 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r lg:py-8">
-        <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+        <img src={NEO_WORDMARK_LIGHT_SRC} alt="Enzua" className="h-5 w-auto object-contain" />
         <p className="mt-2 neo-pub-eyebrow">Platform console</p>
          <nav aria-label="Console sections" className="neo-scroll-x mt-6 flex min-w-0 gap-2 pb-1 lg:flex-col">
           {CONSOLE_SECTIONS.map((s) => (
