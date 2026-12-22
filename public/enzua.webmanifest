@@ -12,9 +12,9 @@
   "categories": ["business", "productivity", "travel"],
   "icons": [
     {
-      "src": "/enzua-symbol.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/enzua-app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

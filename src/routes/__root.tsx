@@ -127,8 +127,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       ...(productIdentity.brand === "enzua"
         ? [
-            { rel: "icon", type: "image/svg+xml", href: productIdentity.favicon },
-            { rel: "apple-touch-icon", sizes: "180x180", href: productIdentity.favicon },
+            { rel: "icon", type: "image/svg+xml", href: `${productIdentity.favicon}?build=${buildInfo.sourceId}` },
+            { rel: "apple-touch-icon", sizes: "180x180", href: `/enzua-touch-icon.png?build=${buildInfo.sourceId}` },
           ]
         : [
             { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
