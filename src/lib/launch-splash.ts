@@ -33,6 +33,17 @@ export const LAUNCH_COLD_FLOOR_MS = 1150;
 const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
   ? "/imarvo-wordmark.svg"
   : productIdentity.wordmark;
+const IS_ENZUA_LAUNCH = productIdentity.brand === "enzua";
+const LAUNCH_BRAND_MARKUP = IS_ENZUA_LAUNCH
+  ? `<img id="neo-launch-wordmark" class="neo-launch__wordmark" src="${productIdentity.wordmark}" alt="${productIdentity.name}" decoding="async" fetchpriority="high" />
+    <p id="neo-launch-word" class="neo-launch__word" hidden>${productIdentity.name}</p>`
+  : `<p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>`;
+const LAUNCH_MARK_ORBIT = IS_ENZUA_LAUNCH
+  ? `<span class="neo-launch__spinner" aria-hidden="true"></span>`
+  : `<span class="neo-launch__halo"></span>`;
+const LAUNCH_MARK_SHEEN = IS_ENZUA_LAUNCH
+  ? ""
+  : `<span class="neo-launch__sheen"></span>`;
 
 /** Instagram glyph, identical in spirit to the footer creator credit. */
 const INSTAGRAM_GLYPH = `
@@ -55,11 +66,11 @@ export const LAUNCH_SPLASH_MARKUP = `
   <div class="neo-launch__ambient"></div>
   <div class="neo-launch__stage">
     <div class="neo-launch__markwrap">
-      <span class="neo-launch__halo"></span>
+      ${LAUNCH_MARK_ORBIT}
       <img id="neo-launch-mark" class="neo-launch__mark" src="${productIdentity.symbol}" alt="" decoding="async" fetchpriority="high" />
-      <span class="neo-launch__sheen"></span>
+      ${LAUNCH_MARK_SHEEN}
     </div>
-    <p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>
+    ${LAUNCH_BRAND_MARKUP}
     <p id="neo-launch-sub" class="neo-launch__sub" hidden></p>
     <div class="neo-launch__powered">
       <span class="neo-launch__poweredlabel">Powered by</span>
@@ -141,6 +152,20 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
   60%{opacity:1}100%{opacity:1;letter-spacing:.32em;text-indent:.32em}}
 @keyframes neo-launch-rise{to{opacity:1;transform:translateY(0)}}
 @keyframes neo-launch-track{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+@keyframes enzua-mark-arrive{
+  0%{opacity:0;transform:scale(.22)}
+  38%{opacity:1;transform:scale(1.42)}
+  68%{opacity:1;transform:scale(.9)}
+  100%{opacity:1;transform:scale(1)}
+}
+@keyframes enzua-loader-close{
+  0%{opacity:0;transform:rotate(-60deg);border-color:transparent transparent transparent #E52D45}
+  20%{opacity:1}
+  73%{opacity:1;transform:rotate(300deg);border-color:transparent transparent #E52D45 #747BC9}
+  100%{opacity:.42;transform:rotate(360deg);border-color:rgba(116,123,201,.48)}
+}
+@keyframes enzua-wordmark-in{to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes enzua-powered-in{to{opacity:1;transform:translateY(0)}}
 @media (prefers-reduced-motion: reduce){
   #neo-launch *{animation:none !important}
   #neo-launch .neo-launch__ambient{opacity:.7}
@@ -152,16 +177,26 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
 }
 html[data-product-brand="enzua"]:not(.neo-launched),
 html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#F4F6FA}
-html[data-product-brand="enzua"] #neo-launch{background:#F4F6FA;color:#252643}
+html[data-product-brand="enzua"] #neo-launch{background:linear-gradient(180deg,#F4F6FA 0%,#EEF1F9 100%);color:#252643}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
-  background:radial-gradient(60% 45% at 50% 42%,rgba(116,123,201,.18) 0%,rgba(220,228,244,.18) 38%,rgba(244,246,250,0) 72%)}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__halo{background:radial-gradient(circle,rgba(229,45,69,.18) 0%,rgba(229,45,69,0) 68%)}
+  background:radial-gradient(58% 48% at 50% 38%,rgba(116,123,201,.18) 0%,rgba(220,228,244,.16) 42%,rgba(244,246,250,0) 76%)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:92px;height:92px;display:grid;place-items:center;border-radius:50%;transform:scale(.22);opacity:0;animation:enzua-mark-arrive .68s cubic-bezier(.16,.84,.24,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:78px;height:78px;z-index:1;filter:drop-shadow(0 8px 18px rgba(37,38,67,.12))}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{position:absolute;inset:-18px;border-radius:50%;border:2px solid transparent;border-top-color:#E52D45;border-right-color:#747BC9;opacity:0;animation:enzua-loader-close 1.15s .54s cubic-bezier(.35,.05,.2,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:block;width:min(76vw,292px);height:72px;object-fit:contain;opacity:0;transform:translateY(10px) scale(.96);animation:enzua-wordmark-in .42s 1.62s cubic-bezier(.18,.7,.22,1) forwards}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#252643;letter-spacing:.04em;text-indent:.04em}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
 html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#555A78}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:#DCE4F4}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{background:rgba(37,38,67,.13)}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__bar i{background:linear-gradient(90deg,rgba(116,123,201,0),#747BC9,rgba(116,123,201,0))}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{gap:.55rem;margin-top:.7rem;opacity:0;transform:translateY(8px);animation:enzua-powered-in .4s 1.95s ease-out forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#252643}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:transparent;padding:0;border-radius:0}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark img{height:30px;width:auto}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{display:none}
+@media (prefers-reduced-motion: reduce){
+  html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{opacity:.55;transform:none;border-color:rgba(116,123,201,.4)}
+  html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{opacity:1;transform:none}
+  html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{opacity:1;transform:none}
+}
 html[data-product-brand="enzua"] #neo-launch-retry{border-color:#747BC9;background:#252643;color:#F4F6FA}`;
 
 /**
@@ -175,7 +210,7 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
   var root = document.documentElement;
   var removed = false;
   var born = Date.now();
-  var floor = ${LAUNCH_COLD_FLOOR_MS};
+  var floor = ${IS_ENZUA_LAUNCH ? 2450 : LAUNCH_COLD_FLOOR_MS};
   function hide(){
     if (removed) return; removed = true;
     el.classList.add('neo-launch--out');
@@ -216,7 +251,9 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
       }
       if (brand && brand.name) {
         var word = document.getElementById('neo-launch-word');
+        var wordmark = document.getElementById('neo-launch-wordmark');
         var sub = document.getElementById('neo-launch-sub');
+        if (wordmark) wordmark.hidden = true;
         if (word) { word.textContent = brand.name; word.style.letterSpacing = '.06em'; word.style.textIndent='.06em'; word.style.animation='neo-launch-rise .4s .26s ease-out forwards'; word.style.opacity='0'; word.style.transform='translateY(8px)'; }
         if (sub) { sub.textContent = 'Guest Experience'; sub.hidden = false; }
       }
