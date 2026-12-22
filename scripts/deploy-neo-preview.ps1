@@ -1,4 +1,4 @@
-param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [switch]$EnableManagedSimulation, [string]$VerifiedTypecheckRevision)
+param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [switch]$DeployPrepared, [switch]$ManagedReadRouting, [switch]$EnableManagedSimulation, [string]$VerifiedTypecheckRevision, [ValidateSet('neo', 'enzua')][string]$ProductBrand = 'neo')
 $ErrorActionPreference = "Stop"
 if ($PrepareOnly -and $DeployPrepared) { throw 'Choose prepare or deploy, not both.' }
 if ($DeployPrepared -and $EnableManagedSimulation) { throw 'Enable managed Simulation when preparing the release.' }
@@ -24,9 +24,12 @@ $EXPECTED_URL = "https://neo-preview.neo-hospitality.workers.dev"
 
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
-# This script owns the original NEØ Worker. Keep its product identity fixed
-# even when the operator shell is preparing a separate Enzua preview build.
-$env:VITE_PRODUCT_BRAND = 'neo'
+# This script owns the original Worker and its guarded deployment route. The
+# default stays NEØ; Enzua is an explicit brand switch on the same public URL.
+$env:VITE_PRODUCT_BRAND = $ProductBrand
+if ($ProductBrand -eq 'enzua') {
+    $env:VITE_PUBLIC_SITE_URL = $EXPECTED_URL
+}
 
 # Use installed package entrypoints; do not depend on the host NVM npm/npx trust shim.
 $tscEntry = Join-Path (Get-Location).Path "node_modules/typescript/bin/tsc"
@@ -64,7 +67,7 @@ if ($LASTEXITCODE -ne 0) { throw "Migration versions failed. Deployment cancelle
 
 Write-Host ""
 Write-Host "======================================" -ForegroundColor Cyan
-Write-Host "NEO PROTECTED DEPLOYMENT" -ForegroundColor Cyan
+Write-Host "$($ProductBrand.ToUpperInvariant()) PROTECTED DEPLOYMENT" -ForegroundColor Cyan
 Write-Host "======================================" -ForegroundColor Cyan
 Write-Host "TARGET: $EXPECTED_URL"
 Write-Host "WORKER: $EXPECTED_WORKER"
@@ -281,7 +284,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Original Worker not found. Deployment blocked."
 }
 
-Write-Host "`nDeploying ONLY to neo-preview..." -ForegroundColor Green
+Write-Host "`nDeploying ONLY to neo-preview ($ProductBrand brand)..." -ForegroundColor Green
 
 Invoke-NeoNode -Entry $wranglerEntry -Arguments @("deploy", "--config", $configPath)
 
@@ -291,6 +294,6 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "======================================" -ForegroundColor Green
-Write-Host "NEO DEPLOYMENT SUCCESSFUL" -ForegroundColor Green
+Write-Host "$($ProductBrand.ToUpperInvariant()) DEPLOYMENT SUCCESSFUL" -ForegroundColor Green
 Write-Host "======================================" -ForegroundColor Green
 Write-Host $EXPECTED_URL
