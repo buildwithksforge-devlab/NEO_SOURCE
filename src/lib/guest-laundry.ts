@@ -68,6 +68,7 @@ export const laundryRefusals: Record<string, string> = {
   laundry_not_offered: "This hotel has not switched on its laundry service yet.",
   no_customer_record: "We could not find your customer profile for this hotel yet.",
   stay_not_yours: "That booking is not on your account. Verify it first under My Stay.",
+  stay_not_active: "Laundry can be charged to a room only during an active checked-in stay.",
   resident_laundry_off: "In-room laundry is not offered at this hotel.",
   public_laundry_off: "Laundry for non-residents is not offered at this hotel.",
   collection_off: "Collection is not offered at this hotel.",
@@ -89,11 +90,17 @@ export function useLaundryOffering(organizationId: string, branchId?: string | n
   });
 }
 
-export function useMyLaundry(organizationId: string, enabled = true) {
+export function useMyLaundry(organizationId: string, enabled = true, customerId = "") {
   return useQuery({
-    queryKey: ["guest-laundry-mine", organizationId],
+    queryKey: ["guest-laundry-mine", organizationId, customerId],
     enabled,
-    refetchInterval: 60_000,
+    // Keep active garment work visible during collection and processing;
+    // historical-only accounts return to a light one-minute refresh.
+    refetchInterval: (query) => {
+      const rows = query.state.data as Row[] | undefined;
+      const active = rows?.some((order) => !["completed", "cancelled"].includes(String(order["status"] ?? "")));
+      return active ? 15_000 : 60_000;
+    },
     queryFn: async () => {
       const { data, error } = await guardedRpc(rpc, "neo_guest_my_laundry", { _org: organizationId });
       if (error) throw new Error(error.message);
@@ -124,6 +131,7 @@ export function usePlaceLaundryOrder(organizationId: string) {
       reservationId?: string | null;
       instructions?: string;
       channel?: string;
+      intentKey: string;
     }): Promise<PlaceLaundryResult> => {
       guardPreview();
       const { data, error } = await guardedRpc(rpc, "neo_guest_place_laundry_order", {
@@ -135,6 +143,7 @@ export function usePlaceLaundryOrder(organizationId: string) {
         _reservation: input.reservationId ?? null,
         _instructions: input.instructions ?? null,
         _channel: input.channel ?? "NEO_APP",
+        _intent_key: input.intentKey,
       });
       if (error) throw new Error(error.message);
       return data as unknown as PlaceLaundryResult;

@@ -775,16 +775,20 @@ export function useLaundryPrices() {
 }
 
 export function useGuestLaundryOrders() {
+  const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useCtx();
   return useQuery({
-    queryKey: ["ops", "laundry-orders", organizationId],
+    queryKey: ["ops", "laundry-orders", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await db
+      const { data, error } = await applyTo(
+        db
         .from("guest_laundry_orders")
         .select(
-          "id, organization_id, branch_id, laundry_number, status, service_type, express, requested_at, collected_at, required_delivery_at, delivered_at, subtotal, tax_amount, total, posting_status, discrepancy_notes, room_id, reservation_id, rooms(room_number), guest_laundry_items(id, description, quantity, counted_quantity, unit_price, line_total, service_type)",
-        )
+          "id, organization_id, branch_id, laundry_number, status, service_type, express, requested_at, collected_at, required_delivery_at, delivered_at, subtotal, tax_amount, total, posting_status, payment_intent, resident, folio_id, discrepancy_notes, room_id, reservation_id, rooms(room_number), folios(folio_number,balance,status), guest_laundry_items(id, description, quantity, counted_quantity, unit_price, line_total, service_type)",
+        ),
+        "guest_laundry_orders",
+      )
         .order("requested_at", { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -980,15 +984,19 @@ export function useLinenIncidents() {
 
 export function useLaundryBatches() {
   const { organizationId } = useCtx();
+  const { applyTo, filterKey } = useActivePropertyFilter();
   return useQuery({
-    queryKey: ["ops", "laundry-batches", organizationId],
+    queryKey: ["ops", "laundry-batches", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await db
+      const { data, error } = await applyTo(
+        db
         .from("laundry_batches")
         .select(
           "id, batch_number, batch_kind, cycle_type, machine, weight_kg, status, quality_result, rewash_reason, received_at, started_at, completed_at, laundry_batch_items(id, description, quantity, returned_quantity, damaged_quantity, missing_quantity)",
-        )
+        ),
+        "laundry_batches",
+      )
         .order("received_at", { ascending: false })
         .limit(150);
       if (error) throw error;

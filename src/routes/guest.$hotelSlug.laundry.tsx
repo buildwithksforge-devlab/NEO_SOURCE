@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -49,7 +49,7 @@ function GuestLaundryPage() {
   const customerId = profile.data?.["id"] as string | undefined;
   const offering = useLaundryOffering(ws.organization_id, ws.branch_id);
   const stays = useMyStays(ws.organization_id, ws.branch_id, user?.id);
-  const mine = useMyLaundry(ws.organization_id, Boolean(customerId));
+  const mine = useMyLaundry(ws.organization_id, Boolean(customerId), customerId ?? "");
   const place = usePlaceLaundryOrder(ws.organization_id);
   useGuestScreenView(ws.organization_id, "laundry", Boolean(customerId));
 
@@ -58,10 +58,20 @@ function GuestLaundryPage() {
   const [handover, setHandover] = useState<HandoverMode>("drop_off");
   const [reservationId, setReservationId] = useState<string>("");
   const [instructions, setInstructions] = useState("");
+  const intentStorageKey = `guest-laundry-intent:${ws.organization_id}:${ws.branch_id}:${user?.id ?? "signed-out"}`;
+  const [intentKey, setIntentKey] = useState(() => {
+    if (typeof window === "undefined") return crypto.randomUUID();
+    return window.sessionStorage.getItem(intentStorageKey) ?? crypto.randomUUID();
+  });
+  useEffect(() => {
+    window.sessionStorage.setItem(intentStorageKey, intentKey);
+  }, [intentStorageKey, intentKey]);
+
+  const rotateIntent = () => setIntentKey(crypto.randomUUID());
 
   const items = offering.data?.items ?? [];
   const activeStays = (stays.data ?? []).filter((s) =>
-    ["confirmed", "checked_in", "in_house"].includes(String(s["status"])),
+    ["checked-in", "checked_in", "in-house", "in_house"].includes(String(s["status"])),
   );
 
   const estimate = useMemo(
@@ -91,6 +101,7 @@ function GuestLaundryPage() {
         reservationId: reservationId || null,
         instructions,
         channel: "NEO_APP",
+        intentKey,
       });
       if (!result.ok) {
         toast.error(laundryRefusals[result.reason] ?? "We could not place that laundry order.");
@@ -98,6 +109,7 @@ function GuestLaundryPage() {
       }
       setQuantities({});
       setInstructions("");
+      rotateIntent();
       toast.success(
         result.payment_intent === "charge_to_room"
           ? `Laundry ${result.laundry_number} sent — it will be charged to your room.`
@@ -284,9 +296,45 @@ function GuestLaundryPage() {
                 </p>
                 <p className="text-xs" style={{ color: "var(--guest-muted, #52627A)" }}>
                   {laundryStatusLabels[String(order["status"])] ?? String(order["status"])} ·{" "}
-                  {String(order["payment_intent"]) === "charge_to_room" ? "Charged to your room" : "Payable at the hotel"} ·{" "}
+            {String(order["payment_intent"]) === "charge_to_room" ? "Charged to your room" : "Payable at the hotel"} ·{" "}
                   {new Date(String(order["requested_at"])).toLocaleString()}
                 </p>
+                {order["folio_number"] ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--guest-muted, #52627A)" }}>
+                    {String(order["resident"]) === "true" ? "Stay folio" : "Service folio"}: {String(order["folio_number"])}
+                  </p>
+                ) : null}
+                {Array.isArray(order["items"]) && order["items"].length > 0 ? (
+                  <p className="mt-2 text-xs" style={{ color: "var(--guest-muted, #52627A)" }}>
+                    {(order["items"] as Record<string, unknown>[]).map((item) =>
+                      `${String(item["quantity"])} × ${String(item["description"])} (${money(item["line_total"])})`,
+                    ).join(" · ")}
+                  </p>
+                ) : null}
+                {Array.isArray(order["events"]) && order["events"].length > 0 ? (
+                  <ol aria-label={`Progress for ${String(order["laundry_number"] ?? "laundry order")}`} className="mt-3 space-y-2 border-l border-black/10 pl-3">
+                    {(order["events"] as Record<string, unknown>[]).map((event, index) => {
+                      const toStatus = String(event["to_status"] ?? "");
+                      const toPosting = String(event["to_posting_status"] ?? "");
+                      const label = event["event_type"] === "posting_changed"
+                        ? (toPosting === "posted" ? "Service charge added to folio" : `Folio charge ${toPosting}`)
+                        : event["event_type"] === "history_snapshot"
+                          ? `Existing order status: ${laundryStatusLabels[toStatus] ?? toStatus}`
+                        : (laundryStatusLabels[toStatus] ?? toStatus);
+                      return (
+                        <li key={`${String(event["occurred_at"])}-${index}`} className="text-xs">
+                          <span className="font-medium" style={{ color: "var(--guest-text, #07142D)" }}>{label}</span>
+                          {event["event_type"] === "history_snapshot" && toPosting === "posted" ? (
+                            <span className="ml-2" style={{ color: "var(--guest-muted, #52627A)" }}>Charge already posted</span>
+                          ) : null}
+                          <span className="ml-2" style={{ color: "var(--guest-muted, #52627A)" }}>
+                            {new Date(String(event["occurred_at"])).toLocaleString()}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : null}
               </li>
             ))}
           </ul>

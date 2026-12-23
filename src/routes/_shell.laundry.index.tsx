@@ -395,6 +395,7 @@ function Page() {
                 <TableRow>
                   <TableHead>Order</TableHead>
                   <TableHead>Room</TableHead>
+                  <TableHead>Billing</TableHead>
                   <TableHead>Service</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Total</TableHead>
@@ -412,6 +413,15 @@ function Page() {
                       </div>
                     </TableCell>
                     <TableCell>Room {String(o["rooms"]?.room_number ?? "—")}</TableCell>
+                    <TableCell>
+                      <span className="font-medium">
+                        {String(o["folios"]?.folio_number ?? "No folio")}
+                      </span>
+                      <div className="text-xs text-muted-foreground">
+                        {o["resident"] ? "Guest stay folio" : "Walk-in service folio"}
+                        {o["payment_intent"] === "pay_on_collection" ? " · Pay at hotel" : " · Charge to room"}
+                      </div>
+                    </TableCell>
                     <TableCell>
                       {titleCase(o["service_type"])}
                       {o["express"] ? (
