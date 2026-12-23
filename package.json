@@ -21,6 +21,7 @@
     "check:public-runtime": "node scripts/check-system-public-runtime.mjs",
     "test:repair-db": "node scripts/test-device-capability-catalog.mjs",
     "test:front-office-credit": "node scripts/test-front-office-corporate-credit.mjs",
+    "test:scale-guard": "node --test scripts/scale/target-guard.test.mjs",
     "test:simulation:local": "node scripts/run-local-simulation.mjs",
     "check:simulation": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env.local scripts/check-simulation-connection.mjs",
     "test:print-agent": "node --test scripts/__tests__/print-agent.test.mjs",
