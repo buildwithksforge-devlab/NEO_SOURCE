@@ -79,6 +79,17 @@ export function backoffDelayMs(attempt: number): number {
   return Math.min(30_000, 1_000 * 2 ** Math.max(0, attempt - 1));
 }
 
+/** Spread a fleet reconnect over a longer first window, then back off normally. */
+export function jitteredBackoffDelayMs(attempt: number, randomValue = Math.random()): number {
+  // A provider restart can disconnect thousands of clients together. The
+  // first retry window is 10 seconds so a large fleet does not immediately
+  // exceed the provider's channel-join rate. Later failures use the existing
+  // exponential schedule. Keep a small non-zero floor to avoid a tight loop.
+  const ceiling = attempt <= 1 ? 10_000 : backoffDelayMs(attempt);
+  const unit = Number.isFinite(randomValue) ? Math.max(0, Math.min(1, randomValue)) : 0.5;
+  return Math.max(250, Math.round(ceiling * unit));
+}
+
 /* ------------------------------------------------------------ subscription */
 
 type ChangePayload = {
@@ -177,7 +188,9 @@ export function useScopedRealtime(
           setStatus({ connection: "reconnecting", attempts: attempt + 1 });
           if (retry) clearTimeout(retry);
           attempt += 1;
-          const wait = backoffDelayMs(attempt);
+          // After a provider restart, thousands of clients may fail together.
+          // Jitter avoids all of them resubscribing at the same millisecond.
+          const wait = jitteredBackoffDelayMs(attempt);
           retry = setTimeout(() => {
             if (disposed) return;
             if (channel) void supabase.removeChannel(channel);

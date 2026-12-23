@@ -16,7 +16,7 @@ import {
   RELEASE,
 } from "@/lib/perf-telemetry";
 import { rpcActionClass } from "@/lib/rpc-telemetry";
-import { backoffDelayMs } from "@/lib/realtime-scope";
+import { backoffDelayMs, jitteredBackoffDelayMs } from "@/lib/realtime-scope";
 
 function span(action: string, durationMs: number, extra: Partial<Parameters<typeof recordActionSpan>[0]> = {}) {
   recordActionSpan({
@@ -116,5 +116,13 @@ describe("reconnect backoff", () => {
 
   it("never waits a negative or zero time on a first attempt", () => {
     expect(backoffDelayMs(0)).toBeGreaterThan(0);
+  });
+
+  it("jitter spreads retries within the capped backoff window", () => {
+    expect(jitteredBackoffDelayMs(1, 0)).toBe(250);
+    expect(jitteredBackoffDelayMs(1, 1)).toBe(10_000);
+    expect(jitteredBackoffDelayMs(20, 0)).toBe(250);
+    expect(jitteredBackoffDelayMs(20, 1)).toBe(30_000);
+    expect(jitteredBackoffDelayMs(2, Number.NaN)).toBe(1_000);
   });
 });
