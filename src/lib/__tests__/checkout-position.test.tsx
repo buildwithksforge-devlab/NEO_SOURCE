@@ -27,7 +27,9 @@ beforeEach(()=>{
  state.rpc.mockImplementation(async(_client,name,args)=>(
     name==="neo_pms_checkout_accommodation_position"
       ? {data:{blocked:false,missing_amount:0},error:null}
-      : {data:{found:true,folio_id:args._folio,branch_id:"hotel-a",currency:"KES",gross_obligation:100,collected:args._folio===id(1)?150:50,outstanding:args._folio===id(1)?-50:50},error:null}));
+      : name === "neo_folio_projections"
+        ? {data:args._folios.map((folio_id:string)=>({folio_id,projection:{found:true,folio_id,branch_id:"hotel-a",currency:"KES",gross_obligation:100,collected:folio_id===id(1)?150:50,outstanding:folio_id===id(1)?-50:50}})),error:null}
+        : {data:null,error:new Error(`Unexpected RPC ${name}`)}));
 });
 afterEach(()=>{clients.splice(0).forEach(c=>c.clear());});
 describe("checkout review reads canonical positions for all stay folios",()=>{
@@ -36,8 +38,7 @@ describe("checkout review reads canonical positions for all stay folios",()=>{
   expect(hook.result.current.data).toMatchObject({amountDue:50,creditDue:50});
   expect(state.rpc.mock.calls.map(([, name]) => name)).toEqual([
     "neo_pms_checkout_accommodation_position",
-    "neo_folio_projection",
-    "neo_folio_projection",
+    "neo_folio_projections",
   ]);
   expect(state.reads).toHaveBeenCalledWith("folios",[["organization_id","org"],["stay_id","stay"]]);
   hook.unmount();
@@ -47,9 +48,9 @@ describe("checkout review reads canonical positions for all stay folios",()=>{
    if (name === "neo_pms_checkout_accommodation_position") {
     return {data:{blocked:true,missing_nights:1,missing_amount:30},error:null};
    }
-   return {data:{found:true,folio_id:args._folio,branch_id:"hotel-a",
-    currency:"KES",gross_obligation:100,collected:args._folio===id(1)?150:50,
-    outstanding:args._folio===id(1)?-50:50},error:null};
+   return {data:args._folios.map((folio_id:string)=>({folio_id,projection:{found:true,folio_id,branch_id:"hotel-a",
+    currency:"KES",gross_obligation:100,collected:folio_id===id(1)?150:50,
+    outstanding:folio_id===id(1)?-50:50}})),error:null};
   });
   const hook = mount();
   await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
@@ -60,7 +61,9 @@ describe("checkout review reads canonical positions for all stay folios",()=>{
   hook.unmount();
  });
  it("fails the whole review if one canonical projection fails",async()=>{
-  state.rpc.mockResolvedValue({data:null,error:new Error("Guest ledger unavailable")});
+  state.rpc.mockImplementation(async (_client,name) => name === "neo_folio_projections"
+    ? {data:null,error:new Error("Guest ledger unavailable")}
+    : {data:{blocked:false,missing_amount:0},error:null});
   const hook=mount();await waitFor(()=>expect(hook.result.current.isError).toBe(true));
   expect(hook.result.current.data).toBeUndefined();hook.unmount();
  });

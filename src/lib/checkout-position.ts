@@ -38,12 +38,26 @@ export function useCheckoutPosition(reservationId:string,enabled:boolean){
           .select("id,branch_id,reservation_id,folio_number,folio_type,currency,status")
           .eq("organization_id",organizationId).eq("stay_id",stay.id).order("id");
         if(folioError)throw folioError;
-        return Promise.all((folios??[]).map(async(row)=>{
+        const rows = folios ?? [];
+        for (const row of rows) {
           if(row.reservation_id&&row.reservation_id!==reservationId)throw new Error("Folio belongs to a different reservation.");
-          const {data,error}=await guardedRpc(supabase,"neo_folio_projection",{_folio:row.id});
-          if(error)throw error;
-          return mapCheckoutFolio(row,data,stay.branch_id);
-        }));
+        }
+        if (!rows.length) return [];
+        const { data, error } = await guardedRpc(supabase, "neo_folio_projections", {
+          _folios: rows.map((row) => row.id),
+        });
+        if (error) throw error;
+        const projections = Array.isArray(data) ? data : [];
+        const byFolio = new Map(
+          projections.map((entry: { folio_id: string; projection: unknown }) => [
+            entry.folio_id,
+            entry.projection,
+          ]),
+        );
+        if (byFolio.size !== rows.length || rows.some((row) => !byFolio.has(row.id))) {
+          throw new Error("A folio position could not be verified in the current property scope.");
+        }
+        return rows.map((row) => mapCheckoutFolio(row, byFolio.get(row.id), stay.branch_id));
       };
       const [positions,{data:accommodation,error:accommodationError}]=await Promise.all([
         readPositions(),

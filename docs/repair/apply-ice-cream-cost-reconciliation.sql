@@ -216,7 +216,7 @@ SELECT i.name, i.base_unit, i.purchase_unit, i.purchase_to_base,
        sum(sl.quantity_on_hand) * i.average_cost AS on_hand_stock_value,
        (SELECT j.journal_number FROM public.journal_entries j
          WHERE j.organization_id=i.organization_id
-           AND j.idempotency_key='icecream-unit-cost:01e477b5-cf4c-4854-b3ce-1bf36fb55498'
+           AND j.idempotency_key='inventory_valuation_correction:01e477b5-cf4c-4854-b3ce-1bf36fb55498:4l_tub_unit_cost'
            AND j.status='posted' ORDER BY j.created_at DESC LIMIT 1) AS correction_journal
   FROM public.stock_items i
   LEFT JOIN public.stock_levels sl ON sl.stock_item_id=i.id AND sl.organization_id=i.organization_id

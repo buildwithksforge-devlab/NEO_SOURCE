@@ -130,6 +130,7 @@ export function useKitchenSettings() {
   return useQuery({
     queryKey: ["kitchen", "settings", organizationId],
     enabled: Boolean(organizationId),
+    staleTime: 60_000,
     queryFn: async (): Promise<{ id: string | null; settings: KitchenSettings }> => {
       const { data, error } = await supabase
         .from("kitchen_settings")

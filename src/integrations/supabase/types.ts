@@ -1354,6 +1354,7 @@ export type Database = {
           escalated_to_owner: boolean
           executed_at: string | null
           execution_error: string
+          execution_payload: Json
           execution_status: string
           id: string
           level: number
@@ -1387,6 +1388,7 @@ export type Database = {
           escalated_to_owner?: boolean
           executed_at?: string | null
           execution_error?: string
+          execution_payload?: Json
           execution_status?: string
           id?: string
           level?: number
@@ -1420,6 +1422,7 @@ export type Database = {
           escalated_to_owner?: boolean
           executed_at?: string | null
           execution_error?: string
+          execution_payload?: Json
           execution_status?: string
           id?: string
           level?: number
@@ -51088,6 +51091,7 @@ export type Database = {
       neo_floor_outlets: { Args: never; Returns: string[] }
       neo_folio_payment_trace: { Args: { _folio: string }; Returns: Json }
       neo_folio_projection: { Args: { _folio: string }; Returns: Json }
+      neo_folio_projections: { Args: { _folios: string[] }; Returns: Json }
       neo_front_office_facts: { Args: { _branch?: string }; Returns: Json }
       neo_general_ledger: {
         Args: {

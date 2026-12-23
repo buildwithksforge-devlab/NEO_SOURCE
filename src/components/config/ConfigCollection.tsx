@@ -232,6 +232,7 @@ export function ConfigCollection({
   const rows = useQuery({
     queryKey,
     enabled: Boolean(organizationId),
+    staleTime: 30_000,
     queryFn: async () => {
       let q = supabase.from(table as never).select(select);
       if (propertyScoped) q = applyTo(q, table);
@@ -246,6 +247,7 @@ export function ConfigCollection({
   const lookups = useQuery({
     queryKey: ["config-collection-lookups", table, organizationId, filterKey, lookupFields.map((f) => f.name).join("|")],
     enabled: Boolean(organizationId) && lookupFields.length > 0,
+    staleTime: 60_000,
     queryFn: async () => {
       const resolved: Record<string, { value: string; label: string; parent?: string | null }[]> = {};
       for (const field of lookupFields) {

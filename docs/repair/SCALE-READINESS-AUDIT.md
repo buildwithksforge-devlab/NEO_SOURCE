@@ -69,3 +69,26 @@ Run only on a dedicated isolated environment with production-like schema, indexe
 - Added a test-only environment template section with blank values; no credentials are included.
 
 These are source changes only. No migration, live configuration, provider credential, production record, deployment or load against a managed service was changed by this audit.
+
+## User's 23 December 2026 scale and mobile UX target
+
+The latest request describes one million active users, each generating 100–500 HTTP requests per day. If all one million users are included in that daily rate, this is **100–500 million requests/day**, an arithmetic 24-hour average of **1,157–5,787 requests/second** or **69,444–347,222 requests/minute**. A daily average does not define a peak. It also differs from the older 2-million-actions/minute scenario: that older target is 33,333 requests/second, or 2.88 billion/day if sustained. Both need separate workload profiles and acceptance targets.
+
+One million concurrently signed-in users is a distinct target from one million users making requests simultaneously. Specify how many sessions are connected, how many issue HTTP actions each second, how many hold realtime connections, and how requests split across public reads, authentication, screen loads, operational reads, mutations, reports and payment callbacks. Do not turn the daily request average into a claim of concurrent capacity.
+
+### Mobile interaction contract
+
+- Keep public menu/catalogue reads cacheable at the edge only when property, publication version, locale and currency are in the cache key. Invalidate by version on publish; never cache authenticated guest folios, staff permissions, payment state or stock authority as public data.
+- Use responsive, compressible images (AVIF/WebP where supported), explicit dimensions, lazy loading below the fold, and preload only the actual first-screen logo/hero. Keep the first useful menu screen small and avoid loading full-resolution photos for cards that are not visible.
+- Use bottom tabs for the small set of frequent top-level actions in a purpose-built phone app; keep the role and property context visible. Use bottom sheets for short contextual choices and quick filters, with a full page for long or irreversible workflows. Existing code has a Rider tab bar, responsive staff menu sheet, skeleton primitives and pull-to-refresh on the main, guest and rider shells.
+- Use carousels for a few curated guest-facing featured picks, with visible controls and a non-carousel list fallback. Do not put operational queues, dense menus or required choices behind horizontal swipes.
+- Use skeletons that match the content layout while requests are pending, and short success/error toasts after a confirmed result. An optimistic update is safe only for reversible local presentation state and must roll back on error. Never optimistically mark a bill paid, a receipt confirmed, inventory received, stock available or a destructive workflow complete.
+- Avoid swipe-to-submit for payment, stock, checkout, approval, deletion and other consequential actions. If a low-risk item action gains a swipe affordance, keep an equivalent visible button, keyboard access and undo where possible. A quantity stepper must clamp client values for usability while the server independently validates available stock and limits.
+
+### What would establish the requested capacity
+
+The current local evidence does not establish either target. This repository documents a 10,001 menu-read fixture that drained through one local PGlite connection in 65.6 seconds (p95 61.8 seconds), and 100,001 local stock movements in 113.9 seconds (about 878/second). The full offline suite also has a synthetic 10,000-callback queue fixture; it validates queue/replay behavior, not the hosted request path. None exercises one million independent phone sessions or the managed Cloudflare, Auth, PostgREST, connection pool, database and Realtime services end to end.
+
+Before a capacity statement: provision an isolated deployment and database sized like the planned production tier; load realistic but synthetic tenants/items/folios; run a distributed ramp through 1%, 5%, 10%, 25%, 50%, 75% and 100% of a declared peak; include cold sign-ins, hotel Wi-Fi shared-IP traffic, weak/mobile networks, reconnect storms, property skew, cache misses, last-unit stock contention and report bursts. Define p95/p99 and error-rate SLOs in advance. Record edge/cache, Worker, Auth, API, pool, DB CPU/I/O, locks, Realtime, queue lag and costs. Reconcile balances, receipts, journals and stock after every stage. Stop automatically when latency, errors, pool saturation or data integrity breaches its threshold.
+
+**Capacity verdict remains unverified.** The 500-million/day average is technically achievable by a properly provisioned and horizontally scaled architecture, but this codebase and its current managed backend have not demonstrated it. The exact required tier, peak throughput, operating cost and safe headroom cannot be derived from a local fixture; they need the isolated hosted test above.

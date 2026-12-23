@@ -1387,6 +1387,7 @@ export function usePosSettings() {
   return useQuery({
     queryKey: ["pos", "settings", organizationId, filterKey],
     enabled: Boolean(organizationId),
+    staleTime: 60_000,
     queryFn: async (): Promise<{ id: string | null; settings: PosSettings }> => {
       const { data, error } = await applyTo(supabase.from("pos_settings").select("*"), "pos_settings").limit(1).maybeSingle();
       if (error) throw error;
@@ -2510,7 +2511,7 @@ export function useMenuCatalogue(includeDrafts = false, branchOverride?: string 
   return useQuery({
     queryKey: ["pos", "menu-catalogue", organizationId, branchId ?? "all", includeDrafts, filterKey],
     enabled: Boolean(organizationId) && (branchOverride === undefined || Boolean(branchId)),
-    staleTime: includeDrafts ? 0 : 30_000,
+    staleTime: includeDrafts ? 15_000 : 30_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_catalogue", {
         ...(branchId ? { _branch: branchId } : {}),
@@ -2733,6 +2734,8 @@ export type MenuItemSavePayload = {
 /** Create or edit a menu item under the enforced property → department → station chain. */
 export function useSaveMenuItem() {
   const invalidate = useMenuInvalidate();
+  const { organizationId } = useAuth();
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: MenuItemSavePayload) => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_save_item", {
@@ -2755,11 +2758,31 @@ export function useSaveMenuItem() {
       if (!data || data.ok !== true || typeof data.item_id !== 'string' || !data.item_id || (payload.id && data.item_id !== payload.id)) throw new Error('The saved menu item could not be verified. Your edits have been retained.');
       return data as {ok:true;item_id:string};
     },
+    onMutate: async (payload) => {
+      if (!payload.id || !organizationId) return { snapshots: [] as [readonly unknown[], MenuCatalogueRow[] | undefined][] };
+      const queryKey = ["pos", "menu-catalogue", organizationId] as const;
+      await qc.cancelQueries({ queryKey });
+      const snapshots = qc.getQueriesData<MenuCatalogueRow[]>({ queryKey });
+      for (const [key] of snapshots) {
+        qc.setQueryData<MenuCatalogueRow[]>(key, (current) => current?.map((item) =>
+          item.id === payload.id
+            ? { ...item, name: payload.name, description: payload.description ?? null, sku: payload.sku ?? null,
+                currency: payload.currency ?? null, image_url: payload.imageUrl ?? null, prep_minutes: payload.prepMinutes,
+                base_price: payload.basePrice, tax_rate: payload.taxRate, availability: payload.availability,
+                updated_at: new Date().toISOString() }
+            : item,
+        ));
+      }
+      return { snapshots };
+    },
     onSuccess: () => {
       toast.success("Menu item saved.");
-      invalidate();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error, _payload, context) => {
+      for (const [key, value] of context?.snapshots ?? []) qc.setQueryData(key, value);
+      toast.error(e.message);
+    },
+    onSettled: () => invalidate(),
   });
 }
 

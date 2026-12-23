@@ -49,7 +49,7 @@ import {
   selectableRatePlans,
 } from "@/components/pms/RatePlanPicker";
 import { PmsGuard } from "@/components/pms/PmsShared";
-
+import { useCorporateAccounts } from "@/lib/frontdesk-ops";
 
 export const Route = createFileRoute("/_shell/pms/reservations/new")({
   // Receives the exact search context the operator used on Availability.
@@ -97,6 +97,7 @@ function ReservationWizard() {
   const [infants, setInfants] = useState(0);
   const [reservationType, setReservationType] = useState<string>("individual");
   const [bookingSource, setBookingSource] = useState<string>("direct");
+  const [corporateAccountId, setCorporateAccountId] = useState<string>("none");
 
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerId, setCustomerId] = useState<string | null>(null);
@@ -129,6 +130,14 @@ function ReservationWizard() {
   const ratePlans = useRatePlans();
   const mealPlans = useMealPlans();
   const customers = useCustomers(customerSearch);
+  const corporateAccounts = useCorporateAccounts("", step === 1);
+  const corporateAccount = (corporateAccounts.data ?? []).find(
+    (account) => account.id === corporateAccountId,
+  );
+  const corporateSettings = Array.isArray(corporateAccount?.corporate_credit_settings)
+    ? corporateAccount.corporate_credit_settings[0]
+    : corporateAccount?.corporate_credit_settings;
+  const corporateCreditApproved = corporateSettings?.credit_status === "approved";
   const canOverrideRate = can("front-office", "rates", "manage");
   const quote = useRateQuote({
     ratePlanId: ratePlanId || null,
@@ -173,9 +182,6 @@ function ReservationWizard() {
     [roomId, handoffRoomType],
   );
 
-
-
-
   const derivedRate = quote.data?.ok ? Number(quote.data.nightly_rate ?? 0) : 0;
   const nightlyRate = overrideOn && canOverrideRate ? overrideRate : derivedRate;
   const taxAmount = overrideOn && canOverrideRate ? 0 : Number(quote.data?.tax_amount ?? 0);
@@ -187,15 +193,12 @@ function ReservationWizard() {
 
   const depositRequired = useMemo(() => {
     const value = Math.max(0, Number(depositValue) || 0);
-    const calculated = depositMode === "percentage"
-      ? (total * value) / 100
-      : value;
+    const calculated = depositMode === "percentage" ? (total * value) / 100 : value;
 
     return Math.round(Math.max(0, calculated) * 100) / 100;
   }, [depositMode, depositValue, total]);
 
-  const balanceAfterRequiredDeposit =
-    Math.round(Math.max(0, total - depositRequired) * 100) / 100;
+  const balanceAfterRequiredDeposit = Math.round(Math.max(0, total - depositRequired) * 100) / 100;
   const create = useMutation({
     mutationFn: async () => {
       if (!organizationId) throw new Error("No organisation context");
@@ -209,6 +212,27 @@ function ReservationWizard() {
         throw new Error("Deposit cannot exceed the reservation total.");
       }
       if (nights < 1) throw new Error("Departure must be after arrival");
+      if (corporateAccountId !== "none" && !corporateAccount) {
+        throw new Error(
+          "The selected company could not be verified for this property. Reload the company list and try again.",
+        );
+      }
+      if (corporateAccountId !== "none" && corporateAccount?.account_status !== "active") {
+        throw new Error("Only an active company account can be linked to a new reservation.");
+      }
+      if (
+        (guarantee === "corporate-credit" || guarantee === "company-lpo") &&
+        corporateAccountId === "none"
+      ) {
+        throw new Error(
+          "Select the company account before using company credit or an LPO guarantee.",
+        );
+      }
+      if (guarantee === "corporate-credit" && !corporateCreditApproved) {
+        throw new Error(
+          "This company does not have approved credit terms. Use a verified deposit or request credit approval first.",
+        );
+      }
       if (!ratePlanId) throw new Error("Select a rate plan so the nightly rate can be derived");
       if (nightlyRate <= 0)
         throw new Error("The selected rate plan produced no price for these dates");
@@ -224,7 +248,8 @@ function ReservationWizard() {
       if (!guestId) {
         if (!newGuestName.trim()) throw new Error("A guest name is required");
         // Resolve against existing guest profiles first so repeat guests are never duplicated.
-        const { data: resolved, error: customerError } = await guardedRpc(supabase, 
+        const { data: resolved, error: customerError } = await guardedRpc(
+          supabase,
           "neo_customer_resolve",
           {
             _org: organizationId,
@@ -246,6 +271,7 @@ function ReservationWizard() {
         _payload: {
           branch_id: branchId,
           customer_id: guestId as string,
+          corporate_account_id: corporateAccountId === "none" ? null : corporateAccountId,
           booking_source: bookingSource,
           reservation_type: reservationType,
           arrival_date: arrival,
@@ -418,6 +444,71 @@ function ReservationWizard() {
 
           {step === 1 ? (
             <div className="space-y-5">
+              <div className="space-y-2 rounded-lg border border-border/70 p-3">
+                <Label htmlFor="reservation-corporate-account">Company booking (optional)</Label>
+                <Select value={corporateAccountId} onValueChange={setCorporateAccountId}>
+                  <SelectTrigger id="reservation-corporate-account">
+                    <SelectValue
+                      placeholder={
+                        corporateAccounts.isLoading
+                          ? "Loading company accounts…"
+                          : "Select a company"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Individual booking · no company account</SelectItem>
+                    {(corporateAccounts.data ?? []).map((account) => {
+                      const settings = Array.isArray(account.corporate_credit_settings)
+                        ? account.corporate_credit_settings[0]
+                        : account.corporate_credit_settings;
+                      const hasApprovedCredit =
+                        settings?.credit_status === "approved" &&
+                        Number(settings.credit_limit ?? 0) > 0;
+                      return (
+                        <SelectItem
+                          key={account.id}
+                          value={account.id}
+                          disabled={account.account_status !== "active"}
+                        >
+                          {account.legal_name} ·{" "}
+                          {account.account_status !== "active"
+                            ? "inactive"
+                            : hasApprovedCredit
+                              ? "credit approved"
+                              : settings?.credit_status ?? "credit not approved"}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {corporateAccountId !== "none" ? (
+                  <p className="text-xs text-muted-foreground">
+                    The guest remains named on the reservation; this links the stay and folio to{" "}
+                    {corporateAccount?.legal_name ?? "the selected company"}. Corporate charges
+                    still pass the live available-limit and authorised-contact check when they post.
+                  </p>
+                ) : null}
+                {!corporateAccounts.isLoading &&
+                !corporateAccounts.error &&
+                !(corporateAccounts.data ?? []).some(
+                  (account) =>
+                    account.account_status === "active",
+                ) ? (
+                  <p className="text-xs text-on-tint-warning">
+                    No active company accounts are available. Create or reactivate the company in
+                    CRM before linking this reservation.
+                  </p>
+                ) : null}
+                {corporateAccounts.error ? (
+                  <ErrorState
+                    inline
+                    error={corporateAccounts.error}
+                    title="Company accounts could not be loaded"
+                    onRetry={() => void corporateAccounts.refetch()}
+                  />
+                ) : null}
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="guest-search">Search existing guests</Label>
                 <Input
@@ -584,8 +675,6 @@ function ReservationWizard() {
                   )}
                 </div>
 
-
-
                 <div className="space-y-2">
                   <Label>Meal plan</Label>
                   <Select value={mealPlanId} onValueChange={setMealPlanId}>
@@ -726,7 +815,15 @@ function ReservationWizard() {
                   </SelectTrigger>
                   <SelectContent>
                     {GUARANTEE_METHODS.map((g) => (
-                      <SelectItem key={g} value={g}>
+                      <SelectItem
+                        key={g}
+                        value={g}
+                        disabled={
+                          ((g === "corporate-credit" || g === "company-lpo") &&
+                            corporateAccountId === "none") ||
+                          (g === "corporate-credit" && !corporateCreditApproved)
+                        }
+                      >
                         {titleCase(g)}
                       </SelectItem>
                     ))}
@@ -738,9 +835,7 @@ function ReservationWizard() {
 
                 <Select
                   value={depositMode}
-                  onValueChange={(value) =>
-                    setDepositMode(value as "percentage" | "fixed")
-                  }
+                  onValueChange={(value) => setDepositMode(value as "percentage" | "fixed")}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -752,9 +847,7 @@ function ReservationWizard() {
                 </Select>
 
                 <Label>
-                  {depositMode === "percentage"
-                    ? "Deposit percentage"
-                    : "Deposit amount (KES)"}
+                  {depositMode === "percentage" ? "Deposit percentage" : "Deposit amount (KES)"}
                 </Label>
 
                 <Input
@@ -766,13 +859,10 @@ function ReservationWizard() {
                   onChange={(e) => setDepositValue(Number(e.target.value))}
                 />
 
-                <p className="text-sm font-medium">
-                  Required deposit: {money(depositRequired)}
-                </p>
+                <p className="text-sm font-medium">Required deposit: {money(depositRequired)}</p>
 
                 <p className="text-xs text-muted-foreground">
-                  Balance after receiving the required deposit:{" "}
-                  {money(balanceAfterRequiredDeposit)}
+                  Balance after receiving the required deposit: {money(balanceAfterRequiredDeposit)}
                 </p>
               </div>
               <div className="space-y-2 sm:col-span-2">
@@ -802,6 +892,12 @@ function ReservationWizard() {
           {step === 4 ? (
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <Detail label="Guest" value={customerId ? customerName : newGuestName || "—"} />
+              {corporateAccountId !== "none" ? (
+                <Detail
+                  label="Company account"
+                  value={corporateAccount?.legal_name ?? "Company could not be verified"}
+                />
+              ) : null}
               <Detail label="Stay" value={`${arrival} → ${departure} (${nights} night(s))`} />
               <Detail
                 label="Party"

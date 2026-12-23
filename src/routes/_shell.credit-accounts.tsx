@@ -33,6 +33,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, QueryState } from "@/components/pms/PmsShared";
 import { OpsGuard } from "@/components/operations/OpsShared";
 import { formatDate, money, titleCase } from "@/lib/pms";
+import { useAuth } from "@/lib/auth";
+import { CREDIT_STATUSES, corporateCreditStatusLabel } from "@/lib/crm";
 import {
   useAccountAging,
   useCorporateAccounts,
@@ -68,18 +70,22 @@ export const Route = createFileRoute("/_shell/credit-accounts")({
 
 type Account = Record<string, any>;
 
-const CREDIT_STATUSES = ["pending", "approved", "suspended", "expired", "closed"] as const;
 const BILLING_CYCLES = ["on-departure", "weekly", "fortnightly", "monthly"] as const;
 
 function statusTone(status: string) {
   if (status === "approved") return "success" as const;
   if (status === "pending") return "warning" as const;
+  if (status === "active" || status === "on-hold") return "warning" as const;
   if (status === "suspended" || status === "expired" || status === "closed")
     return "destructive" as const;
   return "default" as const;
 }
 
 function CreditAccountsPage() {
+  const { can } = useAuth();
+  // Match the database policy exactly; Front Office edit is not the authority
+  // for changing a Finance credit agreement.
+  const canEditCredit = can("finance", "ar", "change_credit_limit");
   const [search, setSearch] = useState("");
   const accounts = useCorporateAccounts(search);
   const rows = (accounts.data ?? []) as Account[];
@@ -139,7 +145,9 @@ function CreditAccountsPage() {
                     <TableRow key={String(a["id"])}>
                       <TableCell className="font-medium">{String(a["legal_name"])}</TableCell>
                       <TableCell>
-                        <StatusPill tone={statusTone(status)}>{titleCase(status)}</StatusPill>
+                        <StatusPill tone={statusTone(status)}>
+                          {corporateCreditStatusLabel(status)}
+                        </StatusPill>
                       </TableCell>
                       <TableCell>
                         {s
@@ -159,7 +167,12 @@ function CreditAccountsPage() {
                           <Button size="sm" variant="ghost" onClick={() => setSelected(a)}>
                             Position
                           </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setEditing(a)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setEditing(a)}
+                            disabled={!canEditCredit}
+                          >
                             Credit terms
                           </Button>
                         </div>
@@ -174,7 +187,7 @@ function CreditAccountsPage() {
       </SectionCard>
 
       <PositionDialog account={selected} onClose={() => setSelected(null)} />
-      <TermsDialog account={editing} onClose={() => setEditing(null)} />
+      <TermsDialog account={editing} canEdit={canEditCredit} onClose={() => setEditing(null)} />
     </div>
   );
 }
@@ -290,7 +303,15 @@ function PositionDialog({ account, onClose }: { account: Account | null; onClose
   );
 }
 
-function TermsDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
+function TermsDialog({
+  account,
+  canEdit,
+  onClose,
+}: {
+  account: Account | null;
+  canEdit: boolean;
+  onClose: () => void;
+}) {
   const save = useSaveCreditSettings();
   const existing = account
     ? ((account["corporate_credit_settings"] ?? [])[0] as Account | undefined)
@@ -306,6 +327,9 @@ function TermsDialog({ account, onClose }: { account: Account | null; onClose: (
   const [reason, setReason] = useState(String(existing?.["suspension_reason"] ?? ""));
 
   const suspended = creditStatus === "suspended";
+  const currentStatus = String(existing?.["credit_status"] ?? "pending");
+  const isLegacyStatus = currentStatus === "active" || currentStatus === "on-hold";
+  const approvedUnchanged = currentStatus === "approved" && creditStatus === "approved";
   const invalid =
     Number.isNaN(Number(creditLimit)) ||
     Number(creditLimit) < 0 ||
@@ -319,8 +343,8 @@ function TermsDialog({ account, onClose }: { account: Account | null; onClose: (
         <DialogHeader>
           <DialogTitle>Credit terms — {account ? String(account["legal_name"]) : ""}</DialogTitle>
           <DialogDescription>
-            Approval, limit and effective dates are enforced on every corporate charge, not only in
-            this screen.
+            Only a final Approval Centre decision can activate credit. This screen can set or
+            suspend terms; it cannot approve a limit.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -332,8 +356,18 @@ function TermsDialog({ account, onClose }: { account: Account | null; onClose: (
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  {currentStatus === "approved" ? (
+                    <SelectItem value="approved" disabled>
+                      Approved · controlled by Approval Centre
+                    </SelectItem>
+                  ) : null}
+                  {isLegacyStatus ? (
+                    <SelectItem value={currentStatus} disabled>
+                      {corporateCreditStatusLabel(currentStatus)}
+                    </SelectItem>
+                  ) : null}
                   {CREDIT_STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>
+                    <SelectItem key={s} value={s} disabled={s === "approved"}>
                       {titleCase(s)}
                     </SelectItem>
                   ))}
@@ -396,7 +430,7 @@ function TermsDialog({ account, onClose }: { account: Account | null; onClose: (
             </div>
           ) : null}
           <Button
-            disabled={invalid || save.isPending}
+            disabled={!canEdit || invalid || save.isPending || approvedUnchanged}
             onClick={() =>
               save.mutate(
                 {

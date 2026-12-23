@@ -5,8 +5,7 @@ WITH target AS (
     'c10e5d20-dc04-4959-9db4-4c2afb9d2f8c'::uuid AS organization_id,
     'c6169bc5-2123-4f2e-a660-c2aa81b83df2'::uuid AS branch_id,
     'dc5b9b41-4ffe-4552-a714-234bbc198305'::uuid AS stock_item_id,
-    '01e477b5-cf4c-4854-b3ce-1bf36fb55498'::uuid AS opening_movement_id,
-    '82b2b8ab-620d-4927-bc1a-96702c6d14a9'::uuid AS batch_id
+p    '82b2b8ab-620d-4927-bc1a-96702c6d14a9'::uuid AS batch_id
 ), movements AS (
   SELECT m.* FROM public.stock_movements m JOIN target t
     ON m.organization_id=t.organization_id AND m.stock_item_id=t.stock_item_id

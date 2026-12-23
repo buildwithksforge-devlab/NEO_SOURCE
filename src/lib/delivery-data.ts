@@ -96,6 +96,7 @@ export function useDeliverySettings(branchId?: string | null) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   return useQuery({
     queryKey: ["delivery", "settings", branchId ?? "org", filterKey],
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await applyTo(sb.from("delivery_settings").select("*"), "delivery_settings")
         .order("branch_id", { ascending: true, nullsFirst: false });

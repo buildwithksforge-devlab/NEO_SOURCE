@@ -598,6 +598,7 @@ export function usePmsSettings() {
   return useQuery({
     queryKey: ["pms", "settings", organizationId, filterKey],
     enabled: Boolean(organizationId),
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await applyTo(supabase.from("pms_settings").select("*"), "pms_settings").limit(1).maybeSingle();
       if (error) throw error;

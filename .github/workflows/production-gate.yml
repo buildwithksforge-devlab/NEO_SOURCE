@@ -37,6 +37,9 @@ jobs:
       - name: Offline test suite
         run: bun run test:offline
 
+      - name: Front Office corporate-credit migration regression
+        run: bun run test:front-office-credit
+
       - name: Production build and SSR smoke
         env:
           # SSR initialises the public client. Use a local fixture address in CI.

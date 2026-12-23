@@ -202,7 +202,7 @@ describe("permanent NEØ identity at every device width", () => {
     for (const collapsed of [
       '<IconAction label="Tasks" className="hidden lg:inline-flex">',
       '<IconAction label="Approvals" className="hidden md:inline-flex">',
-      '<IconAction label="NEØ Intelligence" className="hidden text-primary sm:inline-flex">',
+      'label={`${productIdentity.name} Intelligence`} className="hidden text-primary sm:inline-flex"',
     ]) {
       expect(topbar).toContain(collapsed);
     }

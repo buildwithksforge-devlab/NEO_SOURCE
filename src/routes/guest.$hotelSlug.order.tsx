@@ -391,6 +391,8 @@ function OrderPage() {
                               <img
                                 src={item.image_url}
                                 alt={item.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="size-14 rounded-lg object-cover"
                               />
                             ) : (
