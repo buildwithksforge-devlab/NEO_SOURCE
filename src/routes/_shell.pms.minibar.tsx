@@ -43,6 +43,7 @@ import {
   usePostMinibar,
   type MinibarLine,
 } from "@/lib/minibar";
+import { PmsGuard } from "@/components/pms/PmsShared";
 
 export const Route = createFileRoute("/_shell/pms/minibar")({
   head: () => ({
@@ -62,7 +63,11 @@ export const Route = createFileRoute("/_shell/pms/minibar")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: MinibarPage,
+  component: () => (
+    <PmsGuard action="folios.view">
+      <MinibarPage />
+    </PmsGuard>
+  ),
 });
 
 const str = (v: unknown, fallback = "") => (v == null ? fallback : String(v));

@@ -1,8 +1,8 @@
 import { PermittedLink } from "@/components/common/PermittedLink";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { useQuery } from "@tanstack/react-query";
-import { BedDouble, CalendarCheck2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BedDouble, CalendarCheck2 } from "lucide-react";
 import { Atomic, RowActions, SectionCard, TableScroll } from "@/components/common/DataDisplay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { formatDate, money, titleCase, today } from "@/lib/pms";
-import { useReservations } from "@/lib/pms-data";
+import { useReservationDirectory } from "@/lib/pms-data";
 import { reservationFolioIndex } from "@/lib/reservation-folio-index";
 import { EmptyState, QueryState, ReservationStatusBadge } from "@/components/pms/PmsShared";
 import { RevertCheckInDialog } from "@/components/pms/RevertCheckInDialog";
@@ -27,14 +27,16 @@ import {
 type Scope = "arrivals" | "departures" | "in-house";
 
 /** Open folio navigation; checkout independently reloads every canonical folio position. */
-function useOpenFolioIndex() {
+function useOpenFolioIndex(reservationIds: string[]) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   return useQuery({
-    queryKey: ["pms", "folio-index", organizationId, filterKey],
-    enabled: Boolean(organizationId),
+    queryKey: ["pms", "folio-index", organizationId, filterKey, reservationIds],
+    enabled: Boolean(organizationId && reservationIds.length),
     queryFn: async () => {
+      if (!organizationId || reservationIds.length === 0) return {};
       const { data, error } = await applyTo(supabase.from("folios").select("id, reservation_id, folio_type, currency, balance, status"), "folios")
+        .in("reservation_id", reservationIds)
         .in("status", ["open", "under-review", "reopened"]);
       if (error) throw error;
       return reservationFolioIndex(data ?? []);
@@ -44,8 +46,16 @@ function useOpenFolioIndex() {
 
 export function MovementBoard({ scope }: { scope: Scope }) {
   const [date, setDate] = useState(today());
-  const query = useReservations({ scope, date });
-  const folios = useOpenFolioIndex();
+  const [page, setPage] = useState(0);
+  const pageSize = 100;
+  const query = useReservationDirectory({ lens: scope, date, page, pageSize });
+  const rows = query.data?.rows ?? [];
+  const total = query.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const folios = useOpenFolioIndex(rows.map((row) => row.id));
+  useEffect(() => {
+    if (!query.isLoading && page >= pageCount) setPage(pageCount - 1);
+  }, [page, pageCount, query.isLoading]);
   // Viewing the movement board needs `<scope>.view`; acting on a reservation
   // (assign, check in, take payment, check out) needs `<scope>.edit`. Actions
   // are withdrawn rather than shown as dead buttons.
@@ -78,7 +88,7 @@ export function MovementBoard({ scope }: { scope: Scope }) {
         scope === "in-house" ? null : (
           <NeoDatePicker
             value={date}
-            onChange={(v) => setDate(v || today())}
+            onChange={(v) => { setDate(v || today()); setPage(0); }}
             clearable={false}
             className="w-44"
             quick={["today", "tomorrow", "next-7", "this-month"]}
@@ -89,7 +99,7 @@ export function MovementBoard({ scope }: { scope: Scope }) {
       <QueryState
         isLoading={query.isLoading}
         error={query.error}
-        isEmpty={(query.data ?? []).length === 0}
+        isEmpty={rows.length === 0}
         empty={
           <EmptyState
             icon={scope === "in-house" ? BedDouble : CalendarCheck2}
@@ -117,7 +127,7 @@ export function MovementBoard({ scope }: { scope: Scope }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(query.data ?? []).map((r) => {
+              {rows.map((r) => {
                 const row = r as unknown as ReservationRow;
                 const folio = folios.data?.[row.id];
                 return (
@@ -197,6 +207,22 @@ export function MovementBoard({ scope }: { scope: Scope }) {
             </TableBody>
           </Table>
         </TableScroll>
+        {total > pageSize ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              Showing {page * pageSize + 1}–{Math.min((page + 1) * pageSize, total)} of {total} reservations
+            </p>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" disabled={page === 0 || query.isFetching} onClick={() => setPage((value) => Math.max(0, value - 1))}>
+                <ArrowLeft className="mr-1 size-4" /> Previous
+              </Button>
+              <span className="min-w-20 text-center text-sm text-muted-foreground">Page {page + 1} of {pageCount}</span>
+              <Button size="sm" variant="outline" disabled={page + 1 >= pageCount || query.isFetching} onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))}>
+                Next <ArrowRight className="ml-1 size-4" />
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </QueryState>
     </SectionCard>
   );

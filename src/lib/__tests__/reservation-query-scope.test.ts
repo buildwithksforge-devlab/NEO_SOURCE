@@ -6,24 +6,59 @@ vi.mock('@/lib/branch-filter',()=>({useActivePropertyFilter:()=>({applyTo:(value
 vi.mock('@/lib/rpc-guard',()=>({guardedRpc:m.rpc}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:m.from,rpc:m.direct}}));
 vi.mock('@/lib/audit',()=>({logAudit:vi.fn()}));
-import {useReservationFolios,useReservationHistory,useReservations,useAvailability} from '@/lib/pms-data';
+import {useReservationFolios,useReservationHistory,useReservationDirectory,useAvailability} from '@/lib/pms-data';
 import {useRecordDeposit} from '@/lib/deposits';
 type Options={queryKey:unknown[];enabled:boolean;queryFn:()=>Promise<unknown>};
 type Chain={select:()=>Chain;eq:(...args:unknown[])=>Chain;order:()=>Chain;then:(resolve:(value:unknown)=>unknown)=>unknown};
 beforeEach(()=>{vi.clearAllMocks();m.org='org-a';let chain:Chain;chain={select:()=>chain,eq:(...args)=>{m.eq(...args);return chain},order:()=>chain,then:resolve=>resolve({data:[],error:null})};m.from.mockReturnValue(chain)});
 describe('reservation reads keep their workspace scope',()=>{
- it("searches guest names and booking references with one reservation query", async () => {
+ it('pages the full directory and returns the database exact total', async () => {
+  const chain = {
+   select: vi.fn().mockReturnThis(),
+   eq: vi.fn().mockReturnThis(),
+   gte: vi.fn().mockReturnThis(),
+   lte: vi.fn().mockReturnThis(),
+   is: vi.fn().mockReturnThis(),
+   in: vi.fn().mockReturnThis(),
+   or: vi.fn().mockReturnThis(),
+   order: vi.fn().mockReturnThis(),
+   range: vi.fn().mockResolvedValue({ data: [{ id: 'r-101' }], count: 241, error: null }),
+  };
+  m.from.mockReturnValue(chain);
+  const query = useReservationDirectory({ page: 1, pageSize: 100, lens: 'arrivals', date: '2026-12-23', sort: 'newest' }) as unknown as Options;
+  await expect(query.queryFn()).resolves.toMatchObject({ rows: [{ id: 'r-101' }], total: 241, page: 1, pageSize: 100 });
+  expect(chain.select).toHaveBeenCalledWith(expect.any(String), { count: 'exact' });
+  expect(chain.eq).toHaveBeenCalledWith('arrival_date', '2026-12-23');
+  expect(chain.order).toHaveBeenCalledWith('created_at', { ascending: false });
+  expect(chain.order).toHaveBeenCalledWith('id', { ascending: true });
+  expect(chain.range).toHaveBeenCalledWith(100, 199);
+ });
+ it('pages a high-volume departure board instead of silently stopping at 500', async () => {
+  const chain = {
+   select: vi.fn().mockReturnThis(),
+   eq: vi.fn().mockReturnThis(),
+   in: vi.fn().mockReturnThis(),
+   order: vi.fn().mockReturnThis(),
+   range: vi.fn().mockResolvedValue({ data: [{ id: 'r-201' }], count: 642, error: null }),
+  };
+  m.from.mockReturnValue(chain);
+  const query = useReservationDirectory({ lens: 'departures', date: '2026-12-23', page: 5, pageSize: 100 }) as unknown as Options;
+  await expect(query.queryFn()).resolves.toMatchObject({ rows: [{ id: 'r-201' }], total: 642, page: 5, pageSize: 100 });
+  expect(chain.eq).toHaveBeenCalledWith('departure_date', '2026-12-23');
+  expect(chain.range).toHaveBeenCalledWith(500, 599);
+ });
+ it("searches guest names and booking references within the paged reservation query", async () => {
   const chain = {
    select: vi.fn().mockReturnThis(),
    or: vi.fn().mockReturnThis(),
    order: vi.fn().mockReturnThis(),
-   limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+   range: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
   };
   m.from.mockReturnValue(chain);
-  await (useReservations({ search: "Amina" }) as unknown as Options).queryFn();
+  await (useReservationDirectory({ search: "Amina", page: 0, pageSize: 100 }) as unknown as Options).queryFn();
   expect(m.from).toHaveBeenCalledTimes(1);
   expect(m.from).toHaveBeenCalledWith("reservations");
-  expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("guest_match:customers()"));
+  expect(chain.select).toHaveBeenCalledWith(expect.stringContaining("guest_match:customers()"), { count: "exact" });
   expect(chain.or).toHaveBeenNthCalledWith(1, expect.stringContaining("full_name.ilike"), { referencedTable: "guest_match" });
   expect(chain.or).toHaveBeenNthCalledWith(2, expect.stringMatching(/confirmation_number\.ilike.*guest_match\.not\.is\.null/));
  });

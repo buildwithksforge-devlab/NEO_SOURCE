@@ -175,6 +175,7 @@ const FAMILY_PINS: Array<[string, string, RegExp[]]> = [
   ["Maintenance — my jobs", "_shell.maintenance.my-jobs.tsx", [MUTATES]],
   ["Front office — arrivals", "_shell.pms.arrivals.tsx", [/MovementBoard scope="arrivals"/, /PmsGuard action="arrivals\.view"/]],
   ["Front office — departures", "_shell.pms.departures.tsx", [/MovementBoard scope="departures"/, /PmsGuard action="departures\.view"/]],
+  ["Front office — minibar", "_shell.pms.minibar.tsx", [/PmsGuard action="folios\.view"/, /neo_minibar_post_once|usePostMinibar/]],
   ["Folio detail", "_shell.pms.folios.$id.tsx", [MUTATES]],
   ["Finance — journals", "_shell.finance.journals.tsx", [MUTATES]],
   ["Finance — posting", "_shell.finance.posting.tsx", [MUTATES, /can\(/]],

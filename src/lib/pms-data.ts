@@ -102,43 +102,60 @@ export function useCustomers(search: string) {
 export const RESERVATION_SELECT =
   "*, customers(id, full_name, email, phone, is_vip), room_types(name, code), rooms(room_number), rate_plans(name), meal_plans(code), corporate_accounts(legal_name, trading_name), group_bookings(name, reference)";
 
-export function useReservations(filters: {
+/**
+ * Paged reservation directory read. Unlike the shift queues above, the whole
+ * property history must never be represented by a silent fixed-size sample.
+ * Exact count is returned with each page so the UI can label its scope.
+ */
+export function useReservationDirectory(filters: {
   status?: string;
   from?: string;
   to?: string;
   search?: string;
-  scope?: "arrivals" | "departures" | "in-house" | "all";
+  lens?: "all" | "arrivals" | "departures" | "in-house" | "unassigned" | "vip";
+  /** Movement-board date. Defaults to the property's current operating date. */
   date?: string;
+  sort?: "arrival" | "newest" | "guest" | "value";
+  page?: number;
+  pageSize?: number;
 }) {
   const { applyTo, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   const search = filters.search?.trim() ?? "";
   const searching = search.length >= 2;
+  const page = Math.max(0, Math.floor(filters.page ?? 0));
+  const pageSize = Math.min(200, Math.max(15, Math.floor(filters.pageSize ?? 100)));
   return useQuery({
-    queryKey: ["pms", "reservations", organizationId, filters, filterKey],
+    queryKey: ["pms", "reservation-directory", organizationId, filters, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      // The empty embed participates in filtering and leaves the response columns unchanged.
       const columns = (searching
         ? `${RESERVATION_SELECT}, guest_match:customers()`
         : RESERVATION_SELECT) as typeof RESERVATION_SELECT;
-      let q = applyTo(supabase.from("reservations").select(columns), "reservations");
-      const on = filters.date ?? today();
-      if (filters.scope === "arrivals") q = q.eq("arrival_date", on).in("status", ["confirmed", "guaranteed", "tentative", "pending-deposit"]);
-      if (filters.scope === "departures") q = q.eq("departure_date", on).eq("status", "checked-in");
-      if (filters.scope === "in-house") q = q.eq("status", "checked-in");
+      let q = applyTo(supabase.from("reservations").select(columns, { count: "exact" }), "reservations");
       if (filters.status && filters.status !== "all") q = q.eq("status", filters.status);
       if (filters.from) q = q.gte("arrival_date", filters.from);
       if (filters.to) q = q.lte("arrival_date", filters.to);
+      const movementDate = filters.date ?? today();
+      if (filters.lens === "arrivals") q = q.eq("arrival_date", movementDate).in("status", ["confirmed", "guaranteed", "tentative", "pending-deposit"]);
+      if (filters.lens === "departures") q = q.eq("departure_date", movementDate).eq("status", "checked-in");
+      if (filters.lens === "in-house") q = q.in("status", ["checked-in", "in-house"]);
+      if (filters.lens === "unassigned") q = q.is("room_id", null);
+      if (filters.lens === "vip") q = q.eq("is_vip", true);
       if (searching) {
         const reservationMatch = ilikeOrFilter(["confirmation_number", "external_reference", "special_requests"], search);
         q = q
           .or(ilikeOrFilter(["full_name"], search), { referencedTable: "guest_match" })
           .or(`${reservationMatch},guest_match.not.is.null`);
       }
-      const { data, error } = await q.order("arrival_date", { ascending: true }).limit(500);
+      const sort = filters.sort ?? "arrival";
+      if (sort === "newest") q = q.order("created_at", { ascending: false }).order("id", { ascending: true });
+      else if (sort === "guest") q = q.order("full_name", { referencedTable: "customers", ascending: true }).order("arrival_date", { ascending: true }).order("id", { ascending: true });
+      else if (sort === "value") q = q.order("total_amount", { ascending: false }).order("id", { ascending: true });
+      else q = q.order("arrival_date", { ascending: true }).order("id", { ascending: true });
+      const { data, count, error } = await q.range(page * pageSize, page * pageSize + pageSize - 1);
       if (error) throw error;
-      return data ?? [];
+      return { rows: data ?? [], total: count ?? 0, page, pageSize };
     },
   });
 }
