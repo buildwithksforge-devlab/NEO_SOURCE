@@ -167,10 +167,15 @@ if ($verify.name -ne $EXPECTED_WORKER -or $verify.account_id -ne $EXPECTED_ACCOU
 $secretOutput = Invoke-EnzuaWrangler -Arguments @('secret', 'list', '--name', $EXPECTED_WORKER, '--format', 'json', '--config', $configPath)
 try { $secretNames = @($secretOutput -join "`n" | ConvertFrom-Json | ForEach-Object { $_.name }) }
 catch { throw 'Could not verify Enzua Worker secret names. Deployment stopped.' }
-$requiredSecrets = @('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'NEO_BRIDGE_ORIGIN', 'NEO_BRIDGE_SECRET')
+$requiredSecrets = @('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY')
 $missingSecrets = @($requiredSecrets | Where-Object { $_ -notin $secretNames })
 if ($missingSecrets.Count -gt 0) {
     throw "Enzua deployment stopped. Configure these Worker secrets by name in the Enzua account: $($missingSecrets -join ', '). Secret values were not read."
+}
+$bridgeNames = @('NEO_BRIDGE_ORIGIN', 'NEO_BRIDGE_SECRET')
+$configuredBridgeNames = @($bridgeNames | Where-Object { $_ -in $secretNames })
+if ($configuredBridgeNames.Count -eq 1) {
+    throw 'Enzua deployment stopped. NEO_BRIDGE_ORIGIN and NEO_BRIDGE_SECRET must either both be configured or both be absent.'
 }
 
 Invoke-EnzuaWrangler -Arguments @('deploy', '--config', $configPath) | Out-Host
