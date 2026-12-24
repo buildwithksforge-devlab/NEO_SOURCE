@@ -1,7 +1,7 @@
 # Enzua Horizon U rebrand preview register
 
 **Review date:** 24 December 2026
-**State:** Local preview build ready for founder review; no production deployment made.
+**State:** Deployed to the separate Enzua Worker; public branding/sign-in/manifest check passed. Full regression and signed-in workflow acceptance remain open.
 **Source branch:** `work/neo-integrated-20261123-140657`
 **Brand source:** `ENZUA_HorizonU_Social_and_OS_Kit.zip` (candidate v0.9)
 **Source ZIP SHA-256:** `0679D11F9DD18ED2D4D56EADE029831CD87B764468A2F7A7499CEA59A1B0B2F0`
@@ -44,13 +44,14 @@ This is not a blind text replacement. A `NEØ`/`NEO` search found further litera
 - Public asset scan: passed with one non-production sentinel over 999 public files.
 - Focused identity/accessibility/splash tests with `VITE_PRODUCT_BRAND=enzua`: 4 files, 19 tests passed after updating the public-app contrast assertion to validate WCAG AA rather than the former NEO hex value.
 - The complete offline regression run finished at 630 files passed, 12 skipped, 7,267 passed tests and 155 skipped tests, with one failure in the old contrast assertion. That full run started before the test correction; the four-file rerun passed, but the full suite has not been rerun. The repository-wide regression gate is therefore not reported green.
-- No signed-in workflows, Supabase/Auth redirects, real notification sends, payment flows, physical print devices, installed mobile clients, production routes, or live capacity were exercised.
+- The deployed Enzua Worker is `https://enzua.enzuaio.workers.dev`, Worker version `f76aa5df-ab4e-4c33-acd2-2c3a7c39a248`. A live public check passed for `/`, `/auth`, the canonical favicon reference and the lowercase Enzua install manifest. The Worker secret-name gate passed before deployment; secret values were not read or printed.
+- No signed-in workspace load, Supabase Auth redirect, real notification send, payment flow, physical print device, installed mobile-client refresh or live-capacity run was exercised.
 
 The `npm run typecheck` wrapper was refused by the local NVM trust policy; the same TypeScript compiler was run directly from the installed dependency and passed. Existing build warnings include TanStack `inputValidator` deprecations, plugin/config notices and bundle-size warnings; they are not new branding errors and remain visible in build output.
 
 ## Release and rollback boundary
 
-No migration, secret, Auth redirect, CORS, callback, payment gate, route, DNS record or production Worker setting was changed. No live deployment or branch push was performed by this rebrand step. The current `.output` is a local Enzua build for review only; it must not be described as the live preview.
+No database migration, secret value, Auth redirect, CORS setting, callback or payment gate was changed. The separately named Enzua Worker was deployed at the URL above; the existing NEØ Worker was left untouched. The Enzua payment queue intake and drain flags remain `false`.
 
 For a local rollback, build with `VITE_PRODUCT_BRAND=neo`; the original NEO identity, assets and deployment script remain present. Remove the Enzua product setting from the preview build to restore the previous product identity. Tenant and operational data do not need rollback.
 
@@ -59,4 +60,4 @@ For a local rollback, build with `VITE_PRODUCT_BRAND=neo`; the original NEO iden
 1. Review the lowercase `enzua` text wordmark beside the unchanged supplied Horizon U symbol. Approve it as a preview treatment or supply a finalized lowercase vector that retains your required custom U geometry.
 2. Review favicon, app icon, dark/light logo placement and the entrance motion on desktop and mobile.
 3. Decide how separate NEØ and Enzua auth email branding should be delivered while retaining the shared Supabase project.
-4. Approve a preview host and any publication settings separately. Production release remains a separate decision.
+4. Review the deployed Enzua preview on desktop and mobile, including icon refresh on already-installed devices. The full suite and signed-in operations still need their own evidence before claiming end-to-end production readiness.
