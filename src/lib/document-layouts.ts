@@ -91,6 +91,36 @@ export const DOCUMENT_LAYOUTS = {
     ],
   },
 
+  reservation_confirmation: {
+    family: "guest",
+    detailHeading: "RESERVATION DETAILS",
+    partyFallback: "Guest",
+    columns: [
+      { key: "description", label: "Stay detail", width: 220, align: "left" },
+      { key: "note", label: "Confirmed information", width: 285, align: "left" },
+    ],
+  },
+
+  guest_registration: {
+    family: "guest",
+    detailHeading: "GUEST REGISTRATION DETAILS",
+    partyFallback: "Guest",
+    columns: [
+      { key: "description", label: "Registration field", width: 220, align: "left" },
+      { key: "note", label: "Guest / Reception entry", width: 285, align: "left" },
+    ],
+  },
+
+  folio_receipt: {
+    family: "guest",
+    detailHeading: "PAYMENT RECEIPT DETAILS",
+    partyFallback: "Guest",
+    columns: [
+      { key: "description", label: "Payment", width: 220, align: "left" },
+      { key: "note", label: "Method / reference", width: 285, align: "left" },
+    ],
+  },
+
   beo: {
     family: "events",
     detailHeading: "EVENT SERVICE DETAILS",

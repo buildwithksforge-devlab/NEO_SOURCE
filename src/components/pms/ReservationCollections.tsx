@@ -17,6 +17,7 @@ import {
   type ReservationCollection,
 } from "@/lib/reservation-collections";
 import { moneyWithCode, formatDateTime, titleCase } from "@/lib/pms";
+import { DocumentPrintButton } from "@/components/common/DocumentPrintButton";
 export function ReservationCollections({
   reservationId,
   folioIds,
@@ -82,6 +83,13 @@ export function ReservationCollections({
             </div>
             <div className="flex items-center gap-2">
               <span className="font-medium">{moneyWithCode(row.amount, row.currency)}</span>
+              {row.kind === "payment" && row.state === "Received" ? (
+                <DocumentPrintButton
+                  type="folio_receipt"
+                  id={row.id.slice("payment:".length)}
+                  label="Receipt"
+                />
+              ) : null}
               {mayConfirm(row) ? (
                 <Button
                   size="sm"

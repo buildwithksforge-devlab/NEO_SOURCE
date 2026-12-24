@@ -46,6 +46,7 @@ import {
 } from "@/components/pms/ReservationActions";
 import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
 import { DepositPanel } from "@/components/pms/DepositPanel";
+import { DocumentPrintButton } from "@/components/common/DocumentPrintButton";
 import type { ReservationRow } from "@/components/pms/MovementBoard";
 
 export const Route = createFileRoute("/_shell/pms/reservations/$id")({
@@ -201,6 +202,8 @@ export function ReservationDetail() {
                 <CheckInDialog reservation={r} />
               </>
             ) : null}
+            <DocumentPrintButton type="reservation_confirmation" id={r.id} label="Confirmation" />
+            <DocumentPrintButton type="guest_registration" id={r.id} label="Registration card" />
           </div>
         }
       />
