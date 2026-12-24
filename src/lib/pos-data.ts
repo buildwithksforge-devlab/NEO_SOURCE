@@ -495,6 +495,83 @@ export function usePosOrders(scope: "open" | "all" | "closed" = "open") {
   });
 }
 
+/**
+ * Exact open bills for the currently visible restaurant tables. The floor must
+ * not infer a free table from a recent-order preview: it pages the scoped rows
+ * for these table IDs and rejects a changing or incomplete result.
+ */
+type PosTableOpenOrder = {
+  id: string;
+  order_number: string;
+  table_id: string | null;
+  guest_count: number | null;
+  status: string;
+  grand_total: number | null;
+  paid_total: number | null;
+  currency: string | null;
+  created_at: string;
+  profiles: { full_name?: string | null } | null;
+};
+
+export function usePosTableOpenOrders(tableIds: readonly string[]) {
+  const { applyScope, scopeKey } = useDataScope();
+  const { organizationId } = useAuth();
+  const scopedTableIds = [...new Set(tableIds.filter(Boolean))].sort();
+
+  return useQuery({
+    queryKey: ["pos", "floor-open-orders", organizationId, scopeKey, scopedTableIds],
+    enabled: Boolean(organizationId && scopedTableIds.length > 0),
+    queryFn: async () => {
+      const pageSize = 500;
+      const maximumRows = 50_000;
+      const rows: PosTableOpenOrder[] = [];
+      let expectedCount: number | null = null;
+
+      const loadTableOrderPage = (offset: number) => {
+        const query = applyScope(
+          supabase
+            .from("pos_orders")
+            .select(
+              "id, order_number, table_id, guest_count, status, grand_total, paid_total, currency, created_at, profiles!pos_orders_waiter_id_fkey(full_name)",
+              { count: "exact" },
+            ),
+          "pos_orders",
+        )
+          .in("table_id", scopedTableIds)
+          .or(POS_OPEN_FILTER)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        return query;
+      };
+
+      for (let offset = 0; offset <= maximumRows; offset += pageSize) {
+        const { data, count, error } = await loadTableOrderPage(offset);
+        if (error) throw error;
+        if (count === null) {
+          throw new Error("The restaurant floor could not verify its open-bill count.");
+        }
+        if (count > maximumRows) {
+          throw new Error("Too many open bills are attached to these tables to load safely. Use Orders & Bills and review table assignments.");
+        }
+        if (expectedCount === null) expectedCount = count;
+        else if (expectedCount !== count) {
+          throw new Error("Open bills changed while the floor was loading. Refresh the table view.");
+        }
+
+        const batch = data ?? [];
+        rows.push(...batch);
+        if (rows.length === expectedCount) return rows;
+        if (batch.length < pageSize || rows.length > expectedCount) {
+          throw new Error("The restaurant floor received an incomplete open-bill page. Refresh before seating or opening another bill.");
+        }
+      }
+
+      throw new Error("The restaurant floor could not load the complete open-bill set.");
+    },
+  });
+}
+
 export type PosOrderHistoryFilters = {
   ownership?: "mine" | "team";
   search?: string;

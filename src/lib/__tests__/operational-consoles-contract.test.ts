@@ -54,7 +54,7 @@ describe("Restaurant Floor — live service workspace", () => {
   it("shows production routing state from the live open order", () => {
     const card = readFileSync("src/components/pos/FloorTableCard.tsx", "utf8");
     expect(card).toContain("productionLabel");
-    expect(floor).toContain('usePosOrders("open")');
+    expect(floor).toContain("usePosTableOpenOrders");
     expect(floor).toContain("Service state");
   });
 

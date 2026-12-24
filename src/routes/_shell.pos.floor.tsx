@@ -40,7 +40,7 @@ import {
   useCreateOrder,
   useRestaurantAreas,
   useRestaurantTables,
-  usePosOrders,
+  usePosTableOpenOrders,
   useSaveRecord,
   useTableReservations,
 } from "@/lib/pos-data";
@@ -78,7 +78,7 @@ function FloorPage() {
   const areas = useRestaurantAreas();
   const tables = useRestaurantTables();
   const reservations = useTableReservations(new Date(Date.now() - 3600_000).toISOString());
-  const openOrders = usePosOrders("open");
+  const openOrders = usePosTableOpenOrders((tables.data ?? []).map((table) => table.id));
   const saveArea = useSaveRecord("restaurant_areas");
   const saveTable = useSaveRecord("restaurant_tables");
   const saveReservation = useSaveRecord("table_reservations");

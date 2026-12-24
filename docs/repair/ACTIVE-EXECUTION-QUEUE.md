@@ -1,5 +1,13 @@
 # Active execution queue
 
+## Food & Beverage deep review — 24 December 2026
+
+- Traced the POS/menu availability, order send and idempotency, station ticket, bar queue, kitchen state machine, recipe/stock mapping, settlement, M-Pesa tender and Finance reconciliation paths. The final focused local F&B sweep passed **240 tests across 31 files**; **26 database-inspection tests were skipped** because this run has no `PGHOST` connection. These are local code/fixture results, not a signed-in Mawimbi workflow or a live database certification.
+- Fixed a misleading POS Home card: it labelled a sum of the latest capped 200 orders as “Posted revenue today”, despite neither proving Finance posting nor using the property business date. The card now reports the already-loaded operator cash-shift state, and the redundant all-orders fetch is removed. The dashboard now labels its 200-row order list as a recent preview and points to the fully paginated Orders & Bills screen.
+- Fixed the floor's use of that capped order preview. It now requests open orders only for the visible table IDs, verifies exact row count, pages the result, and shows an error instead of allowing the floor to infer a free table from an incomplete response. This uses existing property/department scope and requires no migration.
+- TypeScript and the Enzua production build pass after this change. **F&B remains OPEN**: no fresh mixed Kitchen/Bar/Coffee/Pastry order has been traced from one waiter bill through station actions, stock movements, one cashier settlement and both revenue/COGS journals. The final-portion contention test, live actual-store mappings, role/device walkthrough, Realtime reconnect, migration-definition comparison and signed-in provider evidence remain unverified. The local read-only SQL inspection tests that skipped above must be run only against a safe isolated database.
+- The dashboard's recent list intentionally remains capped at 200 and is labelled as a preview; order history is paginated. The floor's open-bill lookup is table-scoped and completeness-checked. This reduces floor reads and prevents a silent false-free state, but does not prove hosted high-volume speed or remove every N+1/search path from the F&B catalogue.
+
 See [Scale-readiness audit — 14 December 2026](SCALE-READINESS-AUDIT.md) for the explicit 1,000-business / 2-million-actions-per-minute workload model, code-path review, safe load-test harness changes and unverified capacity evidence.
 
 ## Shared hotel Wi-Fi request admission — 14 December 2026
