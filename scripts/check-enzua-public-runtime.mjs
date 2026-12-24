@@ -19,7 +19,7 @@ const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/
 if (!/Enzua/i.test(title) || /NEØ|NEO Kilele/i.test(title)) {
   throw new Error("Public page title does not identify Enzua exclusively");
 }
-if (!html.includes("/enzua-symbol.svg") || !html.includes("/enzua.webmanifest")) {
+if (!html.includes("/brand/enzua/v0.9/icons/favicon.svg") || !html.includes("/enzua.webmanifest")) {
   throw new Error("Public page did not publish the Enzua favicon and install manifest");
 }
 
@@ -35,10 +35,10 @@ const manifestPath = manifestMatch?.[1];
 if (!manifestPath) throw new Error("Enzua web manifest link is missing");
 const manifestResponse = await get(manifestPath);
 const manifest = await manifestResponse.json();
-if (!/^Enzua\b/i.test(String(manifest.name ?? "")) || String(manifest.short_name ?? "") !== "Enzua") {
+if (!/^enzua\b/i.test(String(manifest.name ?? "")) || String(manifest.short_name ?? "").toLowerCase() !== "enzua") {
   throw new Error("Published install manifest is not Enzua-branded");
 }
-if (!Array.isArray(manifest.icons) || !manifest.icons.some((icon) => String(icon.src ?? "").startsWith("/enzua-"))) {
+if (!Array.isArray(manifest.icons) || !manifest.icons.some((icon) => String(icon.src ?? "").startsWith("/brand/enzua/v0.9/icons/enzua-"))) {
   throw new Error("Published install manifest does not reference an Enzua icon");
 }
 
