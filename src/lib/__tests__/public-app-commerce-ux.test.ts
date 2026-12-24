@@ -24,6 +24,16 @@ describe("public commerce IA", () => {
     expect(folio).toContain('/guest/$hotelSlug/checkout');
     expect(guestCheckout).toContain('useGuestFolioMpesaCheckout');
     expect(mpesaFunctions).toMatch(/rpc\("neo_mpesa_collection_start",\s*\{\s*_source_module: "guest_folio"/);
+    expect(guestCheckout).toContain("Choose which bill to pay");
+    expect(guestCheckout).toContain("This payment will apply only to the selected folio.");
+    expect(folio).toContain('search={{ folio: activeFolio?.id }}');
+  });
+  it("links each Laundry order to its own folio and distinguishes posted from pending charges", () => {
+    const laundry = read("src/routes/guest.$hotelSlug.laundry.tsx");
+    expect(laundry).toContain('search={{ folio: String(order["folio_number"]) }}');
+    expect(laundry).toContain("The Laundry charge is posted.");
+    expect(laundry).toContain("The Laundry charge is not posted yet.");
+    expect(laundry).toContain("View this bill and receipts");
   });
 });
 

@@ -15,6 +15,9 @@ import { exportGuestBillDocument } from "@/lib/document-pdf.functions";
 import { downloadDocumentPdf } from "@/lib/browser-document";
 
 export const Route = createFileRoute("/guest/$hotelSlug/folio")({
+  validateSearch: (search: Record<string, unknown>): { folio?: string | undefined } => ({
+    folio: typeof search["folio"] === "string" && search["folio"].trim() ? search["folio"] : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "My Bill — NEØ Guest" },
@@ -32,6 +35,7 @@ export const Route = createFileRoute("/guest/$hotelSlug/folio")({
 function FolioPage() {
   const ws = useWorkspace();
   const { hotelSlug } = Route.useParams();
+  const requestedFolio = Route.useSearch().folio;
   const { user, loading } = useCustomerSession();
   // The database resolves ownership from the signed-in account.
   const bill = useGuestBill(ws.organization_id, ws.branch_id, user?.id);
@@ -43,7 +47,8 @@ function FolioPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [downloadId, setDownloadId] = useState<string | null>(null);
   const exportDocument = useServerFn(exportGuestBillDocument);
-  const activeFolio = list.find((f) => f.id === selected) ?? list[0];
+  const activeFolio = list.find((f) => f.id === selected) ??
+    list.find((f) => f.id === requestedFolio || f.folio_number === requestedFolio) ?? list[0];
   const currency = activeFolio?.currency ?? "KES";
   const lines = activeFolio?.lines ?? [];
 
@@ -144,7 +149,7 @@ function FolioPage() {
 
             <div className="mt-4 rounded-2xl border border-black/5 bg-slate-50 p-4 text-sm text-slate-700">
               {paymentAvailability.data?.available && Number(activeFolio?.outstanding ?? 0) > 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-3"><span>Ready to settle this folio?</span><Link to="/guest/$hotelSlug/checkout" params={{ hotelSlug }} className="neo-commerce-primary">Go to checkout</Link></div>
+                <div className="flex flex-wrap items-center justify-between gap-3"><span>Ready to settle this folio?</span><Link to="/guest/$hotelSlug/checkout" params={{ hotelSlug }} search={{ folio: activeFolio?.id }} className="neo-commerce-primary">Go to checkout</Link></div>
               ) : "Online payment is not configured for this property yet. Settle your bill at the front desk; every payment you make is receipted below."}
             </div>
           </GuestSection>

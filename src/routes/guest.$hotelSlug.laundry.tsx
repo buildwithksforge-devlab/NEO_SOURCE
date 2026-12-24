@@ -304,6 +304,33 @@ function GuestLaundryPage() {
                     {String(order["resident"]) === "true" ? "Stay folio" : "Service folio"}: {String(order["folio_number"])}
                   </p>
                 ) : null}
+                {(() => {
+                  const events = Array.isArray(order["events"]) ? order["events"] as Record<string, unknown>[] : [];
+                  const postingState = [...events].reverse().find((event) => event["event_type"] === "posting_changed")?.["to_posting_status"];
+                  const status = String(order["status"] ?? "");
+                  const paymentMessage = status === "cancelled"
+                    ? "This order was cancelled. Check My Bill for any recorded payment or adjustment."
+                    : postingState === "posted"
+                      ? "The Laundry charge is posted. Your folio balance and confirmed receipts are available in My Bill."
+                      : postingState === "blocked" || postingState === "failed"
+                        ? "The Laundry charge needs staff review before it is treated as posted. Contact Reception if it remains unresolved."
+                        : "The Laundry charge is not posted yet. It is added to the folio after service handover is completed.";
+                  return (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/[0.03] p-2">
+                      <p className="text-xs" style={{ color: "var(--guest-muted, #52627A)" }}>{paymentMessage}</p>
+                      {order["folio_number"] ? (
+                        <Link
+                          to="/guest/$hotelSlug/folio"
+                          params={{ hotelSlug }}
+                          search={{ folio: String(order["folio_number"]) }}
+                          className="neo-guest-outline-action"
+                        >
+                          View this bill and receipts
+                        </Link>
+                      ) : null}
+                    </div>
+                  );
+                })()}
                 {Array.isArray(order["items"]) && order["items"].length > 0 ? (
                   <p className="mt-2 text-xs" style={{ color: "var(--guest-muted, #52627A)" }}>
                     {(order["items"] as Record<string, unknown>[]).map((item) =>
