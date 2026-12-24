@@ -23,6 +23,7 @@ export const productIdentity = PRODUCT_BRAND === "enzua"
       wordmark: "/enzua-wordmark.svg",
       symbol: "/enzua-symbol.svg",
       favicon: "/enzua-symbol.svg",
+      touchIcon: "/enzua-touch-icon.png",
       manifest: "/enzua.webmanifest",
       themeColor: "#FBF5E8",
     }
@@ -36,6 +37,7 @@ export const productIdentity = PRODUCT_BRAND === "enzua"
       wordmark: "/neo-wordmark.png",
       symbol: "/neo-splash-mark.png",
       favicon: "/favicon.svg",
+      touchIcon: "/apple-touch-icon.png",
       manifest: "/site.webmanifest",
       themeColor: "#0B0D0F",
     };

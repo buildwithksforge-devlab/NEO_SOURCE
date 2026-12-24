@@ -136,6 +136,25 @@ async function smokeRoutes() {
     if (route === "/" && (res.status !== 200 || !body.includes("Find somewhere to stay,"))) {
       throw new Error("The front door did not render its public content in the initial HTML");
     }
+    const isEnzuaDocument = body.includes('href="/enzua.webmanifest?build=') ||
+      process.env.VITE_PRODUCT_BRAND === "enzua";
+    if (route === "/" && isEnzuaDocument) {
+      const requiredBrandRefs = [
+        'content="Enzua"',
+        'href="/enzua-symbol.svg?build=',
+        'href="/enzua-touch-icon.png?build=',
+        'href="/enzua.webmanifest?build=',
+      ];
+      const missing = requiredBrandRefs.filter((reference) => !body.includes(reference));
+      if (missing.length) throw new Error(`Enzua document is missing current identity assets: ${missing.join(", ")}`);
+
+      const manifest = JSON.parse(await readFile(path.join(DIST, "public", "enzua.webmanifest"), "utf8"));
+      if (!Array.isArray(manifest.icons) ||
+          !manifest.icons.some((icon) => typeof icon.src === "string" && icon.src.includes("?v=enzua-identity-"))) {
+        throw new Error("Enzua install manifest does not use a versioned app icon URL");
+      }
+      console.log("  âœ“ Enzua wordmark, touch icon and install manifest use current brand assets");
+    }
     if ((route === "/privacy" || route === "/terms") &&
         (res.status !== 200 || !body.includes("NEO Group Africa Technologies Ltd"))) {
       throw new Error(`${route} did not render the legal document (HTTP ${res.status})`);

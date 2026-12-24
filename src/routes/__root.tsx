@@ -107,8 +107,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // Private by default. Search visibility is opt-in: a public route sets
       // its own robots directive, which replaces this one by meta name.
       { name: "robots", content: "noindex, nofollow" },
-      // One launch palette across the shell, the browser chrome and the
-      // installed wrapper: #0B0D0F, never a default white.
+      // Keep the browser chrome aligned with the selected product identity.
       { name: "theme-color", content: productIdentity.themeColor },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
@@ -128,14 +127,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ...(productIdentity.brand === "enzua"
         ? [
             { rel: "icon", type: "image/svg+xml", href: `${productIdentity.favicon}?build=${buildInfo.sourceId}` },
-            { rel: "apple-touch-icon", sizes: "180x180", href: `/enzua-touch-icon.png?build=${buildInfo.sourceId}` },
+            { rel: "apple-touch-icon", sizes: "180x180", href: `${productIdentity.touchIcon}?build=${buildInfo.sourceId}` },
           ]
         : [
             { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
             { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=neo-3" },
             { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=neo-3" },
             { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png?v=neo-3" },
-            { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=neo-3" },
+            { rel: "apple-touch-icon", sizes: "180x180", href: `${productIdentity.touchIcon}?build=${buildInfo.sourceId}` },
           ]),
       { rel: "manifest", href: `${productIdentity.manifest}?build=${buildInfo.sourceId}` },
     ],

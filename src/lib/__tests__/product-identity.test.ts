@@ -16,6 +16,7 @@ describe("deployment product identity", () => {
         poweredBy: "IMARVO",
         wordmark: "/enzua-wordmark.svg",
         symbol: "/enzua-symbol.svg",
+        touchIcon: "/enzua-touch-icon.png",
         manifest: "/enzua.webmanifest",
       });
     } else {
@@ -23,6 +24,7 @@ describe("deployment product identity", () => {
         name: "NEØ",
         poweredBy: "NEØ",
         wordmark: "/neo-wordmark.png",
+        touchIcon: "/apple-touch-icon.png",
         manifest: "/site.webmanifest",
       });
     }

@@ -1,5 +1,15 @@
 /site.webmanifest
   Cache-Control: no-cache, must-revalidate
+/enzua.webmanifest
+  Cache-Control: no-cache, must-revalidate
+/enzua-app-icon.png
+  Cache-Control: no-cache, must-revalidate
+/enzua-touch-icon.png
+  Cache-Control: no-cache, must-revalidate
+/favicon.svg
+  Cache-Control: no-cache, must-revalidate
+/apple-touch-icon.png
+  Cache-Control: no-cache, must-revalidate
 /worker-push-sw.js
   Cache-Control: no-cache, must-revalidate
   Service-Worker-Allowed: /
