@@ -81,6 +81,7 @@ var r=JSON.parse(localStorage.getItem(${JSON.stringify(BRAND_CACHE_KEY)})||"null
 if(!r)return;
 var k=r.theme==="dark"||(r.theme==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
 document.documentElement.classList.toggle("dark",k);
+document.documentElement.dataset.appearance=k?"dark":"light";
 var d=[];
 if(r.primary)d.push("--brand:"+r.primary);
 if(r.accent)d.push("--brand-accent:"+r.accent);

@@ -159,56 +159,63 @@
   --elevation-3: 0 2px 4px oklch(0.16 0.032 264 / 0.06), 0 24px 48px -28px oklch(0.16 0.032 264 / 0.35);
 }
 
-/* Enzua's deployment-specific operating palette. Tenant appearance settings
-   continue to override the two brand tokens through the existing brand cache. */
+/* Enzua Horizon U v0.9 system. Tenant appearance settings continue to
+   override the existing brand tokens; functional state colours stay separate. */
 html[data-product-brand="enzua"] {
-  --font-sans: "Manrope", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --color-neo-midnight: #252643;
-  --color-neo-navy: #252643;
-  --color-neo-turquoise: #747BC9;
-  --color-neo-aqua: #747BC9;
-  --color-neo-white: #F4F6FA;
-  --color-neo-gold: #E52D45;
-  --color-neo-steel: #555A78;
-  --color-neo-mist: #DCE4F4;
-  --brand: #747BC9;
-  --brand-foreground: #252643;
-  --brand-accent: #E52D45;
-  --background: #F4F6FA;
-  --foreground: #252643;
+  --enzua-black: #000000;
+  --enzua-carbon: #111111;
+  --enzua-teal: #073F40;
+  --enzua-red: #E32636;
+  --enzua-cream: #FFF8E7;
+  --enzua-white: #FFFFFF;
+  --font-sans: "Plus Jakarta Sans", "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --color-neo-midnight: #111111;
+  --color-neo-navy: #292929;
+  --color-neo-turquoise: #073F40;
+  --color-neo-aqua: #073F40;
+  --color-neo-white: #FFFFFF;
+  --color-neo-gold: #E32636;
+  --color-neo-steel: #292929;
+  --color-neo-mist: #F5F5F2;
+  --brand: #073F40;
+  --brand-foreground: #FFFFFF;
+  --brand-accent: #E32636;
+  --brand-accent-foreground: #000000;
+  --background: #FFF8E7;
+  --foreground: #000000;
   --card: #FFFFFF;
-  --card-foreground: #252643;
+  --card-foreground: #000000;
   --popover: #FFFFFF;
-  --popover-foreground: #252643;
-  --primary-soft: #DCE4F4;
-  --secondary: #DCE4F4;
-  --secondary-foreground: #252643;
-  --muted: #EDF0F8;
-  --muted-foreground: #555A78;
-  --accent: #E52D45;
-  --accent-foreground: #FFFFFF;
-  --border: #D8DEEF;
-  --input: #CDD4E8;
-  --ring: #747BC9;
-  --sidebar: #252643;
-  --sidebar-foreground: #DCE4F4;
-  --sidebar-primary: #9BA1EC;
-  --sidebar-primary-foreground: #252643;
-  --sidebar-accent: #343654;
+  --popover-foreground: #000000;
+  --primary-soft: #E5E5E0;
+  --secondary: #F5F5F2;
+  --secondary-foreground: #141414;
+  --muted: #F5F5F2;
+  --muted-foreground: #292929;
+  --accent: #E32636;
+  --accent-foreground: #000000;
+  --border: #A3A3A3;
+  --input: #A3A3A3;
+  --ring: #073F40;
+  --sidebar: #141414;
+  --sidebar-foreground: #FFFFFF;
+  --sidebar-primary: #073F40;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #292929;
   --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: rgb(220 228 244 / 16%);
-  --sidebar-ring: #9BA1EC;
+  --sidebar-border: rgb(255 255 255 / 16%);
+  --sidebar-ring: #E32636;
   --surface-1: #FFFFFF;
-  --surface-2: #F4F6FA;
-  --surface-3: #E9EDF7;
-  --chip: #E9EDF7;
-  --chip-foreground: #424765;
-  --chip-selected: #DCE4F4;
-  --chip-selected-foreground: #252643;
-  --outline-subtle: #CDD4E8;
-  --elevation-1: 0 1px 2px rgb(37 38 67 / 6%);
-  --elevation-2: 0 1px 2px rgb(37 38 67 / 5%), 0 10px 24px -16px rgb(37 38 67 / 22%);
-  --elevation-3: 0 2px 4px rgb(37 38 67 / 7%), 0 24px 48px -28px rgb(37 38 67 / 28%);
+  --surface-2: #FFF8E7;
+  --surface-3: #F5F5F2;
+  --chip: #F5F5F2;
+  --chip-foreground: #292929;
+  --chip-selected: #E5E5E0;
+  --chip-selected-foreground: #000000;
+  --outline-subtle: #A3A3A3;
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 6%);
+  --elevation-2: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 24px -16px rgb(0 0 0 / 22%);
+  --elevation-3: 0 2px 4px rgb(0 0 0 / 7%), 0 24px 48px -28px rgb(0 0 0 / 28%);
   font-family: "Manrope", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -217,74 +224,113 @@ html[data-product-brand="enzua"] body {
 }
 
 html[data-product-brand="enzua"] .neo-pub {
-  color: #F4F6FA;
+  color: #FFFFFF;
   background:
-    radial-gradient(120% 80% at 12% -10%, rgb(116 123 201 / 24%) 0%, transparent 55%),
-    radial-gradient(90% 70% at 100% 0%, rgb(229 45 69 / 12%) 0%, transparent 50%),
-    linear-gradient(180deg, #343654 0%, #252643 55%, #1C1D31 100%);
+    radial-gradient(120% 80% at 12% -10%, rgb(7 63 64 / 35%) 0%, transparent 55%),
+    radial-gradient(90% 70% at 100% 0%, rgb(227 38 54 / 12%) 0%, transparent 50%),
+    linear-gradient(180deg, #292929 0%, #141414 55%, #000000 100%);
 }
 html[data-product-brand="enzua"] .neo-pub-header {
-  background: rgb(37 38 67 / 82%);
-  box-shadow: inset 0 -1px 0 rgb(220 228 244 / 14%);
+  background: rgb(20 20 20 / 88%);
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 14%);
 }
 html[data-product-brand="enzua"] .neo-pub-cover {
   background:
-    radial-gradient(80% 90% at 20% 0%, rgb(116 123 201 / 40%) 0%, transparent 60%),
-    linear-gradient(140deg, #343654 0%, #252643 60%, #1C1D31 100%);
+    radial-gradient(80% 90% at 20% 0%, rgb(7 63 64 / 55%) 0%, transparent 60%),
+    linear-gradient(140deg, #292929 0%, #141414 60%, #000000 100%);
 }
 html[data-product-brand="enzua"] .neo-pub-hero-veil {
   background:
-    linear-gradient(180deg, rgb(37 38 67 / 52%) 0%, rgb(37 38 67 / 80%) 55%, #252643 100%),
-    linear-gradient(90deg, rgb(37 38 67 / 86%) 0%, rgb(37 38 67 / 24%) 70%);
+    linear-gradient(180deg, rgb(20 20 20 / 52%) 0%, rgb(20 20 20 / 80%) 55%, #141414 100%),
+    linear-gradient(90deg, rgb(20 20 20 / 86%) 0%, rgb(20 20 20 / 24%) 70%);
 }
 html[data-product-brand="enzua"] .neo-pub-hero-mark {
-  filter: drop-shadow(0 0 80px rgb(116 123 201 / 42%));
+  filter: drop-shadow(0 0 80px rgb(227 38 54 / 24%));
 }
 html[data-product-brand="enzua"] .neo-pub-card:focus-visible,
 html[data-product-brand="enzua"] .neo-pub-navlink:focus-visible {
-  outline-color: #A9AEF1;
+  outline-color: #E32636;
 }
 html[data-product-brand="enzua"] .neo-pub-card:hover {
-  box-shadow: inset 0 0 0 1px rgb(116 123 201 / 55%), 0 24px 48px -28px rgb(0 0 0 / 75%);
+  box-shadow: inset 0 0 0 1px rgb(7 63 64 / 75%), 0 24px 48px -28px rgb(0 0 0 / 75%);
 }
 html[data-product-brand="enzua"] .neo-pub-float {
-  background: rgb(37 38 67 / 90%);
-  box-shadow: inset 0 0 0 1px rgb(220 228 244 / 16%), 0 18px 40px -20px rgb(0 0 0 / 82%);
+  background: rgb(20 20 20 / 92%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%), 0 18px 40px -20px rgb(0 0 0 / 82%);
 }
 html[data-product-brand="enzua"] .neo-pub-footer {
-  background: linear-gradient(180deg, rgb(220 228 244 / 4%) 0%, transparent 100%);
-  box-shadow: inset 0 1px 0 rgb(220 228 244 / 12%);
+  background: linear-gradient(180deg, rgb(255 255 255 / 4%) 0%, transparent 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
 html[data-product-brand="enzua"].dark {
-  --background: #1C1D31;
-  --foreground: #F4F6FA;
-  --card: #252643;
-  --card-foreground: #F4F6FA;
-  --popover: #252643;
-  --popover-foreground: #F4F6FA;
-  --primary: #A9AEF1;
-  --primary-foreground: #252643;
-  --primary-soft: #343654;
-  --secondary: #343654;
-  --secondary-foreground: #F4F6FA;
-  --muted: #2D2F4A;
-  --muted-foreground: #C0C5DC;
-  --accent: #F05B6E;
-  --accent-foreground: #252643;
-  --border: rgb(220 228 244 / 16%);
-  --input: rgb(220 228 244 / 18%);
-  --ring: #A9AEF1;
-  --sidebar: #151627;
-  --sidebar-accent: #252643;
-  --surface-1: #252643;
-  --surface-2: #1C1D31;
-  --surface-3: #2D2F4A;
-  --chip: #2D2F4A;
-  --chip-foreground: #DCE4F4;
-  --chip-selected: #343654;
-  --chip-selected-foreground: #F4F6FA;
-  --outline-subtle: rgb(220 228 244 / 18%);
+  --background: #141414;
+  --foreground: #FFF8E7;
+  --card: #292929;
+  --card-foreground: #FFFFFF;
+  --popover: #292929;
+  --popover-foreground: #FFFFFF;
+  --brand: #073F40;
+  --brand-foreground: #FFFFFF;
+  --primary: #073F40;
+  --primary-foreground: #FFFFFF;
+  --primary-soft: #292929;
+  --secondary: #292929;
+  --secondary-foreground: #FFFFFF;
+  --muted: #292929;
+  --muted-foreground: #E5E5E0;
+  --accent: #E32636;
+  --accent-foreground: #000000;
+  --border: rgb(255 255 255 / 20%);
+  --input: rgb(255 255 255 / 26%);
+  --ring: #E32636;
+  --sidebar: #000000;
+  --sidebar-accent: #292929;
+  --surface-1: #292929;
+  --surface-2: #141414;
+  --surface-3: #292929;
+  --chip: #292929;
+  --chip-foreground: #FFFFFF;
+  --chip-selected: #073F40;
+  --chip-selected-foreground: #FFFFFF;
+  --outline-subtle: rgb(255 255 255 / 20%);
+}
+
+html[data-product-brand="enzua"] .enzua-logo-auto { display: inline-flex; align-items: center; }
+html[data-product-brand="enzua"] .enzua-logo-auto__dark { display: none; }
+html[data-product-brand="enzua"][data-appearance="dark"] .enzua-logo-auto__light,
+html[data-product-brand="enzua"].dark .enzua-logo-auto__light { display: none; }
+html[data-product-brand="enzua"][data-appearance="dark"] .enzua-logo-auto__dark,
+html[data-product-brand="enzua"].dark .enzua-logo-auto__dark { display: block; }
+html[data-product-brand="enzua"] .enzua-full-lockup { max-width: min(76vw, 510px); height: auto; }
+html[data-product-brand="enzua"] .enzua-logo-auto img { flex: none; }
+.enzua-lower-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  color: #000000;
+  font-family: "Manrope", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  font-size: 1em;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.075em;
+  font-feature-settings: "kern" 1;
+}
+.enzua-lower-wordmark__u { color: #E32636; }
+.enzua-lower-wordmark--inverse { color: #FFF8E7; }
+.enzua-lower-wordmark--light { color: #000000; }
+.enzua-lower-wordmark--white { color: #FFFFFF; }
+.enzua-lower-wordmark--black { color: #000000; }
+.enzua-lower-wordmark--white .enzua-lower-wordmark__u { color: #FFFFFF; }
+.enzua-lower-wordmark--black .enzua-lower-wordmark__u { color: #000000; }
+html[data-product-brand="enzua"].dark .enzua-lower-wordmark:not(.enzua-lower-wordmark--light):not(.enzua-lower-wordmark--black) { color: #FFF8E7; }
+html[data-product-brand="enzua"].dark .enzua-lower-wordmark__u { color: #E32636; }
+@media (prefers-color-scheme: dark) {
+  html[data-product-brand="enzua"]:not([data-appearance]) .enzua-lower-wordmark:not(.enzua-lower-wordmark--light):not(.enzua-lower-wordmark--black) { color: #FFF8E7; }
+}
+@media (prefers-color-scheme: dark) {
+  html[data-product-brand="enzua"]:not([data-appearance]) .enzua-logo-auto__light { display: none; }
+  html[data-product-brand="enzua"]:not([data-appearance]) .enzua-logo-auto__dark { display: block; }
 }
 
 

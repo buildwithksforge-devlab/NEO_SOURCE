@@ -1,12 +1,16 @@
 import { cn } from "@/lib/utils";
 import { NEO_SYMBOL_SRC, NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { BrandLogo, type BrandLogoSurface } from "@/components/brand/BrandLogo";
 import { productIdentity } from "@/lib/product-identity";
 
 /**
  * Standalone NEØ Ø mark (supplied artwork). Used in the sidebar, mobile header
  * and anywhere the platform identity must stay visible alongside hotel branding.
  */
-export function NeoGlyph({ className }: { className?: string }) {
+export function NeoGlyph({ className, surface = "auto" }: { className?: string; surface?: BrandLogoSurface }) {
+  if (productIdentity.brand === "enzua") {
+    return <BrandLogo variant="symbol" surface={surface} className={cn("size-8 object-contain", className)} />;
+  }
   return (
     <img
       src={NEO_SYMBOL_SRC}
@@ -18,7 +22,10 @@ export function NeoGlyph({ className }: { className?: string }) {
 }
 
 /** Compact horizontal NEØ logo (supplied artwork). */
-export function NeoWordmark({ className }: { className?: string }) {
+export function NeoWordmark({ className, surface = "auto" }: { className?: string; surface?: BrandLogoSurface }) {
+  if (productIdentity.brand === "enzua") {
+    return <BrandLogo variant="wordmark" surface={surface} className={cn("h-5 w-auto object-contain", className)} />;
+  }
   return (
     <img
       src={NEO_WORDMARK_SRC}

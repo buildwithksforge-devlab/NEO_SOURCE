@@ -27,9 +27,9 @@ function CreatorCredit({ className }: { className?: string }) {
 }
 
 const brandBackground = {
-  backgroundColor: productIdentity.brand === "enzua" ? "#252643" : "#020a1c",
+  backgroundColor: productIdentity.brand === "enzua" ? "#141414" : "#020a1c",
   backgroundImage: productIdentity.brand === "enzua"
-    ? "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(116,123,201,0.2), transparent 70%), linear-gradient(180deg, #252643 0%, #1c1d31 100%)"
+    ? "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(7,63,64,0.32), transparent 70%), radial-gradient(ellipse 60% 50% at 100% 100%, rgba(227,38,54,0.12), transparent 72%), linear-gradient(180deg, #292929 0%, #141414 100%)"
     : "radial-gradient(ellipse 80% 60% at 50% 12%, rgba(24,196,200,0.16), transparent 70%), linear-gradient(180deg, #020a1c 0%, #07142d 100%)",
 };
 
@@ -45,16 +45,17 @@ function BrandPanel({ compact = false }: { compact?: boolean }) {
     >
       <NeoSymbol
         aria-hidden
+        surface="dark"
         className="pointer-events-none absolute -right-16 top-1/2 size-[520px] -translate-y-1/2 opacity-[0.035]"
       />
       {compact ? (
         <>
-          <NeoSymbol animate className="size-14" />
-          <NeoLockup animate size="sm" className="mt-4" />
+          <NeoSymbol animate surface="dark" className="size-14" />
+          <NeoLockup animate size="sm" surface="dark" className="mt-4" />
         </>
       ) : (
         <>
-          <NeoLockup animate className="relative" />
+          <NeoLockup animate surface="dark" className="relative" />
           <CreatorCredit className="absolute bottom-6" />
         </>
       )}
@@ -93,7 +94,7 @@ export function AuthLayout({
 
       {/* The form sits on a soft tinted field rather than flat white, so the
           card carrying it reads as a real object with an edge and a shadow. */}
-      <div className="relative -mt-8 flex flex-1 flex-col items-center rounded-t-[28px] bg-[#eef2f8] px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 shadow-[0_-18px_40px_-24px_rgba(2,10,28,0.6)] sm:px-6 lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:py-12 lg:shadow-none">
+      <div className={cn("relative -mt-8 flex flex-1 flex-col items-center rounded-t-[28px] px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-8 shadow-[0_-18px_40px_-24px_rgba(2,10,28,0.6)] sm:px-6 lg:mt-0 lg:justify-center lg:rounded-none lg:px-10 lg:py-12 lg:shadow-none", productIdentity.brand === "enzua" ? "bg-[#FFF8E7]" : "bg-[#eef2f8]")}>
         <div className={cn("w-full", wide ? "max-w-[780px]" : "max-w-[520px]")}>
           <div className="rounded-3xl border border-neo-mist bg-neo-white p-6 shadow-[0_28px_60px_-32px_rgba(2,10,28,0.45)] sm:p-8">
             {header}

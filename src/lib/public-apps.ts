@@ -7,6 +7,7 @@
  */
 
 import type { ExperienceBrand } from "./experience-brand";
+import { productIdentity } from "./product-identity";
 
 export type PublicAppKey = "guest" | "delivery" | "rider";
 
@@ -58,13 +59,13 @@ export type PublicWorkspace = {
  * (4.5:1) against white; `steelSoft` keeps the lighter tone for non-text use.
  */
 export const brandFallback = {
-  primary: "#18C4C8",
-  secondary: "#07142D",
-  background: "#F7F9FC",
-  navy: "#020A1C",
-  steel: "#5A6880",
-  steelSoft: "#8290A6",
-  mist: "#E8EDF3",
+  primary: productIdentity.brand === "enzua" ? "#073F40" : "#18C4C8",
+  secondary: productIdentity.brand === "enzua" ? "#000000" : "#07142D",
+  background: productIdentity.brand === "enzua" ? "#FFF8E7" : "#F7F9FC",
+  navy: productIdentity.brand === "enzua" ? "#111111" : "#020A1C",
+  steel: productIdentity.brand === "enzua" ? "#292929" : "#5A6880",
+  steelSoft: productIdentity.brand === "enzua" ? "#555555" : "#8290A6",
+  mist: productIdentity.brand === "enzua" ? "#F5F5F2" : "#E8EDF3",
 };
 
 export function slugify(value: string) {

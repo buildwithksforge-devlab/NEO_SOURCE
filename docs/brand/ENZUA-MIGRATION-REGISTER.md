@@ -1,66 +1,62 @@
-# Enzua product identity migration
+# Enzua Horizon U rebrand preview register
 
-Status date: 21 December 2026. This is a product-identity migration on the existing NEØ codebase. Operational data, database names, RPC contracts, payment integrations, workspace branding and tenant permissions remain unchanged.
+**Review date:** 24 December 2026
+**State:** Local preview build ready for founder review; no production deployment made.
+**Source branch:** `work/neo-integrated-20261123-140657`
+**Brand source:** `ENZUA_HorizonU_Social_and_OS_Kit.zip` (candidate v0.9)
+**Source ZIP SHA-256:** `0679D11F9DD18ED2D4D56EADE029831CD87B764468A2F7A7499CEA59A1B0B2F0`
 
-## Source baseline
+## Scope and brand decision
 
-- Branch: `work/neo-integrated-20261123-140657`.
-- Existing Cloudflare entry: `https://neo-preview.neo-hospitality.workers.dev`.
-- Existing Lovable entry and managed-service bridge: `https://horizon-prime-os.lovable.app`.
-- Existing host name, Worker identifiers, database schema, API contracts, migrations, integration settings and historical documents are retained as technical compatibility identifiers.
-- Existing property/tenant logo, name and theme data continue to come from their saved configuration. Enzua is the platform identity only.
-- Existing NEØ manifest, icon files and deployed behaviour remain the default unless `VITE_PRODUCT_BRAND=enzua` is explicitly set for a separate build.
+This is a brand layer over the existing Enzua/NEØ application. It does not replace operating workflows, tenant records, property identities, database objects, payment settings, integrations, user roles, or saved hotel artwork.
 
-## Implemented in source
+The selected kit contains 56 source files copied byte-for-byte under `public/brand/enzua/v0.9/`: 33 master SVGs, 20 app/browser icons and 3 theme/contrast files. It includes the exact Horizon symbol, Union U, supplied uppercase wordmark and logo variants. The separate blue/lavender Horizon-only ZIP was not mixed into this identity.
 
-- Added one build-time product identity configuration. The legacy value is the safe default. An Enzua build selects Enzua, IMARVO attribution, the new app metadata and the Enzua design palette.
-- Added Enzua and IMARVO SVG lockups, a standalone Enzua U mark and a separate Enzua web manifest.
-- Connected the common sign-in, front door, workspace shell identity, app install prompt, startup frame, receipts and document attribution to the selected product identity.
-- Added Enzua palette values for shared semantic UI tokens, authentication styling and public surfaces. Existing tenant branding remains above the platform defaults.
-- Kept the old public endpoints and the managed Horizon bridge. Configured Enzua origin support is opt-in and fails closed when absent.
-- Added a product identity unit check. No transaction, role, stock, payment or reservation logic is changed by this rebrand layer.
+**Lowercase direction:** the founder selected lowercase `enzua` after the kit was supplied. The kit has no lowercase wordmark vector: its official vector spells uppercase `ENZUA`. Product labels and shared UI wordmarks therefore render `enzua` as live Manrope text with the lowercase `u` in signature red; the exact supplied Horizon symbol and install icons remain unchanged. This is an explicit preview treatment, not a claim that the lowercase letters or lowercase U are in the supplied vector. The founder should approve this rendered wordmark before publication. A future official lowercase vector should come from the brand owner, not be inferred from the uppercase paths.
 
-## Required external configuration before an Enzua release
+The `Powered by IMARVO` mark remains separate. Its visual treatment is black on a white plate in small public-surface lockups. No trademark registration or legal-company status is claimed.
 
-No new public origin has been provisioned or verified. Do not publish a guessed host. Before the Enzua build can be deployed, the owner must select and control an available address (for example, an account-owned Workers.dev name or enzua.io after domain approval), then configure that exact HTTPS origin in `VITE_PUBLIC_SITE_URL` and `PUBLIC_SITE_URL`.
+## Path-level implementation map
 
-Because it is a separate Worker/site, provision and verify its own existing-runtime bindings and server secrets for the same approved backend. Do not copy secret values into source, build output, browser code or this register. Verify the same Supabase project, Auth redirect allowlist, password-reset/email-verification URLs, CORS origins, session and cookie behaviour, payment callback origin, public app URLs and print-agent connection. The existing payment release gate must stay unchanged.
-
-The current Worker deployment script explicitly targets `neo-preview`. It must continue to do so for the legacy NEØ link. A second Worker needs an account-controlled name and verified bindings; changing the existing script target would replace the old service and is not the migration intended here. No domain purchase, new infrastructure spend, DNS change or production publication has been made.
-
-## Cloudflare connection check · 21 December 2026
-
-- The Enzua Cloudflare account has a `neo-source` Worker project connected to `buildwithksforge-devlab/NEO_SOURCE` on `work/neo-integrated-20261123-140657`. This is not the existing `neo-preview` Worker and must remain a separate release path.
-- The `neo-source` Production and Preview Base runtime-variable tables were empty, its Preview Base had no bindings, and build details showed no build variables. This account's Worker therefore did not have Supabase or bridge settings at inspection time.
-- The API-triggered build logs checked out `51196e3` and failed because that revision lacked the required `previews` block. Commit `9d3a233` added the block and completed the build/upload, but Wrangler reported that the branch preview had no active URL. `preview_urls: true` is now set here to let the next branch build publish its preview address without changing a production route.
-- The NEØ deployment path is separate: `scripts/deploy-neo-preview.ps1` fixes the target to Worker `neo-preview`, pins the legacy brand to `neo`, preserves saved Worker variables, and gates upload on typecheck, build smoke, release fingerprint, migration checks and payment-queue safeguards. That script must not be retargeted to Enzua.
-- The browser client uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` directly. The bridge covers selected privileged paths and cannot replace those browser settings. Keep `SUPABASE_SERVICE_ROLE_KEY` and `NEO_BRIDGE_SECRET` server-only. Configure the Enzua Worker with the same approved Supabase project and bridge setup through Cloudflare runtime/build settings; set `NEO_BRIDGE_ORIGIN` to the existing Horizon bridge origin and configure public origins only after Cloudflare assigns the Enzua URL.
-- Verification remains open: the local Enzua build succeeds, but Cloudflare's `9d3a233` branch build has no active URL and the account's Worker settings do not show the required Supabase or bridge values. Enzua sign-in and workspace data therefore have not been verified.
-
-## Asset and installation register
-
-| Item | Source state | Migration state |
+| Surface | Implementation | Evidence/status |
 |---|---|---|
-| Enzua wordmark | References embedded in the founder's brief; no standalone source file in the repository | SVG source added from the supplied name and visual direction; replace with the founder's original vector before claiming exact-logo acceptance |
-| Enzua symbol | Reference image embedded in the brief; no standalone source file in the repository | SVG mark added; exact founder artwork remains to be supplied/exported |
-| IMARVO wordmark | Reference image embedded in the brief; no standalone source file in the repository | SVG text lockup added; exact founder artwork remains to be supplied/exported |
-| Favicon and PWA | Existing NEO PNG/ICO/manifest files | Enzua SVG manifest/icon added; legacy assets untouched. Native package identifiers and existing NEØ installs have not been renamed |
-| Push notification name | Existing push service worker | Brand name resolves by host; new origin still needs install/device verification |
-| Font and colours | Locally shipped approved fonts already include Manrope | Enzua uses Manrope and the supplied porcelain/aubergine/iris/mist palette; tenant-selected styling still takes precedence |
-| Documents | Hotel legal identity and saved property branding | Enzua/IMARVO product attribution changes by build; customer and historical document data are preserved |
-| Social preview | Existing NEO artwork | Still NEO artwork; create/use an approved Enzua social preview asset before public launch |
-| Downloadable print agent | Existing package named `NEO-Print-Agent-Windows.zip` | Package identity/signature is intentionally untouched; a rebranded signed package needs a separate release and update-path review |
+| Canonical asset store | Exact files in `public/brand/enzua/v0.9/{master,icons,theme}` | Source kit assets are retained without edits; build copies them into `.output/public/brand/enzua/v0.9/`. |
+| Shared logo renderer | `src/components/brand/BrandLogo.tsx`, wired through `NeoIdentity.tsx` and `NeoGlyph.tsx` | Enzua full/symbol variants read the package paths; lowercase wordmark is explicitly the UI text treatment above. Theme-aware SVG pairs are selected for auto surfaces. |
+| Main sign-in and welcome | `src/components/auth/AuthLayout.tsx` | Enzua mark/word treatment and new palette; both compact and full lockups use the dark-panel variant. |
+| Public front door and guest shell | `FrontDoorScreen.tsx`, `NeoPublic.tsx`, `PublicAppShell.tsx` | Product mark appears on dark public panels with the correct surface choice. Tenant property names, logos and brand values continue to come from saved tenant configuration. |
+| Staff navigation and platform screens | `Topbar.tsx`, `Sidebar.tsx`, `continue.tsx`, `platform-console.tsx` | Shared mark/word treatment is applied; sidebar emblem uses the dark-surface artwork. |
+| Theme and hotel fallback | `src/styles.css`, `experience-brand.ts`, `public-apps.ts` | Enzua defaults use black `#000000`, carbon `#111111`, deep teal `#073F40`, signature red `#E32636`, cream `#FFF8E7`, white `#FFFFFF`. Existing tenant-level appearance continues to override platform defaults. |
+| Startup screen | `src/lib/launch-splash.ts` | Uses exact supplied Horizon symbol, short lowercase word treatment, reduced-motion path, retry state, and a 650 ms maximum cold-start visual floor (dismisses when the app is painted). The synthetic rotating ring was removed. |
+| Browser, PWA and push identity | `src/routes/__root.tsx`, `public/enzua.webmanifest`, `public/worker-push-sw.js`, `public/_headers` | ICO/SVG/16/32/48 PNG/apple touch and 192/512 PWA/maskable assets now point to package icons; install labels are lowercase `enzua`. Legacy NEO manifest and icon paths remain unchanged for NEO builds. |
+| Printed business documents | `DocumentPreview.tsx`, `ThermalReceipt.tsx`, PDF renderers | Data and tenant header stay intact; Enzua product attribution is already sourced from `productIdentity.poweredBy` and resolves to IMARVO. Visual print proofs were not run in this rebrand pass. |
+| Emails and legal identity | `emails/auth/*`, legal copy and sender configuration | Shared Supabase email source still says NEØ. The NEØ and Enzua products share the current auth project, so replacing this template would affect both. Keep as an explicit blocker until host-aware email templates/branding are separated. No sender, domain, legal name or provider setting was changed. |
+| Native packages / device installs | Repository scan | No Android/iOS project source was found. Browser install assets are updated; already-installed device icon refresh has not been verified on real devices. |
 
-## Retained legacy references
+## Remaining source-wide visible-copy inventory
 
-`neo_*` database/RPC names, environment binding names, payment and managed-relay routes, audit and test evidence, the old host, and historical document/print package identifiers remain as compatibility or provenance identifiers. They are not exposed as the Enzua product name on the shared identity surfaces changed here. Some deeper route copy still contains literal NEØ wording; it is recorded for a source-level customer-facing copy sweep, not silently rewritten by a global DOM observer. That sweep must preserve the legacy build's text and all property-specific branding.
+This is not a blind text replacement. A `NEØ`/`NEO` search found further literal product copy in Intelligence, onboarding/import, admin/configuration, notifications, Finance explanations and some route metadata. Internal RPC names, server bindings, audit history, report references, CI contracts, receipt data and legacy NEO deployment paths are also present and remain compatibility identifiers. Some metadata is normalized to lowercase `enzua` at runtime, but this preview has not completed a source-by-source copy review of every literal product mention. The full ecosystem copy sweep, email split, screenshot/device visual review and user walkthrough remain open acceptance work.
 
-## Verification still required
+## Verification
 
-Verified on 21 December 2026: TypeScript completed; the full Enzua build completed with `VITE_PUBLIC_SITE_URL=https://preview.enzua.io`; the default NEØ Cloudflare-target build completed; the default build smoke passed; and the compiled public output retained the NEØ manifest while including the Enzua assets. `git diff --check` passed. Vitest could not start because esbuild, through the workspace's linked `node_modules`, was denied access while resolving `vitest.config.ts`; focused unit tests therefore remain unverified. Browser/device visual review, exact approved artwork, existing regressions and a new-origin preview remain open. Build warnings include existing validator deprecations, oversized chunks and an ineffective dynamic import. None of these results certify provider settlement or the 34 operational workflows.
+- Direct TypeScript command (`node node_modules/typescript/bin/tsc --noEmit`): passed.
+- Enzua production build (`node scripts/build-enzua.mjs`): passed.
+- Built server smoke (`node scripts/build-smoke.mjs --no-build`): passed: public entry, auth, privacy and terms returned 200; no broken interop destructures; preview HTTPS and private/no-store checks passed; stubbed print/communications routes did not make live requests.
+- Public asset scan: passed with one non-production sentinel over 999 public files.
+- Focused identity/accessibility/splash tests with `VITE_PRODUCT_BRAND=enzua`: 4 files, 19 tests passed after updating the public-app contrast assertion to validate WCAG AA rather than the former NEO hex value.
+- The complete offline regression run finished at 630 files passed, 12 skipped, 7,267 passed tests and 155 skipped tests, with one failure in the old contrast assertion. That full run started before the test correction; the four-file rerun passed, but the full suite has not been rerun. The repository-wide regression gate is therefore not reported green.
+- No signed-in workflows, Supabase/Auth redirects, real notification sends, payment flows, physical print devices, installed mobile clients, production routes, or live capacity were exercised.
 
-The existing `scripts/deploy-neo-preview.ps1` now explicitly builds the legacy NEØ identity even if the shell contains an Enzua brand flag. It still targets only `neo-preview`. Do not deploy an Enzua build to this Worker. No Enzua production link can be issued until the account-controlled destination, Auth/CORS allowlists, runtime bindings and independent Worker deployment target are provisioned and verified.
+The `npm run typecheck` wrapper was refused by the local NVM trust policy; the same TypeScript compiler was run directly from the installed dependency and passed. Existing build warnings include TanStack `inputValidator` deprecations, plugin/config notices and bundle-size warnings; they are not new branding errors and remain visible in build output.
 
-## Rollback
+## Release and rollback boundary
 
-For the existing NEØ release, keep `VITE_PRODUCT_BRAND` unset or set it to `neo`; the existing Worker script keeps its `neo-preview` target. To roll back an Enzua preview, stop routing users to that separate origin and rebuild it with `VITE_PRODUCT_BRAND=neo`. Do not rename or delete database, tenant, Worker, Auth, payment or printing identifiers as part of rollback.
+No migration, secret, Auth redirect, CORS, callback, payment gate, route, DNS record or production Worker setting was changed. No live deployment or branch push was performed by this rebrand step. The current `.output` is a local Enzua build for review only; it must not be described as the live preview.
+
+For a local rollback, build with `VITE_PRODUCT_BRAND=neo`; the original NEO identity, assets and deployment script remain present. Remove the Enzua product setting from the preview build to restore the previous product identity. Tenant and operational data do not need rollback.
+
+## Founder review items
+
+1. Review the lowercase `enzua` text wordmark beside the unchanged supplied Horizon U symbol. Approve it as a preview treatment or supply a finalized lowercase vector that retains your required custom U geometry.
+2. Review favicon, app icon, dark/light logo placement and the entrance motion on desktop and mobile.
+3. Decide how separate NEØ and Enzua auth email branding should be delivered while retaining the shared Supabase project.
+4. Approve a preview host and any publication settings separately. Production release remains a separate decision.

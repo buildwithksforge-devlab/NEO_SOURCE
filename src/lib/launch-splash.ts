@@ -35,11 +35,11 @@ const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
   : productIdentity.wordmark;
 const IS_ENZUA_LAUNCH = productIdentity.brand === "enzua";
 const LAUNCH_BRAND_MARKUP = IS_ENZUA_LAUNCH
-  ? `<img id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" src="${productIdentity.wordmark}" alt="${productIdentity.name}" decoding="async" fetchpriority="high" />
+  ? `<span id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" role="img" aria-label="enzua"><span>enz</span><span class="neo-launch__u">u</span><span>a</span></span>
     <p id="neo-launch-word" class="neo-launch__word" hidden>${productIdentity.name}</p>`
   : `<p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>`;
 const LAUNCH_MARK_ORBIT = IS_ENZUA_LAUNCH
-  ? `<span class="neo-launch__spinner" aria-hidden="true"></span>`
+  ? ""
   : `<span class="neo-launch__halo"></span>`;
 const LAUNCH_MARK_SHEEN = IS_ENZUA_LAUNCH
   ? ""
@@ -153,16 +153,9 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
 @keyframes neo-launch-rise{to{opacity:1;transform:translateY(0)}}
 @keyframes neo-launch-track{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
 @keyframes enzua-mark-arrive{
-  0%{opacity:0;transform:scale(.22)}
-  38%{opacity:1;transform:scale(1.42)}
-  68%{opacity:1;transform:scale(.9)}
-  100%{opacity:1;transform:scale(1)}
-}
-@keyframes enzua-loader-close{
-  0%{opacity:0;transform:rotate(-60deg);border-color:transparent transparent transparent #E52D45}
-  20%{opacity:1}
-  73%{opacity:1;transform:rotate(300deg);border-color:transparent transparent #E52D45 #123C39}
-  100%{opacity:.42;transform:rotate(360deg);border-color:rgba(116,123,201,.48)}
+  0%{opacity:0;transform:scale(.5) translateY(16px)}
+  62%{opacity:1;transform:scale(1.06) translateY(-2px)}
+  100%{opacity:1;transform:scale(1) translateY(0)}
 }
 @keyframes enzua-wordmark-in{to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes enzua-powered-in{to{opacity:1;transform:translateY(0)}}
@@ -176,28 +169,27 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
   #neo-launch .neo-launch__halo,#neo-launch .neo-launch__sheen{display:none}
 }
 html[data-product-brand="enzua"]:not(.neo-launched),
-html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#FBF5E8}
-html[data-product-brand="enzua"] #neo-launch{background:linear-gradient(180deg,#FBF5E8 0%,#F4F6FA 100%);color:#252643}
+html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#FFF8E7}
+html[data-product-brand="enzua"] #neo-launch{background:#FFF8E7;color:#000000}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
-  background:radial-gradient(58% 48% at 50% 38%,rgba(18,60,57,.13) 0%,rgba(229,45,69,.08) 42%,rgba(251,245,232,0) 76%)}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:92px;height:92px;display:grid;place-items:center;border-radius:50%;transform:scale(.22);opacity:0;animation:enzua-mark-arrive .68s cubic-bezier(.16,.84,.24,1) forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:78px;height:78px;z-index:1;filter:drop-shadow(0 8px 18px rgba(37,38,67,.12))}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{position:absolute;inset:-18px;border-radius:50%;border:2px solid transparent;border-top-color:#E52D45;border-right-color:#123C39;opacity:0;animation:enzua-loader-close 1.15s .54s cubic-bezier(.35,.05,.2,1) forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:block;width:min(76vw,292px);height:72px;object-fit:contain;opacity:0;transform:translateY(10px) scale(.96);animation:enzua-wordmark-in .42s 1.62s cubic-bezier(.18,.7,.22,1) forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#252643;letter-spacing:.04em;text-indent:.04em}
+  background:radial-gradient(58% 48% at 50% 38%,rgba(7,63,64,.11) 0%,rgba(227,38,54,.06) 42%,rgba(255,248,231,0) 76%)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:96px;height:96px;display:grid;place-items:center;border-radius:50%;transform:scale(.5) translateY(16px);opacity:0;animation:enzua-mark-arrive .62s cubic-bezier(.16,.84,.24,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:88px;height:88px;z-index:1;filter:drop-shadow(0 8px 18px rgba(7,63,64,.12))}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:inline-flex;align-items:baseline;white-space:nowrap;margin-top:.25rem;font:750 clamp(2.6rem,9vw,4rem)/1 "Manrope","Plus Jakarta Sans",system-ui,sans-serif;letter-spacing:-.075em;color:#000000;opacity:0;transform:translateY(8px) scale(.96);animation:enzua-wordmark-in .38s .28s cubic-bezier(.18,.7,.22,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__u{color:#E32636}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#000000;letter-spacing:.04em;text-indent:.04em}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
-html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#555A78}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{gap:.55rem;margin-top:.7rem;opacity:0;transform:translateY(8px);animation:enzua-powered-in .4s 1.95s ease-out forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#123C39;font-weight:700}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#292929}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{gap:.55rem;margin-top:.7rem;opacity:0;transform:translateY(8px);animation:enzua-powered-in .32s .48s ease-out forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#000000;font-weight:700}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:transparent;padding:0;border-radius:0}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark img{height:30px;width:auto}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark img{height:30px;width:auto;filter:brightness(0)}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{display:none}
 @media (prefers-reduced-motion: reduce){
-  html[data-product-brand="enzua"] #neo-launch .neo-launch__spinner{opacity:.55;transform:none;border-color:rgba(116,123,201,.4)}
   html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{opacity:1;transform:none}
   html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{opacity:1;transform:none}
 }
-html[data-product-brand="enzua"] #neo-launch-retry{border-color:#747BC9;background:#252643;color:#F4F6FA}`;
+html[data-product-brand="enzua"] #neo-launch-retry{border-color:#073F40;background:#111111;color:#FFF8E7}`;
 
 /**
  * Runs before hydration. Handles warm launches, the cached property logo, the
@@ -210,7 +202,7 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
   var root = document.documentElement;
   var removed = false;
   var born = Date.now();
-  var floor = ${IS_ENZUA_LAUNCH ? 2450 : LAUNCH_COLD_FLOOR_MS};
+  var floor = ${IS_ENZUA_LAUNCH ? 650 : LAUNCH_COLD_FLOOR_MS};
   function hide(){
     if (removed) return; removed = true;
     el.classList.add('neo-launch--out');

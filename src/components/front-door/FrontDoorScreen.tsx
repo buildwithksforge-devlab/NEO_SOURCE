@@ -37,7 +37,7 @@ import {
   type MyEntrance,
 } from "@/lib/front-door";
 import { brandInitials } from "@/lib/public-apps";
-import { NEO_SYMBOL_SRC, NEO_WORDMARK_LIGHT_SRC, NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NeoSymbol, NeoWordmark } from "@/components/brand/NeoIdentity";
 import { productIdentity } from "@/lib/product-identity";
 import { forgetContext } from "@/lib/continue-context";
 import { CoverMedia, Display, Eyebrow, PublicPanel, PublicSurface } from "@/components/public/NeoPublic";
@@ -232,7 +232,7 @@ export function FrontDoorScreen() {
       <header className="neo-pub-header">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-5">
           <Link to="/" aria-label={`${productIdentity.name} home`} className="shrink-0">
-            <img src={productIdentity.brand === "enzua" ? NEO_WORDMARK_LIGHT_SRC : NEO_WORDMARK_SRC} alt={productIdentity.name} className="h-5 w-auto object-contain" />
+            <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
           </Link>
           <nav aria-label="Sections" className="ml-2 hidden items-center gap-1 md:flex">
             <a className="neo-pub-navlink" href="#discover">
@@ -315,13 +315,7 @@ export function FrontDoorScreen() {
           {/* Our own mark, held large and quiet behind the words, so the page
               reads as NEØ before a single line is read. Decoration only — the
               supplied artwork, never redrawn. */}
-          <img
-            src={NEO_SYMBOL_SRC}
-            alt=""
-            aria-hidden
-            draggable={false}
-            className="neo-pub-hero-mark"
-          />
+          <NeoSymbol decorative surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="neo-pub-hero-mark" />
         </div>
 
         <div className="relative mx-auto w-full max-w-6xl px-5 pb-14 pt-16 sm:pb-20 sm:pt-24">
@@ -667,7 +661,7 @@ export function FrontDoorScreen() {
       <footer className="neo-pub-footer mt-20">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 py-12 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-sm">
-            <img src={productIdentity.brand === "enzua" ? NEO_WORDMARK_LIGHT_SRC : NEO_WORDMARK_SRC} alt={productIdentity.name} className="h-5 w-auto object-contain" />
+            <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
             <p className="mt-4 text-sm leading-relaxed text-white/75">
               One entrance to every hotel running on {productIdentity.name} — for guests, staff, partners and riders.
             </p>

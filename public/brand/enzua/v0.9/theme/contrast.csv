@@ -1,0 +1,8 @@
+foreground,background,ratio,ordinary text AA
+#000000,#FFFFFF,21.0,pass
+#073F40,#FFF8E7,11.05,pass
+#FFF8E7,#111111,17.83,pass
+#E32636,#FFFFFF,4.57,pass
+#E32636,#111111,4.13,avoid
+#073F40,#111111,1.61,avoid
+#FFFFFF,#073F40,11.71,pass

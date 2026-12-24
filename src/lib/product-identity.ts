@@ -15,17 +15,31 @@ export const PRODUCT_BRAND: ProductBrand = resolveProductBrand(import.meta.env["
 export const productIdentity = PRODUCT_BRAND === "enzua"
   ? {
       brand: "enzua" as const,
-      name: "Enzua",
-      shortName: "Enzua",
+      // Lowercase product spelling is used in interface copy and install
+      // labels. The supplied vector wordmark remains authoritative artwork.
+      name: "enzua",
+      shortName: "enzua",
       tagline: "A new era.",
       descriptor: "Enterprise Technology | Hospitality Ecosystem",
       poweredBy: "IMARVO",
-      wordmark: "/enzua-wordmark.svg",
-      symbol: "/enzua-symbol.svg",
-      favicon: "/enzua-symbol.svg",
-      touchIcon: "/enzua-touch-icon.png",
+      wordmark: "/brand/enzua/v0.9/master/enzua-wordmark-light.svg",
+      darkWordmark: "/brand/enzua/v0.9/master/enzua-wordmark-dark.svg",
+      fullLockup: "/brand/enzua/v0.9/master/enzua-logo-full-light.svg",
+      darkFullLockup: "/brand/enzua/v0.9/master/enzua-logo-full-dark.svg",
+      symbol: "/brand/enzua/v0.9/master/enzua-symbol-light.svg",
+      darkSymbol: "/brand/enzua/v0.9/master/enzua-symbol-dark.svg",
+      favicon: "/brand/enzua/v0.9/icons/favicon.svg",
+      faviconIco: "/brand/enzua/v0.9/icons/favicon.ico",
+      faviconPng16: "/brand/enzua/v0.9/icons/favicon-16.png",
+      faviconPng32: "/brand/enzua/v0.9/icons/favicon-32.png",
+      faviconPng48: "/brand/enzua/v0.9/icons/favicon-48.png",
+      touchIcon: "/brand/enzua/v0.9/icons/apple-touch-icon.png",
+      appIcon192: "/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png",
+      appIcon512: "/brand/enzua/v0.9/icons/enzua-app-icon-light-512.png",
+      maskableIcon192: "/brand/enzua/v0.9/icons/enzua-maskable-light-192.png",
+      maskableIcon512: "/brand/enzua/v0.9/icons/enzua-maskable-light-512.png",
       manifest: "/enzua.webmanifest",
-      themeColor: "#FBF5E8",
+      themeColor: "#FFF8E7",
     }
   : {
       brand: "neo" as const,

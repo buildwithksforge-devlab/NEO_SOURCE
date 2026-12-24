@@ -5,8 +5,10 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 /* Product worker alerts. No private guest, financial, or staff information is sent to a lock screen. */
 self.addEventListener("push", (event) => {
   const requestedBrand = new URL(self.location.href).searchParams.get("brand");
-  const brandName = requestedBrand === "enzua" ? "Enzua" : "NEØ";
-  const icon = brandName === "Enzua" ? "/enzua-symbol.svg" : "/pwa-192x192.png";
+  const brandName = requestedBrand === "enzua" ? "enzua" : "NEØ";
+  const icon = brandName.toLowerCase() === "enzua"
+    ? "/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png"
+    : "/pwa-192x192.png";
   let notificationId = "";
   try {
     notificationId = String(event.data?.json()?.notificationId || "");

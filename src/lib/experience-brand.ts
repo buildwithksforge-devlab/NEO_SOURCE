@@ -104,10 +104,10 @@ import { productIdentity } from "./product-identity";
 /** Neutral platform values used until a hotel decides otherwise. */
 export const brandDefaults = {
   personality: "editorial" as PersonalityKey,
-  primary: productIdentity.brand === "enzua" ? "#747BC9" : "#18C4C8",
-  accent: productIdentity.brand === "enzua" ? "#E52D45" : "#D5AF63",
-  surface: productIdentity.brand === "enzua" ? "#252643" : "#020A1C",
-  ink: productIdentity.brand === "enzua" ? "#F4F6FA" : "#F7F9FC",
+  primary: productIdentity.brand === "enzua" ? "#073F40" : "#18C4C8",
+  accent: productIdentity.brand === "enzua" ? "#E32636" : "#D5AF63",
+  surface: productIdentity.brand === "enzua" ? "#111111" : "#020A1C",
+  ink: productIdentity.brand === "enzua" ? "#FFF8E7" : "#F7F9FC",
   radius: 18,
 };
 

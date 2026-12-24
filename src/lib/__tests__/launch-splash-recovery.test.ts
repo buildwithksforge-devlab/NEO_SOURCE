@@ -42,17 +42,17 @@ it("removes the recovery frame once the destination paints", () => {
   expect(document.documentElement.classList.contains("neo-launched")).toBe(true);
 });
 
-it("uses the Enzua logo and staged U-to-circle launch when built for Enzua", () => {
+it("uses the Enzua Horizon mark and brief lowercase launch when built for Enzua", () => {
   if (productIdentity.brand !== "enzua") return;
 
-  expect(LAUNCH_SPLASH_MARKUP).toContain('src="/enzua-wordmark.svg"');
+  expect(LAUNCH_SPLASH_MARKUP).toContain('aria-label="enzua"');
+  expect(LAUNCH_SPLASH_MARKUP).toContain('class="neo-launch__u"');
   expect(LAUNCH_SPLASH_MARKUP).toContain('data-product-brand="enzua"');
   expect(LAUNCH_SPLASH_MARKUP).toContain('src="/imarvo-wordmark.svg"');
-  expect(LAUNCH_SPLASH_MARKUP).toContain('class="neo-launch__spinner"');
+  expect(LAUNCH_SPLASH_MARKUP).not.toContain('class="neo-launch__spinner"');
   expect(LAUNCH_SPLASH_STYLES).toContain("@keyframes enzua-mark-arrive");
-  expect(LAUNCH_SPLASH_STYLES).toContain("@keyframes enzua-loader-close");
   expect(LAUNCH_SPLASH_STYLES).toContain("@keyframes enzua-wordmark-in");
   expect(LAUNCH_SPLASH_STYLES).toContain("prefers-reduced-motion: reduce");
-  expect(LAUNCH_SPLASH_SCRIPT).toContain("var floor = 2450");
+  expect(LAUNCH_SPLASH_SCRIPT).toContain("var floor = 650");
   expect(LAUNCH_SPLASH_SCRIPT).toContain("if (wordmark && !keepProductBrand) wordmark.hidden = true");
 });

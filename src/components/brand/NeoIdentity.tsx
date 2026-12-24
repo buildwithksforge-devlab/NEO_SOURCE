@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import neoSymbolSrc from "@/assets/neo-symbol.png";
 import { productIdentity } from "@/lib/product-identity";
+import { BrandLogo, type BrandLogoSurface } from "@/components/brand/BrandLogo";
 
 /**
  * NEØ canonical brand assets.
@@ -15,7 +16,7 @@ import { productIdentity } from "@/lib/product-identity";
 
 export const NEO_WORDMARK_SRC = productIdentity.wordmark;
 export const NEO_WORDMARK_LIGHT_SRC = productIdentity.brand === "enzua"
-  ? "/enzua-wordmark-light.svg"
+  ? productIdentity.wordmark
   : productIdentity.wordmark;
 export const NEO_SYMBOL_SRC = productIdentity.brand === "neo" ? neoSymbolSrc : productIdentity.symbol;
 
@@ -23,11 +24,26 @@ export function NeoSymbol({
   className,
   animate = false,
   title = productIdentity.name,
+  surface = "auto",
+  decorative = false,
 }: {
   className?: string;
   animate?: boolean;
   title?: string;
+  surface?: BrandLogoSurface;
+  decorative?: boolean;
 }) {
+  if (productIdentity.brand === "enzua") {
+    return (
+      <BrandLogo
+        variant="symbol"
+        surface={surface}
+        alt={title}
+        decorative={decorative}
+        className={cn("size-12 object-contain", animate && "neo-seq-ring", className)}
+      />
+    );
+  }
   return (
     <img
       src={NEO_SYMBOL_SRC}
@@ -41,10 +57,21 @@ export function NeoSymbol({
 export function NeoWordmark({
   className,
   animate = false,
+  surface = "auto",
 }: {
   className?: string;
   animate?: boolean;
+  surface?: BrandLogoSurface;
 }) {
+  if (productIdentity.brand === "enzua") {
+    return (
+      <BrandLogo
+        variant="wordmark"
+        surface={surface}
+        className={cn("h-[1em] w-auto object-contain", animate && "neo-seq-letters", className)}
+      />
+    );
+  }
   return (
     <img
       src={NEO_WORDMARK_LIGHT_SRC}
@@ -59,11 +86,26 @@ export function NeoLockup({
   className,
   animate = false,
   size = "lg",
+  surface = "auto",
 }: {
   className?: string;
   animate?: boolean;
   size?: "sm" | "lg";
+  surface?: BrandLogoSurface;
 }) {
+  if (productIdentity.brand === "enzua") {
+    return (
+      <div className={cn("flex flex-col items-center text-center", animate && "neo-seq-letters", className)}>
+        <BrandLogo
+          variant="symbol"
+          surface={surface}
+          className={cn("h-24 w-auto max-w-full object-contain", size === "sm" && "h-14")}
+        />
+        <BrandLogo variant="wordmark" surface={surface} className={cn("mt-2 text-5xl sm:text-6xl", size === "sm" && "text-3xl")} />
+        <p className={cn("mt-2 text-xs font-semibold tracking-[0.22em]", surface === "dark" || surface === "mono-white" ? "text-[#FFF8E7]" : "text-[#000000]")}>A new era.</p>
+      </div>
+    );
+  }
   return (
     <div className={cn("flex flex-col items-center text-center", className)}>
       <div className="relative">
@@ -118,13 +160,13 @@ export function PoweredByNeoSignature({
     <span className={cn("inline-flex flex-wrap items-center gap-x-2 gap-y-1", className)}>
       <span className={cn(
         "text-[0.62rem] uppercase tracking-[0.22em] text-muted-foreground",
-        productIdentity.brand === "enzua" && "font-semibold text-[#747BC9]",
+        productIdentity.brand === "enzua" && "font-semibold text-[#000000]",
       )}>
         Powered by
       </span>
       {productIdentity.brand === "enzua" ? (
-        <span className="inline-flex shrink-0 items-center rounded-md bg-[#DCE4F4] px-2 py-1">
-          <img src="/imarvo-wordmark.svg" alt={productIdentity.poweredBy} className={cn("w-auto object-contain", height)} draggable={false} />
+        <span className="inline-flex shrink-0 items-center rounded-md bg-white px-2 py-1">
+          <img src="/imarvo-wordmark.svg" alt={productIdentity.poweredBy} className={cn("w-auto object-contain brightness-0", height)} draggable={false} />
         </span>
       ) : (
         <img

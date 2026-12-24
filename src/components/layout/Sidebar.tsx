@@ -58,14 +58,14 @@ export function SidebarContent({
               )}
             />
           ) : (
-            <NeoGlyph className="size-8 shrink-0" />
+            <NeoGlyph surface="dark" className="size-8 shrink-0" />
           )}
 
           {collapsed ? null : (
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-sidebar-accent-foreground">
                 {branding.businessName}
-                {branding.logo ? <NeoGlyph className="size-3.5 shrink-0 opacity-80" /> : null}
+                {branding.logo ? <NeoGlyph surface="dark" className="size-3.5 shrink-0 opacity-80" /> : null}
               </p>
               <p className="truncate text-xs text-sidebar-foreground/70">{property.name}</p>
             </div>

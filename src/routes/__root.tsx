@@ -126,7 +126,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       ...(productIdentity.brand === "enzua"
         ? [
+            { rel: "icon", href: `${productIdentity.faviconIco}?build=${buildInfo.sourceId}`, sizes: "any" },
             { rel: "icon", type: "image/svg+xml", href: `${productIdentity.favicon}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "48x48", href: `${productIdentity.faviconPng48}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "32x32", href: `${productIdentity.faviconPng32}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "16x16", href: `${productIdentity.faviconPng16}?build=${buildInfo.sourceId}` },
             { rel: "apple-touch-icon", sizes: "180x180", href: `${productIdentity.touchIcon}?build=${buildInfo.sourceId}` },
           ]
         : [
@@ -174,13 +178,13 @@ function ProductMetadataBridge() {
     if (productIdentity.brand !== "enzua") return;
     const update = () => {
       if (document.title) {
-        const nextTitle = document.title.replaceAll("NEØ", "Enzua").replaceAll("NEO Kilele", "Enzua");
+        const nextTitle = document.title.replaceAll("NEØ", productIdentity.name).replaceAll("NEO Kilele", productIdentity.name);
         if (nextTitle !== document.title) document.title = nextTitle;
       }
       document.head.querySelectorAll<HTMLMetaElement>("meta[content]").forEach((meta) => {
         const content = meta.content;
         if (content.includes("NEØ") || content.includes("NEO Kilele")) {
-          meta.content = content.replaceAll("NEØ", "Enzua").replaceAll("NEO Kilele", "Enzua");
+          meta.content = content.replaceAll("NEØ", productIdentity.name).replaceAll("NEO Kilele", productIdentity.name);
         }
       });
     };

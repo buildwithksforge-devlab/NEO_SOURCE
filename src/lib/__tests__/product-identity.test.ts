@@ -12,11 +12,11 @@ describe("deployment product identity", () => {
   it("maps the current build to one internally consistent identity", () => {
     if (PRODUCT_BRAND === "enzua") {
       expect(productIdentity).toMatchObject({
-        name: "Enzua",
+        name: "enzua",
         poweredBy: "IMARVO",
-        wordmark: "/enzua-wordmark.svg",
-        symbol: "/enzua-symbol.svg",
-        touchIcon: "/enzua-touch-icon.png",
+        wordmark: "/brand/enzua/v0.9/master/enzua-wordmark-light.svg",
+        symbol: "/brand/enzua/v0.9/master/enzua-symbol-light.svg",
+        touchIcon: "/brand/enzua/v0.9/icons/apple-touch-icon.png",
         manifest: "/enzua.webmanifest",
       });
     } else {

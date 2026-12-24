@@ -140,9 +140,9 @@ async function smokeRoutes() {
       process.env.VITE_PRODUCT_BRAND === "enzua";
     if (route === "/" && isEnzuaDocument) {
       const requiredBrandRefs = [
-        'content="Enzua"',
-        'href="/enzua-symbol.svg?build=',
-        'href="/enzua-touch-icon.png?build=',
+        'content="enzua"',
+        'href="/brand/enzua/v0.9/icons/favicon.svg?build=',
+        'href="/brand/enzua/v0.9/icons/apple-touch-icon.png?build=',
         'href="/enzua.webmanifest?build=',
       ];
       const missing = requiredBrandRefs.filter((reference) => !body.includes(reference));
@@ -150,8 +150,8 @@ async function smokeRoutes() {
 
       const manifest = JSON.parse(await readFile(path.join(DIST, "public", "enzua.webmanifest"), "utf8"));
       if (!Array.isArray(manifest.icons) ||
-          !manifest.icons.some((icon) => typeof icon.src === "string" && icon.src.includes("?v=enzua-identity-"))) {
-        throw new Error("Enzua install manifest does not use a versioned app icon URL");
+          !manifest.icons.some((icon) => typeof icon.src === "string" && icon.src.includes("/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png"))) {
+        throw new Error("Enzua install manifest does not use the supplied v0.9 app icon");
       }
       console.log("  âœ“ Enzua wordmark, touch icon and install manifest use current brand assets");
     }
