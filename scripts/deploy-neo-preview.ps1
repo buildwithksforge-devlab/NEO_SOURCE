@@ -2,6 +2,7 @@ param([string]$NodePath = 'node', [string]$WranglerPath, [switch]$PrepareOnly, [
 $ErrorActionPreference = "Stop"
 if ($PrepareOnly -and $DeployPrepared) { throw 'Choose prepare or deploy, not both.' }
 if ($DeployPrepared -and $EnableManagedSimulation) { throw 'Enable managed Simulation when preparing the release.' }
+if ($ProductBrand -eq 'enzua') { throw 'Refusing to publish Enzua to neo-preview. Use scripts/deploy-enzua.ps1 for the separate Enzua Worker.' }
 
 function Invoke-NeoNode {
     param([string]$Entry, [string[]]$Arguments)
@@ -24,14 +25,12 @@ $EXPECTED_URL = "https://neo-preview.neo-hospitality.workers.dev"
 
 Set-Location (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
-# This script owns the original Worker and its guarded deployment route. The
-# default stays NEØ; Enzua is an explicit brand switch on the same public URL.
+# This script owns only the existing NEØ Worker and its guarded deployment route.
+# Enzua has a separate worker and must be released with deploy-enzua.ps1.
 $env:VITE_PRODUCT_BRAND = $ProductBrand
-if ($ProductBrand -eq 'enzua') {
-    $env:VITE_PUBLIC_SITE_URL = $EXPECTED_URL
-}
 
 # Use installed package entrypoints; do not depend on the host NVM npm/npx trust shim.
+$env:NEO_RELEASE_TARGET = $EXPECTED_URL
 $tscEntry = Join-Path (Get-Location).Path "node_modules/typescript/bin/tsc"
 $viteEntry = Join-Path (Get-Location).Path "node_modules/vite/bin/vite.js"
 $wranglerEntry = Join-Path (Get-Location).Path "node_modules/wrangler/bin/wrangler.js"
