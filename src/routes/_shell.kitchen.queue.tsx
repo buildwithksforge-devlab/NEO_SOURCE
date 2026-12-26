@@ -302,11 +302,11 @@ function QueuePage() {
       <PageHeader
         eyebrow="Kitchen"
         title="Live production queue"
-        description="The same canonical tickets the Kitchen Display shows. Every status change is recorded against the chef who made it."
+        description="Move station tickets through production. Each update is attributed to the staff member."
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap">
             <Select value={effectiveStation} onValueChange={setStation}>
-              <SelectTrigger className="w-52" aria-label="Station">
+              <SelectTrigger className="w-full sm:w-52" aria-label="Station">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -319,7 +319,7 @@ function QueuePage() {
               </SelectContent>
             </Select>
             <Select value={view} onValueChange={setView}>
-              <SelectTrigger className="w-52" aria-label="Queue view">
+              <SelectTrigger className="w-full sm:w-52" aria-label="Queue view">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
