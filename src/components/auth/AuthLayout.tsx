@@ -14,12 +14,13 @@ function CreatorCredit({ className }: { className?: string }) {
       aria-label="Built by AI, Data and Marketing by Wambui — opens Instagram in a new tab"
       className={cn(
         "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-neo-steel transition-colors hover:text-neo-turquoise focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neo-turquoise",
+        productIdentity.brand === "enzua" && "text-[#FFF8E7]/85 hover:text-[#FFF8E7] focus-visible:outline-[#E32636]",
         className,
       )}
     >
       <Instagram className="size-3.5" aria-hidden />
       <span>
-        Built by <span className="text-neo-turquoise/85">AI, Data &amp; Marketing by Wambui</span>
+        Built by <span className={productIdentity.brand === "enzua" ? "text-[#FFF8E7]" : "text-neo-turquoise/85"}>AI, Data &amp; Marketing by Wambui</span>
       </span>
       <ExternalLink className="size-3" aria-hidden />
     </a>
@@ -46,7 +47,10 @@ function BrandPanel({ compact = false }: { compact?: boolean }) {
       <NeoSymbol
         aria-hidden
         surface="dark"
-        className="pointer-events-none absolute -right-16 top-1/2 size-[520px] -translate-y-1/2 opacity-[0.035]"
+        className={cn(
+          "pointer-events-none absolute -right-16 top-1/2 size-[520px] -translate-y-1/2",
+          productIdentity.brand === "enzua" ? "opacity-[0.055]" : "opacity-[0.035]",
+        )}
       />
       {compact ? (
         <>
@@ -55,7 +59,7 @@ function BrandPanel({ compact = false }: { compact?: boolean }) {
         </>
       ) : (
         <>
-          <NeoLockup animate surface="dark" className="relative" />
+          <NeoLockup animate surface="dark" className={cn("relative", productIdentity.brand === "enzua" && "scale-[1.08]")} />
           <CreatorCredit className="absolute bottom-6" />
         </>
       )}

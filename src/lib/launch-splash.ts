@@ -34,8 +34,9 @@ const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
   ? "/imarvo-wordmark.svg"
   : productIdentity.wordmark;
 const IS_ENZUA_LAUNCH = productIdentity.brand === "enzua";
+const ENZUA_UNION_U_URL = "/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg";
 const LAUNCH_BRAND_MARKUP = IS_ENZUA_LAUNCH
-  ? `<span id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" role="img" aria-label="enzua"><span>enz</span><span class="neo-launch__u">u</span><span>a</span></span>
+  ? `<span id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" role="img" aria-label="enzua"><span>enz</span><img class="neo-launch__u" src="${ENZUA_UNION_U_URL}" alt="" decoding="async" /><span>a</span></span>
     <p id="neo-launch-word" class="neo-launch__word" hidden>${productIdentity.name}</p>`
   : `<p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>`;
 const LAUNCH_MARK_ORBIT = IS_ENZUA_LAUNCH
@@ -176,7 +177,7 @@ html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
 html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:96px;height:96px;display:grid;place-items:center;border-radius:50%;transform:scale(.5) translateY(16px);opacity:0;animation:enzua-mark-arrive .62s cubic-bezier(.16,.84,.24,1) forwards}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:88px;height:88px;z-index:1;filter:drop-shadow(0 8px 18px rgba(7,63,64,.12))}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:inline-flex;align-items:baseline;white-space:nowrap;margin-top:.25rem;font:750 clamp(2.6rem,9vw,4rem)/1 "Manrope","Plus Jakarta Sans",system-ui,sans-serif;letter-spacing:-.075em;color:#000000;opacity:0;transform:translateY(8px) scale(.96);animation:enzua-wordmark-in .38s .28s cubic-bezier(.18,.7,.22,1) forwards}
-html[data-product-brand="enzua"] #neo-launch .neo-launch__u{color:#E32636}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__u{height:1.34em;width:auto;display:block;flex:none;object-fit:contain;margin-bottom:-.18em}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#000000;letter-spacing:.04em;text-indent:.04em}
 html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
 html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#292929}

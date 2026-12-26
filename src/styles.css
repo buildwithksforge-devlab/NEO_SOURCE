@@ -316,21 +316,34 @@ html[data-product-brand="enzua"] .enzua-logo-auto img { flex: none; }
   letter-spacing: -0.075em;
   font-feature-settings: "kern" 1;
 }
-.enzua-lower-wordmark__u { color: #E32636; }
+.enzua-lower-wordmark__union-u,
+.enzua-union-u-auto img {
+  display: block;
+  flex: 0 0 auto;
+  height: 1.35em;
+  width: auto;
+  object-fit: contain;
+  margin-bottom: -0.18em;
+}
+.enzua-union-u-auto { display: inline-flex; flex: 0 0 auto; align-items: baseline; }
+.enzua-union-u-auto__dark { display: none !important; }
 .enzua-lower-wordmark--inverse { color: #FFF8E7; }
 .enzua-lower-wordmark--light { color: #000000; }
 .enzua-lower-wordmark--white { color: #FFFFFF; }
 .enzua-lower-wordmark--black { color: #000000; }
-.enzua-lower-wordmark--white .enzua-lower-wordmark__u { color: #FFFFFF; }
-.enzua-lower-wordmark--black .enzua-lower-wordmark__u { color: #000000; }
 html[data-product-brand="enzua"].dark .enzua-lower-wordmark:not(.enzua-lower-wordmark--light):not(.enzua-lower-wordmark--black) { color: #FFF8E7; }
-html[data-product-brand="enzua"].dark .enzua-lower-wordmark__u { color: #E32636; }
+html[data-product-brand="enzua"][data-appearance="dark"] .enzua-union-u-auto__light,
+html[data-product-brand="enzua"].dark .enzua-union-u-auto__light { display: none; }
+html[data-product-brand="enzua"][data-appearance="dark"] .enzua-union-u-auto__dark,
+html[data-product-brand="enzua"].dark .enzua-union-u-auto__dark { display: block !important; }
 @media (prefers-color-scheme: dark) {
   html[data-product-brand="enzua"]:not([data-appearance]) .enzua-lower-wordmark:not(.enzua-lower-wordmark--light):not(.enzua-lower-wordmark--black) { color: #FFF8E7; }
 }
 @media (prefers-color-scheme: dark) {
   html[data-product-brand="enzua"]:not([data-appearance]) .enzua-logo-auto__light { display: none; }
   html[data-product-brand="enzua"]:not([data-appearance]) .enzua-logo-auto__dark { display: block; }
+  html[data-product-brand="enzua"]:not([data-appearance]) .enzua-union-u-auto__light { display: none; }
+  html[data-product-brand="enzua"]:not([data-appearance]) .enzua-union-u-auto__dark { display: block !important; }
 }
 
 

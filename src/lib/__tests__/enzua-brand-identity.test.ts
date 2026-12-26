@@ -9,8 +9,8 @@ describe("Enzua Horizon U preview identity", () => {
     if (PRODUCT_BRAND !== "enzua") return;
     expect(productIdentity.name).toBe("enzua");
     expect(productIdentity.shortName).toBe("enzua");
-    expect(productIdentity.favicon).toBe("/brand/enzua/v0.9/icons/favicon.svg");
-    expect(productIdentity.appIcon192).toBe("/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png");
+    expect(productIdentity.favicon).toBe("/brand/enzua/v0.9/icons/favicon.svg?v=20261226-union-u");
+    expect(productIdentity.appIcon192).toBe("/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png?v=20261226-union-u");
   });
 
   it("uses the exact supplied Horizon symbol in the shared launch and UI logo component", () => {
@@ -21,6 +21,15 @@ describe("Enzua Horizon U preview identity", () => {
     expect(read("src/components/brand/BrandLogo.tsx")).toContain("enzua-symbol-light.svg");
     expect(read("src/components/brand/BrandLogo.tsx")).toContain("enzua-symbol-dark.svg");
     expect(read("src/lib/launch-splash.ts")).toContain("${productIdentity.symbol}");
+  });
+
+  it("uses the supplied custom Union U in the lowercase wordmark and launch lockup", () => {
+    const unionU = "public/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg";
+    expect(read(unionU)).toContain("Enzua union-u");
+    expect(read("src/components/brand/BrandLogo.tsx")).toContain("enzua-union-u-wordmark.svg");
+    expect(read("src/components/brand/BrandLogo.tsx")).toContain("EnzuaUnionULetter");
+    expect(read("src/lib/launch-splash.ts")).toContain("enzua-union-u-wordmark.svg");
+    expect(read("src/lib/launch-splash.ts")).not.toContain('<span class="neo-launch__u">u</span>');
   });
 
   it("keeps the approved palette and real favicon/PWA icon sizes in sync", () => {

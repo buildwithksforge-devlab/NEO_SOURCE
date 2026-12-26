@@ -82,6 +82,7 @@ function PosHome() {
 
       <div className="neo-kpi-grid mb-6">
         <StatCard
+          lead
           label="Latest open orders"
           value={String(openRows.length)}
           icon={ClipboardList}

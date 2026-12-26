@@ -31,6 +31,26 @@ const enzuaAssets = {
   },
 } as const;
 
+const enzuaUnionUAssets = {
+  light: "/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg",
+  dark: "/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg",
+  "mono-black": "/brand/enzua/v0.9/master/enzua-union-u-mono-black.svg",
+  "mono-white": "/brand/enzua/v0.9/master/enzua-union-u-mono-white.svg",
+} as const;
+
+function EnzuaUnionULetter({ surface }: { surface: BrandLogoSurface }) {
+  if (surface === "auto") {
+    return (
+      <span className="enzua-union-u-auto" aria-hidden>
+        <img src={enzuaUnionUAssets.light} alt="" className="enzua-union-u-auto__light" draggable={false} />
+        <img src={enzuaUnionUAssets.dark} alt="" className="enzua-union-u-auto__dark" draggable={false} />
+      </span>
+    );
+  }
+
+  return <img src={enzuaUnionUAssets[surface]} alt="" aria-hidden className="enzua-lower-wordmark__union-u" draggable={false} />;
+}
+
 /**
  * Shared platform identity renderer. Enzua paths point to the supplied v0.9
  * package verbatim; the component never redraws, recolours, or stretches art.
@@ -55,11 +75,8 @@ export function BrandLogo({
     return <img src={src} alt={decorative ? "" : alt} aria-hidden={decorative || undefined} className={cn("w-auto object-contain", className)} draggable={false} />;
   }
 
-  // The identity pack only contains an uppercase ENZUA vector. The founder's
-  // later direction is lowercase, so product UI wordmarks use this live text
-  // treatment while the supplied Horizon symbol and icon artwork stay exact.
-  // This keeps the casing responsive and avoids pretending a new lower-case
-  // vector exists in the source package.
+  // Keep the founder's lowercase UI treatment, but render the distinctive U
+  // from the supplied Union U vector. Do not substitute an ordinary typed u.
   if (variant === "wordmark") {
     const mono = surface === "mono-black" || surface === "mono-white";
     return (
@@ -77,7 +94,7 @@ export function BrandLogo({
         aria-hidden={decorative || undefined}
         data-monochrome={mono || undefined}
       >
-        <span>enz</span><span className="enzua-lower-wordmark__u">u</span><span>a</span>
+        <span>enz</span><EnzuaUnionULetter surface={surface} /><span>a</span>
       </span>
     );
   }
