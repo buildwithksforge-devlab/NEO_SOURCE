@@ -103,7 +103,8 @@ describe("insufficient-stock outcomes are surfaced, not hidden", () => {
   it("is reachable from the reconciliation surface with an honest empty state", () => {
     expect(page).toContain("InsufficientStockPanel");
     expect(page).toContain("insufficient-stock-clear");
-    expect(page).toMatch(/never partially deducted/i);
+    expect(page).toMatch(/default stock policy/i);
+    expect(page).toMatch(/allows negative stock/i);
   });
 });
 

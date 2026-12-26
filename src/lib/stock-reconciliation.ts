@@ -8,10 +8,10 @@ import type { Row } from "@/lib/inventory";
  * Insufficient-stock reconciliation.
  *
  * The canonical policy in `inventory_apply_movement` is deliberate: a
- * consumption posting is never silently reduced or partially applied. It posts
- * the full recipe requirement and, when the store did not actually hold it, the
- * balance goes negative rather than quietly deducting a smaller amount. That
- * makes the shortfall visible and auditable instead of invisible.
+ * consumption posting is never silently reduced or partially applied. With the
+ * default stock policy, an issue that exceeds on-hand stock is refused. A
+ * property may explicitly enable negative stock for after-the-fact counting;
+ * those allowed shortfalls are surfaced here for reconciliation.
  *
  * This read surfaces those outcomes — it does not change stock, and it never
  * posts a compensating movement.

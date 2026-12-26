@@ -25,7 +25,7 @@ describe("Enzua Horizon U preview identity", () => {
 
   it("uses the supplied custom Union U in the lowercase wordmark and launch lockup", () => {
     const unionU = "public/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg";
-    expect(read(unionU)).toContain("Enzua union-u");
+    expect(read(unionU)).toMatch(/Enzua Union U/i);
     expect(read("src/components/brand/BrandLogo.tsx")).toContain("enzua-union-u-wordmark.svg");
     expect(read("src/components/brand/BrandLogo.tsx")).toContain("EnzuaUnionULetter");
     expect(read("src/lib/launch-splash.ts")).toContain("enzua-union-u-wordmark.svg");

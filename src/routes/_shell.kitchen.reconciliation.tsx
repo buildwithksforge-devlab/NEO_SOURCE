@@ -243,7 +243,7 @@ function InsufficientStockPanel() {
   return (
     <SectionCard
       title="Insufficient stock outcomes"
-      description="Consumption is never partially deducted. Where a store did not hold the recipe requirement the balance is left negative so the shortfall stays visible — reconcile it with a stock count or adjustment."
+      description="With the default stock policy, a sale or issue is refused when stock is short. If this property allows negative stock, any permitted shortfall appears here for a stock count or adjustment."
     >
       <QueryState
         isLoading={outcomes.isLoading}
