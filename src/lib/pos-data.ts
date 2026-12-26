@@ -1160,6 +1160,7 @@ export function useMyHandledPosOrders(
   toDate: string,
   closedOnly: boolean,
   page = 0,
+  enabled = true,
 ) {
   const { organizationId, user } = useAuth();
   const { branchId, filterKey } = useActivePropertyFilter();
@@ -1177,7 +1178,7 @@ export function useMyHandledPosOrders(
       page,
     ],
 
-    enabled: Boolean(organizationId && user?.id),
+    enabled: Boolean(organizationId && user?.id && enabled),
 
     queryFn: async (): Promise<MyHandledPosOrder[]> => {
       const safePage = Math.max(0, Math.floor(page));

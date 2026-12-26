@@ -1,7 +1,7 @@
 import { ErrorState } from "@/components/common/StateSystem";
 import { NeoDatePicker } from "@/components/common/DatePicker";
 import {outstandingPaidBill} from '@/lib/pos-payment-display';
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ReceiptText } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -89,7 +89,7 @@ function MyPosPerformanceCard({
           No attributed POS activity was found for this period.
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-5 gap-y-3 lg:grid-cols-4">
           {[
             {
               label: "Orders created",
@@ -122,17 +122,17 @@ function MyPosPerformanceCard({
           ].map((metric) => (
             <div
               key={metric.label}
-              className="rounded-lg border bg-card p-4"
+              className="min-w-0 border-b border-border/70 pb-2"
             >
-              <p className="text-xs text-muted-foreground">
+              <dt className="text-xs text-muted-foreground">
                 {metric.label}
-              </p>
-              <p className="mt-2 text-xl font-semibold tabular-nums">
+              </dt>
+              <dd className="mt-1 text-base font-semibold tabular-nums">
                 {metric.value}
-              </p>
+              </dd>
             </div>
           ))}
-        </div>
+        </dl>
       )}
     </SectionCard>
   );
@@ -186,6 +186,7 @@ function OrdersPage() {
     toDate,
     scope === "closed",
     page,
+    ownership === "mine" && scope !== "open",
   );
   const tables = useRestaurantTables();
   const createOrder = useCreateOrder();
@@ -205,30 +206,18 @@ function OrdersPage() {
       (channel === "all" || o.order_type === channel),
   );
 
-  /** Orders read by origin: one band per channel, each with its own value. */
-  const groups = [
-    ...rows
-      .reduce((map, o) => {
-        const bucket = map.get(o.order_type);
-        if (bucket) bucket.push(o);
-        else map.set(o.order_type, [o]);
-        return map;
-      }, new Map<string, typeof rows>())
-      .entries(),
-  ].sort(([a], [b]) => a.localeCompare(b));
-
   return (
     <div>
       <PageHeader
         eyebrow="Restaurant & POS"
         title="Orders & Bills"
-        description="One order record per bill, from first item to settlement, with a full status history behind it."
+        description="Find orders and open their service terminal."
         actions={<Button onClick={() => setNewOrder(true)}>New order</Button>}
       />
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <div className="mb-4 grid grid-cols-2 gap-2 md:flex md:flex-wrap">
         <Select value={scope} onValueChange={(v) => { setScope(v as "open" | "closed" | "all"); setPage(0); }}>
-          <SelectTrigger className="w-48" aria-label="Order scope">
+          <SelectTrigger className="w-full md:w-48" aria-label="Order scope">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -244,7 +233,7 @@ function OrdersPage() {
             setPage(0);
           }}
         >
-          <SelectTrigger className="w-44" aria-label="Order ownership">
+          <SelectTrigger className="w-full md:w-44" aria-label="Order ownership">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -255,7 +244,7 @@ function OrdersPage() {
 
         <NeoDatePicker
           ariaLabel="Orders from date"
-          className="w-44"
+          className="w-full md:w-44"
           value={fromDate}
           onChange={(value) => {
             setFromDate(value);
@@ -265,7 +254,7 @@ function OrdersPage() {
 
         <NeoDatePicker
           ariaLabel="Orders to date"
-          className="w-44"
+          className="w-full md:w-44"
           value={toDate}
           onChange={(value) => {
             setToDate(value);
@@ -277,7 +266,7 @@ function OrdersPage() {
           setSearchBy(value as "order-number" | "menu-item");
           setPage(0);
         }}>
-          <SelectTrigger className="w-40" aria-label="Search orders by">
+          <SelectTrigger className="w-full md:w-40" aria-label="Search orders by">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -286,7 +275,7 @@ function OrdersPage() {
           </SelectContent>
         </Select>
         <Input
-          className="w-64"
+          className="col-span-2 w-full min-w-0 md:col-span-1 md:w-64"
           placeholder={searchBy === "menu-item" ? "Search menu item (e.g. Guinness)" : "Search order number"}
           aria-label={searchBy === "menu-item" ? "Search menu item" : "Search order number"}
           value={search}
@@ -331,7 +320,7 @@ function OrdersPage() {
 
       {ownership === "mine" && scope !== "open" && (
         <SectionCard
-          title="My Permanent Order History"
+          title="My order history"
           description="Orders you created, handled or received through reassignment, including closed and transferred orders."
         >
           <QueryState
@@ -403,7 +392,7 @@ function OrdersPage() {
           </QueryState>
         </SectionCard>
       )}
-      <SectionCard title="Orders" description="Select an order to open the service terminal.">
+      <SectionCard title="Orders">
         <QueryState
           isLoading={orders.isLoading}
           error={orders.error}
@@ -429,61 +418,45 @@ function OrdersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {groups.map(([type, list]) => (
-                  <Fragment key={type}>
-                    {/* Category band: managers read origin, volume and value first. */}
-                    <TableRow className="hover:bg-transparent">
-                      <TableCell colSpan={6} className="bg-muted/50 py-2">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="text-xs font-semibold uppercase tracking-[0.14em]">
-                            {titleCase(type)}
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {list.length} order(s) ·{" "}
-                            <span className="font-semibold tabular-nums text-foreground">
-                              {money(list.reduce((sum, o) => sum + Number(o.grand_total), 0))}
-                            </span>
-                          </span>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    {list.map((o) => (
-                      <TableRow
-                        key={o.id}
-                        onClick={() => navigate({ to: "/pos/orders/$id", params: { id: o.id } })}
-                        className="cursor-pointer"
+                {rows.map((o) => (
+                  <TableRow
+                    key={o.id}
+                    onClick={() => navigate({ to: "/pos/orders/$id", params: { id: o.id } })}
+                    className="cursor-pointer"
+                  >
+                    <TableCell className="font-mono text-xs">
+                      <Link
+                        to="/pos/orders/$id"
+                        params={{ id: o.id }}
+                        className="font-semibold text-primary hover:underline"
                       >
-                        <TableCell className="font-mono text-xs">
-                          <Link
-                            to="/pos/orders/$id"
-                            params={{ id: o.id }}
-                            className="font-semibold text-primary hover:underline"
-                          >
-                            {o.order_number}
-                          </Link>
-                        </TableCell>
-                        <TableCell>
-                          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
-                            {titleCase(o.order_type)}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          {o.restaurant_tables?.code ??
-                            o.guest_name ??
-                            o.customers?.full_name ??
-                            "Walk-in"}
-                        </TableCell>
-                        <TableCell>{new Date(o.created_at).toLocaleString()}</TableCell>
-                        <TableCell>
-                          <OrderStatusBadge status={o.status} />
-                          {outstandingPaidBill(o) ? <p className="text-xs font-medium text-destructive">Payment outstanding</p> : null}
-                        </TableCell>
-                        <TableCell className="text-right font-semibold tabular-nums">
-                          {money(o.grand_total)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </Fragment>
+                        {o.order_number}
+                      </Link>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                        {titleCase(o.order_type)}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {o.restaurant_tables?.code ??
+                        o.guest_name ??
+                        o.customers?.full_name ??
+                        "Walk-in"}
+                    </TableCell>
+                    <TableCell>{new Date(o.created_at).toLocaleString()}</TableCell>
+                    <TableCell>
+                      <OrderStatusBadge status={o.status} />
+                      {outstandingPaidBill(o) ? (
+                        <p className="text-xs font-medium text-destructive">
+                          Payment outstanding
+                        </p>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">
+                      {money(o.grand_total)}
+                    </TableCell>
+                  </TableRow>
                 ))}
               </TableBody>
             </Table>

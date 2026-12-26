@@ -58,7 +58,7 @@ Tax, tipping, invoice, alcohol-service, allergen, food-temperature, privacy, con
 - The new POS collection paging hook tests pass for 501 rows, incomplete results and a changing active-ticket count. A separate source-contract test checks each critical collection uses the paging helper.
 - TypeScript, Enzua production build, server smoke, migration-version check and artifact guard passed before the first correction was deployed as `d4151e7`.
 - The first correction was deployed to `https://enzua.enzuaio.workers.dev`, Worker `enzua`, version `214becdf-29cd-48fc-9b03-4a8b31d475f7`. Live public home and sign-in returned 200; Enzua manifest and branding passed.
-- The later complete-or-error collection paging changes are **not yet in that deployed version**. Run the focused/full F&B suite, TypeScript, release prepare, commit, deploy and public check again before counting them as live.
+- At the time of the first deployment (`d4151e7`), the later paging changes were not included. That status is superseded by the 26 December release recorded below: the paging changes are included in `986b21e` and deployed to Worker `enzua`.
 
 ## Acceptance still required
 
@@ -83,4 +83,6 @@ Tax, tipping, invoice, alcohol-service, allergen, food-temperature, privacy, con
 - `node node_modules/typescript/bin/tsc --noEmit` completed successfully.
 - `node scripts/build-enzua.mjs` completed successfully for client, SSR and Cloudflare module output. Build output still reports existing `inputValidator()` deprecations, a client chunk above 500 kB, and a payment-callback dynamic-import warning. These warnings did not fail the build; the size warning is a performance follow-up, not proof of hosted latency.
 - `node scripts/build-smoke.mjs` passed against the Enzua production output, including server smoke-loading and public `/`, `/auth`, `/privacy` and `/terms` responses.
-- These are local source/build results only. The latest paging code is not established as deployed by this run. A fresh mixed bill, last-portion race on two independent DB sessions, real store/role mappings and signed-in notification/reconnect evidence remain open.
+- The protected Enzua release gate then passed, and commit `986b21e` was deployed to Worker `enzua` at `https://enzua.enzuaio.workers.dev` (Worker version `506719d4-3801-4dea-a659-b4823bbca412`). The deployed public-runtime check returned home 200, auth 200, and an Enzua install manifest with Enzua branding. Payment queue intake and drain remain `false`.
+- Commits `ee5fd87` and `986b21e` are pushed to `work/neo-integrated-20261123-140657`. The deploy script verified the required Supabase Worker secret names without printing their values.
+- The code, typecheck, build and public-runtime checks passed for the deployed revision. Public HTTP checks do not prove successful staff authentication or property assignment. A fresh mixed bill, last-portion race on two independent DB sessions, real store/role mappings and signed-in notification/reconnect evidence remain open.
