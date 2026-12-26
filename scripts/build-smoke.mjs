@@ -133,6 +133,28 @@ async function smokeRoutes() {
       passThroughOnException() {},
     });
     const body = await res.text();
+    if (route === "/" && (res.status !== 200 || !body.includes("Find somewhere to stay,"))) {
+      throw new Error("The front door did not render its public content in the initial HTML");
+    }
+    const isEnzuaDocument = body.includes('href="/enzua.webmanifest?build=') ||
+      process.env.VITE_PRODUCT_BRAND === "enzua";
+    if (route === "/" && isEnzuaDocument) {
+      const requiredBrandRefs = [
+        'content="enzua"',
+        'href="/brand/enzua/v0.9/icons/favicon.svg?build=',
+        'href="/brand/enzua/v0.9/icons/apple-touch-icon.png?build=',
+        'href="/enzua.webmanifest?build=',
+      ];
+      const missing = requiredBrandRefs.filter((reference) => !body.includes(reference));
+      if (missing.length) throw new Error(`Enzua document is missing current identity assets: ${missing.join(", ")}`);
+
+      const manifest = JSON.parse(await readFile(path.join(DIST, "public", "enzua.webmanifest"), "utf8"));
+      if (!Array.isArray(manifest.icons) ||
+          !manifest.icons.some((icon) => typeof icon.src === "string" && icon.src.includes("/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png"))) {
+        throw new Error("Enzua install manifest does not use the supplied v0.9 app icon");
+      }
+      console.log("  âœ“ Enzua wordmark, touch icon and install manifest use current brand assets");
+    }
     if ((route === "/privacy" || route === "/terms") &&
         (res.status !== 200 || !body.includes("NEO Group Africa Technologies Ltd"))) {
       throw new Error(`${route} did not render the legal document (HTTP ${res.status})`);
@@ -160,7 +182,12 @@ async function smokeRoutes() {
 async function main() {
   if (!SKIP_BUILD) {
     console.log("→ production build");
-    await run(process.execPath, [path.join(ROOT, "node_modules", "vite", "bin", "vite.js"), "build"]);
+    await run(process.execPath, [
+      path.join(ROOT, "node_modules", "vite", "bin", "vite.js"),
+      "build",
+      "--configLoader",
+      "runner",
+    ]);
   }
 
   console.log("→ scanning bundles for ESM/CommonJS interop crashes");

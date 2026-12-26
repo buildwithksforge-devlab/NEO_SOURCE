@@ -3,6 +3,7 @@ import { domainByKey } from "@/lib/onboarding/domains";
 import { buildImportPlan, prepareRows, profileRows, proposeColumnMapping } from "@/lib/onboarding/engine";
 
 const assets = domainByKey("assets")!;
+const openingStock = domainByKey("opening_stock")!;
 
 const headers = ["Equipment Description", "Acquisition Value", "Dept", "Tag No", "Serial"];
 const rows = [
@@ -45,5 +46,31 @@ describe("onboarding engine", () => {
     const profile = profileRows(prepared, proposeColumnMapping(assets, headers, rows));
     expect(profile.total).toBe(2);
     expect(profile.blockers).toBe(1);
+  });
+
+  it("blocks zero opening-stock quantities in the import preview before posting", () => {
+    const rows = [{ Item: "Vanilla Ice Cream 4ltrs", Store: "Main store", Quantity: "0", Unit: "ml", Cost: "970" }];
+    const prepared = prepareRows(openingStock, {
+      Item: "stock_item", Store: "store", Quantity: "quantity", Unit: "unit", Cost: "unit_cost",
+    }, rows, {
+      transforms: new Set(["trim_whitespace"]),
+      masters: {
+        stock_item: [{ id: "item-1", label: "Vanilla Ice Cream 4ltrs" }],
+        store: [{ id: "store-1", label: "Main store" }],
+      },
+      ignoredFields: new Set(),
+      autoAcceptFrom: 0.9,
+      generateIdentifiers: false,
+      existingKeys: new Map(),
+      decisions: {},
+    });
+
+    expect(prepared[0]?.issues).toContainEqual(expect.objectContaining({
+      field: "quantity",
+      severity: "blocker",
+      message: '"0" must be greater than 0',
+    }));
+    expect(prepared[0]?.outcome).toBe("blocked");
+    expect(buildImportPlan(prepared, openingStock).create).toBe(0);
   });
 });

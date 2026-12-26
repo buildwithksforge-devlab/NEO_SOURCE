@@ -17,4 +17,4 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - name: Exhaustive role-access matrix
-        run: bunx vitest run src/lib/__tests__
+        run: bun run test:offline src/lib/__tests__

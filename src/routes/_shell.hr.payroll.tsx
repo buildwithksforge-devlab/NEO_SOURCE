@@ -89,6 +89,8 @@ function PayrollScreen() {
   const build = useBuildPayrollInputs();
   const { can } = useAuth();
   const mayApprove = can(HR_MODULES.payroll, "approve");
+  const mayEditInputs = can(HR_MODULES.payroll, "inputs.edit");
+  const mayBuildInputs = mayEditInputs && ["draft", "hr_review"].includes(String(active?.["status"]));
   const setStatus = useHrWrite("payroll_periods", { action: "hr.payroll.period_status" });
   const settings = useHrSettings();
   const externalPayroll = Boolean(
@@ -107,19 +109,19 @@ function PayrollScreen() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => setOnboarding(true)}>
-              Put someone on payroll
-            </Button>
-            <Button variant="outline" onClick={() => setBulkOnboarding(true)}>
-              Put several people on payroll
-            </Button>
+            {mayEditInputs ? (
+              <>
+                <Button variant="outline" onClick={() => setOnboarding(true)}>Put someone on payroll</Button>
+                <Button variant="outline" onClick={() => setBulkOnboarding(true)}>Put several people on payroll</Button>
+              </>
+            ) : null}
             <Button variant="outline" asChild>
               <Link to="/hr/payslips">Payslips</Link>
             </Button>
-            <Button variant="outline" onClick={() => setCreating(true)}>
-              New period
-            </Button>
-            {active ? (
+            {mayEditInputs ? (
+              <Button variant="outline" onClick={() => setCreating(true)}>New period</Button>
+            ) : null}
+            {active && mayBuildInputs ? (
               <Button onClick={() => build.mutate(active)} disabled={build.isPending}>
                 Build inputs from attendance
               </Button>

@@ -8,11 +8,13 @@
  * sitemap; that is the correct outcome, not a defect.
  */
 
+import { productIdentity } from "@/lib/product-identity";
+
 const configuredPublicOrigin = (import.meta.env["VITE_PUBLIC_SITE_URL"] ?? "").trim().replace(/\/+$/, "");
 
 /** Public origin used for canonical URLs and social metadata. */
 export const PRODUCTION_ORIGIN =
-  configuredPublicOrigin || "https://horizon-prime-os.lovable.app";
+  configuredPublicOrigin || (productIdentity.brand === "enzua" ? "https://enzua.invalid" : "https://horizon-prime-os.lovable.app");
 
 export type RouteVisibility = "PUBLIC_INDEXABLE" | "PRIVATE_NOINDEX";
 

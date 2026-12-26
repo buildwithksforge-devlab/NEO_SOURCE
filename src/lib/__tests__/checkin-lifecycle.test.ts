@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   canCheckInReservationStatus,
+  canCheckOutReservationStatus,
   CHECK_IN_ELIGIBLE_RESERVATION_STATUSES,
   CHECK_IN_EFFECTS,
   RECONCILIATION_ISSUES,
@@ -28,6 +29,18 @@ describe("check-in status eligibility", () => {
     (status) => {
       expect(canCheckInReservationStatus(status)).toBe(false);
     },
+  );
+});
+
+describe("checkout status eligibility", () => {
+  it.each(["checked-in", "checked_in", "in-house", "in_house", " IN-HOUSE "])(
+    "offers checkout for active stay status %s",
+    (status) => expect(canCheckOutReservationStatus(status)).toBe(true),
+  );
+
+  it.each(["confirmed", "checked-out", "cancelled", "no-show", "closed", ""])(
+    "does not offer checkout for %s",
+    (status) => expect(canCheckOutReservationStatus(status)).toBe(false),
   );
 });
 

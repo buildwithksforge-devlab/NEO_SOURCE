@@ -21,6 +21,7 @@ export type ApplyResult = {
   removed?: number;
   expected?: number;
   missing_after?: number;
+  withheld?: number;
   unavailable?: { module: string; action: string }[];
 };
 
@@ -66,6 +67,7 @@ export function interpretApplyResult(result: unknown, reset = false): ApplyOutco
   const added = Number(r.added ?? 0);
   const removed = Number(r.removed ?? 0);
   const unavailable = Array.isArray(r.unavailable) ? r.unavailable.length : 0;
+  const withheld = Number(r.withheld ?? 0);
 
   if (r.ok !== true || r.verified !== true || !Number.isFinite(missing) || missing > 0) {
     return {
@@ -85,6 +87,6 @@ export function interpretApplyResult(result: unknown, reset = false): ApplyOutco
   return {
     kind: "reconciled",
     unavailable,
-    message: `${parts.join(", ")} · 0 missing`,
+    message: `${parts.join(", ")} · 0 missing${withheld > 0 ? ` · ${withheld} saved denials kept` : ""}`,
   };
 }

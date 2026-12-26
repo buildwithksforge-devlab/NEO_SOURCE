@@ -27,8 +27,9 @@ import {
 import { methodsFor, PaymentMethodPicker } from "@/components/payments/PaymentMethodPicker";
 import { ReceivingAccountSelect } from "@/components/payments/ReceivingAccountSelect";
 import { useRecordDeliveryPayment } from "@/lib/delivery-data";
+import { normalisePaymentMethod } from "@/lib/payment-methods";
 
-const DELIVERY_METHODS = methodsFor(["cash", "mpesa", "card", "card-terminal", "bank-transfer"]);
+const DELIVERY_METHODS = methodsFor(["cash", "card", "bank-transfer"]);
 
 export function DeliveryPaymentDialog({
   orderId,
@@ -62,7 +63,8 @@ export function DeliveryPaymentDialog({
   useEffect(() => {
     if (!orderId) return;
     setEntryType("payment");
-    setMethod(defaultMethod && defaultMethod !== "unspecified" ? defaultMethod : "cash");
+    const requestedMethod = normalisePaymentMethod(defaultMethod);
+    setMethod(!requestedMethod || requestedMethod === "unspecified" ? "cash" : requestedMethod);
     setAmount(suggestedAmount ? String(suggestedAmount) : "");
     setReference("");
     setReason("");
@@ -71,7 +73,9 @@ export function DeliveryPaymentDialog({
   }, [orderId, defaultMethod, suggestedAmount]);
 
   const value = Number(amount);
-  const valid = Number.isFinite(value) && value > 0;
+  const supported = DELIVERY_METHODS.some((option) => option.value === method);
+  const valid = supported && Number.isFinite(value) && value > 0 &&
+    Math.abs(Math.round(value * 100) - value * 100) <= 0.000001;
 
   return (
     <Dialog open={orderId !== null} onOpenChange={onOpenChange}>
@@ -98,6 +102,11 @@ export function DeliveryPaymentDialog({
           </div>
 
           <PaymentMethodPicker methods={DELIVERY_METHODS} value={method} onChange={setMethod} />
+          {!supported ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              Use the original provider collection for this payment, or choose the recorded method actually received.
+            </p>
+          ) : null}
 
           <div className="space-y-2">
             <Label htmlFor="delivery-payment-amount">Amount</Label>
@@ -116,7 +125,7 @@ export function DeliveryPaymentDialog({
               id="delivery-payment-reference"
               value={reference}
               onChange={(e) => setReference(e.target.value)}
-              placeholder="M-Pesa code, slip number…"
+              placeholder="Terminal or bank reference"
             />
           </div>
 

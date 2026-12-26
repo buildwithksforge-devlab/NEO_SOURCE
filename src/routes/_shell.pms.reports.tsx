@@ -13,7 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { EmptyState, PmsGuard, QueryState } from "@/components/pms/PmsShared";
-import { titleCase } from "@/lib/pms";
+import { titleCase, today } from "@/lib/pms";
 import {
   str,
   summariseActivity,
@@ -50,12 +50,8 @@ export const Route = createFileRoute("/_shell/pms/reports")({
   ),
 });
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function FrontOfficeReportsPage() {
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(today);
   const risk = useArrivalRisk(date);
   const tasks = useFrontOfficeTasks("department");
   const needs = useFrontOfficeStockNeeds("pending");

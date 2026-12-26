@@ -16,10 +16,10 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query";
 import { Bike, Briefcase, Handshake, Loader2, LogOut, UtensilsCrossed } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NeoWordmark } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { Display, Eyebrow, PublicPanel, PublicSurface } from "@/components/public/NeoPublic";
 import {
-  forgetContext,
   readRememberedContext,
   rememberContext,
   resolveMyContexts,
@@ -27,6 +27,8 @@ import {
   type ContextKind,
   type NeoContext,
 } from "@/lib/continue-context";
+import { useNeoSignOut } from "@/lib/session-exit";
+import { STAFF_READ_DEADLINE_MS, withStartupDeadline } from "@/lib/startup-deadline";
 
 export const Route = createFileRoute("/continue")({
   ssr: false,
@@ -59,17 +61,22 @@ const ICONS: Record<ContextKind, typeof Briefcase> = {
 function ContinueScreen() {
   const navigate = useNavigate();
   const router = useRouter();
+  const signOut = useNeoSignOut();
   const search = Route.useSearch() as { choose?: string };
   // "Switch context" asks for the chooser explicitly; anything else may auto-open.
   const switching = search?.choose === "1";
   const [name, setName] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  const [sessionError, setSessionError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
-    void supabase.auth.getUser().then(({ data }) => {
+    setSessionError(false);
+    void withStartupDeadline(supabase.auth.getSession(), STAFF_READ_DEADLINE_MS).then(({ data, error }) => {
       if (!live) return;
-      const user = data.user;
+      if (error) throw error;
+      const user = data.session?.user;
       if (!user) {
         void navigate({ to: "/auth", replace: true });
         return;
@@ -81,15 +88,17 @@ function ContinueScreen() {
           null,
       );
       setChecked(true);
+    }).catch(() => {
+      if (live) setSessionError(true);
     });
     return () => {
       live = false;
     };
-  }, [navigate]);
+  }, [navigate, attempt]);
 
   const contexts = useQuery({
     queryKey: ["neo-my-contexts"],
-    queryFn: resolveMyContexts,
+    queryFn: () => withStartupDeadline(resolveMyContexts(), STAFF_READ_DEADLINE_MS),
     enabled: checked,
     staleTime: 30_000,
   });
@@ -115,26 +124,20 @@ function ContinueScreen() {
     router.navigate({ href: ctx.route, replace: true });
   }
 
-  async function signOut() {
-    forgetContext();
-    await supabase.auth.signOut();
-    void navigate({ to: "/auth", replace: true });
-  }
-
-  const busy = !checked || contexts.isPending;
+  const busy = !sessionError && (!checked || contexts.isPending);
 
   return (
     <PublicSurface className="pb-0">
       <header className="neo-pub-header">
         <div className="mx-auto flex h-16 w-full max-w-4xl items-center gap-4 px-5">
-          <img src={NEO_WORDMARK_SRC} alt="NEØ" width={88} height={20} className="h-5 w-auto object-contain" />
+          <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
           <div className="ml-auto flex items-center gap-3">
             {name ? (
               <span className="max-w-[10rem] truncate text-xs text-white/70 sm:max-w-[16rem]">{name}</span>
             ) : null}
             <button
               type="button"
-              onClick={() => void signOut()}
+              onClick={() => void signOut({ to: "/auth" })}
               className="inline-flex h-10 items-center gap-2 rounded-full border border-white/20 px-4 text-xs font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
             >
               <LogOut className="size-3.5" aria-hidden />
@@ -157,14 +160,14 @@ function ContinueScreen() {
             <Loader2 className="size-4 animate-spin" aria-hidden />
             Resolving your access…
           </div>
-        ) : contexts.isError ? (
+        ) : sessionError || contexts.isError ? (
           <PublicPanel className="mt-10 p-6">
             <p className="text-sm text-white/80">
               Your entrances could not be loaded just now. Try again in a moment.
             </p>
             <button
               type="button"
-              onClick={() => void contexts.refetch()}
+              onClick={() => sessionError ? setAttempt((value) => value + 1) : void contexts.refetch()}
               className="mt-4 inline-flex h-10 items-center rounded-full bg-white px-5 text-xs font-semibold text-[#020A1C]"
             >
               Try again

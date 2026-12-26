@@ -27,7 +27,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { formatDate, formatDateTime, money, moneyWithCode, titleCase } from "@/lib/pms";
-import { canCheckInReservationStatus } from "@/lib/checkin-lifecycle";
+import { canCheckInReservationStatus, canCheckOutReservationStatus } from "@/lib/checkin-lifecycle";
 import { useReservation, useReservationFolios, useReservationHistory } from "@/lib/pms-data";
 import {
   EmptyState,
@@ -42,9 +42,11 @@ import {
   CheckOutDialog,
   PostChargeDialog,
   RecordPaymentDialog,
+  FolioMpesaVerifyButton,
 } from "@/components/pms/ReservationActions";
 import { MpesaPromptDialog } from "@/components/payments/MpesaPromptDialog";
 import { DepositPanel } from "@/components/pms/DepositPanel";
+import { DocumentPrintButton } from "@/components/common/DocumentPrintButton";
 import type { ReservationRow } from "@/components/pms/MovementBoard";
 
 export const Route = createFileRoute("/_shell/pms/reservations/$id")({
@@ -186,7 +188,7 @@ export function ReservationDetail() {
                 <ArrowLeft className="mr-1 size-4" /> All reservations
               </Link>
             </Button>
-            {r.status === "checked-in" ? (
+            {canCheckOutReservationStatus(r.status) ? (
               <>
                 <AssignRoomDialog reservation={r} label="Move room" transfer />
                 <CheckOutDialog reservation={r} />
@@ -200,6 +202,8 @@ export function ReservationDetail() {
                 <CheckInDialog reservation={r} />
               </>
             ) : null}
+            <DocumentPrintButton type="reservation_confirmation" id={r.id} label="Confirmation" />
+            <DocumentPrintButton type="guest_registration" id={r.id} label="Registration card" />
           </div>
         }
       />
@@ -272,6 +276,11 @@ export function ReservationDetail() {
 
                         description={`Folio ${folio.folio_number}`}
                       />
+                    ) : null}
+                    {canWriteFolio && r.branch_id && folio.currency === "KES" && canonicalFolio && collections.data &&
+                      Math.min(canonicalFolio.outstanding, collections.data.headroom) > 0 ? (
+                      <FolioMpesaVerifyButton key={folio.id} folioId={folio.id} folioNumber={folio.folio_number}
+                        branchId={r.branch_id} balance={Math.min(canonicalFolio.outstanding, collections.data.headroom)} />
                     ) : null}
                   </div>
                 ) : null

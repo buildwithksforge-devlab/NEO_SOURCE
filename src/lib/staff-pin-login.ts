@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 import { ensureSharedScreenSignedOut, retainSharedDisplaySession } from "@/lib/shared-production-display";
 
 export const STAFF_DEVICE_TOKEN_KEY =
@@ -45,17 +46,17 @@ function storageAvailable() {
 
 export function markStaffPinSession() {
   if (!storageAvailable()) return;
-  window.sessionStorage.setItem(STAFF_PIN_SESSION_KEY, "1");
+  try { window.sessionStorage.setItem(STAFF_PIN_SESSION_KEY, "1"); } catch { /* Storage unavailable. */ }
 }
 
 export function clearStaffPinSession() {
   if (!storageAvailable()) return;
-  window.sessionStorage.removeItem(STAFF_PIN_SESSION_KEY);
+  try { window.sessionStorage.removeItem(STAFF_PIN_SESSION_KEY); } catch { /* Storage unavailable. */ }
 }
 
 export function isStaffPinSession() {
   if (!storageAvailable()) return false;
-  return window.sessionStorage.getItem(STAFF_PIN_SESSION_KEY) === "1";
+  try { return window.sessionStorage.getItem(STAFF_PIN_SESSION_KEY) === "1"; } catch { return false; }
 }
 
 export function readTrustedStaffDevice():
@@ -207,20 +208,25 @@ export async function signInWithStaffPin(
     );
   }
 
-  const result = await fetch("/api/public/staff-pin-login", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ pin }),
-  });
-
-  const payload =
-    (await result.json().catch(() => ({}))) as PinLoginResponse;
+  const { result, payload } = await (async () => {
+    try {
+      const result = await fetch("/api/public/staff-pin-login", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ pin }),
+        signal: startupReadSignal(undefined, 17_000),
+      });
+      return { result, payload: await result.json() as PinLoginResponse };
+    } catch {
+      throw new Error("Could not reach PIN sign-in. Try again on this authorised device.");
+    }
+  })();
 
   if (!result.ok) {
-    if (payload.error === "device") {
+    if (result.status === 401 && payload.error === "device") {
       clearTrustedStaffDevice();
     }
 
@@ -245,7 +251,7 @@ export async function signInWithStaffPin(
       !payload.expires_at || !(Date.parse(payload.expires_at) > Date.now())) {
       throw new Error("The station display session could not be confirmed.");
     }
-    await ensureSharedScreenSignedOut();
+    await withStartupDeadline(ensureSharedScreenSignedOut());
     clearStaffPinSession();
     retainSharedDisplaySession(payload.display_token, payload.expires_at);
     return { kind: "display", branchId: payload.branch_id };

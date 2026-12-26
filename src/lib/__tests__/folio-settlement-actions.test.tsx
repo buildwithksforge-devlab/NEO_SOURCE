@@ -92,10 +92,17 @@ vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ loading: false, isAdmin: auth.isAdmin, can: auth.can }),
 }));
 
+vi.mock("@/components/payments/MpesaPromptDialog", () => ({ MpesaPromptDialog: () => <button type="button">M-Pesa prompt</button> }));
+vi.mock("@/lib/cash-routing", () => ({
+  useTillContext: () => ({ data: null }),
+  useRequestCashPayment: () => ({ isPending: false }),
+  useFolioCashRequests: () => ({ data: [] }),
+}));
 vi.mock("@/lib/frontdesk-ops", () => ({
   useFolio: () => ({ data: folioState.row, isLoading: false, error: null }),
   useFolioLines: () => ({ data: folioState.lines, isLoading: false, error: null }),
   useFolioPayments: () => ({ data: [], isLoading: false, error: null }),
+  useOpenCashShift: () => ({ isPending: false }),
   useOpenFolios: () => ({ data: [], isLoading: false, error: null }),
   usePostFolioCharge: () => ({ mutate: vi.fn(), isPending: false }),
   useReopenFolio: () => ({ mutate: vi.fn(), isPending: false }),
@@ -143,6 +150,8 @@ vi.mock("@/lib/tenant", () => ({
 
 vi.mock("@/lib/pms-data", () => ({
   useCloseFolio: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
+  useRecordPayment: () => ({ isPending: false }),
+  useReceivingAccounts: () => ({ data: [] }),
 }));
 
 vi.mock("@/lib/branch-filter", () => ({

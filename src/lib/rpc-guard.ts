@@ -41,6 +41,7 @@ export async function guardedRpc<T = any>(
   args?: Record<string, unknown> | undefined,
   options?: unknown,
   range?: { from: number; to: number },
+  signal?: AbortSignal,
 ): Promise<{ data: T; error: GuardedRpcError | null; count: number | null }> {
   const required = requiredCallerFor(name);
   const role = await resolveExecutingRole();
@@ -78,6 +79,13 @@ export async function guardedRpc<T = any>(
       range: (from: number, to: number) => PromiseLike<any>;
     };
     request = builder.range(range.from, range.to);
+  }
+
+  if (signal) {
+    const builder = request as typeof request & {
+      abortSignal: (signal: AbortSignal) => PromiseLike<any>;
+    };
+    request = builder.abortSignal(signal);
   }
 
   const result = (await request) as {

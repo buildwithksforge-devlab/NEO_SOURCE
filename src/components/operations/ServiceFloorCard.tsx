@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useKitchenQueue } from "@/lib/kitchen-data";
-import { useReservations, useWaitlist } from "@/lib/pms-data";
+import { useReservationDirectory, useWaitlist } from "@/lib/pms-data";
 import { titleCase } from "@/lib/delivery";
 
 type Row = Record<string, unknown>;
@@ -123,17 +123,21 @@ export function KitchenStatusCard() {
 }
 
 export function BookingQueueCard() {
-  const arrivals = useReservations({ scope: "arrivals" });
-  const departures = useReservations({ scope: "departures" });
-  const inHouse = useReservations({ scope: "in-house" });
+  const arrivals = useReservationDirectory({ lens: "arrivals", page: 0, pageSize: 20 });
+  const departures = useReservationDirectory({ lens: "departures", page: 0, pageSize: 20 });
+  const inHouse = useReservationDirectory({ lens: "in-house", page: 0, pageSize: 20 });
   const waitlist = useWaitlist("waiting");
 
-  const arrivalRows = (arrivals.data ?? []) as Row[];
-  const departureRows = (departures.data ?? []) as Row[];
-  const inHouseRows = (inHouse.data ?? []) as Row[];
+  const arrivalRows = (arrivals.data?.rows ?? []) as Row[];
+  const departureRows = (departures.data?.rows ?? []) as Row[];
+  const inHouseRows = (inHouse.data?.rows ?? []) as Row[];
+  const arrivalCount = arrivals.data?.total ?? 0;
+  const departureCount = departures.data?.total ?? 0;
+  const inHouseCount = inHouse.data?.total ?? 0;
   const waitRows = (waitlist.data ?? []) as Row[];
 
-  const unassigned = arrivalRows.filter((r) => !r["room_id"]).length;
+  const visibleArrivalRows = arrivalRows.slice(0, 15);
+  const unassigned = visibleArrivalRows.filter((r) => !r["room_id"]).length;
 
   return (
     <SectionCard
@@ -155,9 +159,9 @@ export function BookingQueueCard() {
       >
         <>
           <div className="mb-4 grid gap-3 sm:grid-cols-4">
-            <StatCard label="Arriving today" value={String(arrivalRows.length)} />
-            <StatCard label="Departing today" value={String(departureRows.length)} />
-            <StatCard label="In house" value={String(inHouseRows.length)} />
+            <StatCard label="Arriving today" value={String(arrivalCount)} />
+            <StatCard label="Departing today" value={String(departureCount)} />
+            <StatCard label="In house" value={String(inHouseCount)} />
             <StatCard
               label="Waiting for a room"
               value={String(waitRows.length)}
@@ -166,7 +170,7 @@ export function BookingQueueCard() {
           </div>
           {unassigned > 0 ? (
             <p className="mb-3 text-sm text-muted-foreground">
-              {unassigned} arrival{unassigned === 1 ? "" : "s"} still without a room assigned.
+              {unassigned} of the {visibleArrivalRows.length} arrival{visibleArrivalRows.length === 1 ? " shown is" : "s shown are"} still without a room assigned.
             </p>
           ) : null}
           <TableScroll>
@@ -180,7 +184,7 @@ export function BookingQueueCard() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {arrivalRows.slice(0, 15).map((r) => (
+                {visibleArrivalRows.map((r) => (
                   <TableRow key={str(r["id"])}>
                     <TableCell className="font-medium">
                       <Link
@@ -206,6 +210,11 @@ export function BookingQueueCard() {
               </TableBody>
             </Table>
           </TableScroll>
+          {arrivalCount > 15 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Showing the first 15 of {arrivalCount} arrivals. Open Arrivals for the complete paged list.
+            </p>
+          ) : null}
         </>
       </QueryState>
     </SectionCard>

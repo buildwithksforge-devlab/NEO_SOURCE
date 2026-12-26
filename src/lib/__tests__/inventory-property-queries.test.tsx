@@ -53,14 +53,18 @@ describe("inventory dashboard property queries", () => {
       expect(rpc.mock.calls[1]![2]).toEqual({ _branch: "property-b" });
     },
   );
-  it("requires an explicit property instead of quietly substituting the home property", async () => {
+  it("waits for an explicit property instead of quietly substituting the home property", async () => {
     scope.branchId = null;
+    rpc.mockResolvedValue({ data: [], error: null });
     const result = renderHook(() => useReorderSuggestions(), { wrapper });
-    await waitFor(() => expect(result.result.current.isError).toBe(true));
+    expect(result.result.current.fetchStatus).toBe("idle");
+    expect(result.result.current.data).toBeUndefined();
     expect(rpc).not.toHaveBeenCalled();
-    expect(result.result.current.error?.message).toMatch(
-      /Select a single property/,
-    );
+    scope.branchId = "property-a";
+    result.rerender();
+    await waitFor(() => expect(result.result.current.isSuccess).toBe(true));
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]![2]).toEqual({ _branch: "property-a" });
   });
   it("uses the engine's confirmed quantity, including a fixed quantity or maximum cap", () => {
     expect(

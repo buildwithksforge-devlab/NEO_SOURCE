@@ -46,7 +46,7 @@ Add `--verify-local` after the evidence file to collect build and offline test r
 
 ## Test workflows locally
 
-Run `npm run test:simulation:local` from the repository with Node 22 and the locked dependencies installed. It uses isolated PostgreSQL fixtures and writes `.output/local-workflow-tests.json`. The suite covers Guest, Delivery, PIN, POS, money, receipts, procurement, stock, and other selected departmental chains.
+Run `npm run test:simulation:local` from the repository with Node 22 and the locked dependencies installed. It uses isolated PostgreSQL fixtures and writes `.wrangler/local-workflow-tests.json`. The suite covers Guest, Delivery, PIN, POS, money, receipts, procurement, stock, and other selected departmental chains. The command fails if a configured fixture is missing or if any selected test is skipped.
 
 To open the app on Windows, run `powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1`. For browser-based Simulation, the browser and server must use the same Supabase project. Set `VITE_SUPABASE_URL`, `SUPABASE_URL`, the matching publishable keys, and the server-only `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`. This can be an isolated local Supabase instance if its schema is provisioned. Run `npm run check:simulation` to verify the registry connection without creating records. Recheck after restarting the app.
 

@@ -8,6 +8,8 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
+import { guardedRpc } from "@/lib/rpc-guard";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const rpc = (fn: string, args: Record<string, unknown>) =>
@@ -82,12 +84,18 @@ export type IntelligencePayload = {
 };
 
 export function useIntelligence(scope: IntelligenceScope, enabled = true) {
+  const { organizationId, user, phase, permissions, permissionsLoaded, access, accessLoaded } = useAuth();
+  const authority = {
+    permissions: [...permissions].sort(), scope: access.accessScope,
+    branches: [...access.branchIds].sort(), departments: [...access.departmentIds].sort(),
+    stations: [...access.stationIds].sort(), roles: [...access.roleIds].sort(),
+  };
   return useQuery({
-    queryKey: ["neo-intelligence", scope.branchId, scope.from, scope.to],
-    enabled,
+    queryKey: ["neo-intelligence", organizationId, user?.id, authority, scope.branchId, scope.from, scope.to],
+    enabled: enabled && phase === "ready" && permissionsLoaded && accessLoaded && Boolean(organizationId && user?.id),
     refetchInterval: 120_000,
     queryFn: async (): Promise<IntelligencePayload> => {
-      const { data, error } = await rpc("neo_intelligence", {
+      const { data, error } = await guardedRpc(supabase, "neo_intelligence", {
         _branch: scope.branchId,
         _from: scope.from,
         _to: scope.to,

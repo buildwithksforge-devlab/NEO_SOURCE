@@ -75,11 +75,12 @@ function BanquetingConsolePage() {
 
   const events = useBanquetEventOptions();
   const staff = useBanquetingStaffOptions();
-  const [bookingId, setBookingId] = useState<string>("");
+  const [selectedBooking, setBookingId] = useState("");
+  const bookingId = (events.data ?? []).some((event) => event["id"] === selectedBooking) ? selectedBooking : "";
 
   const assignments = useEventStaffAssignments(bookingId || null);
   const tasks = useBanquetTasks(bookingId || null);
-  const issues = useEventIssues("open");
+  const issues = useEventIssues("open", bookingId || null);
 
   const assign = useAssignBanquetingStaff();
   const removeAssignment = useRemoveBanquetingAssignment();
@@ -155,6 +156,9 @@ function BanquetingConsolePage() {
             tasks={taskRows}
             assignments={assignmentRows}
             openIssues={issueRows}
+            taskStatus={tasks.isError ? "unavailable" : tasks.isPending ? "loading" : "ready"}
+            assignmentStatus={assignments.isError ? "unavailable" : assignments.isPending ? "loading" : "ready"}
+            issueStatus={issues.isError ? "unavailable" : issues.isPending ? "loading" : "ready"}
           />
           <BanquetSetupCard bookingId={bookingId} />
           {mayAssign ? (

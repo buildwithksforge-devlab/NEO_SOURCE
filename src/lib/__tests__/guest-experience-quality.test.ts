@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { responsiveSrcSet, sizedSource } from "@/lib/responsive-image";
+import { brandFallback } from "@/lib/public-apps";
 
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
@@ -81,8 +82,18 @@ describe("accessibility", () => {
   });
 
   it("uses a muted text colour that clears WCAG AA on white", () => {
-    const tokens = read("src/lib/public-apps.ts");
-    expect(tokens).toContain('steel: "#5A6880"');
+    const luminance = (hex: string) => {
+      const channels = hex.slice(1).match(/.{2}/g)!.map((part) => parseInt(part, 16) / 255);
+      const [r, g, b] = channels.map((channel) => channel <= 0.04045
+        ? channel / 12.92
+        : ((channel + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (foreground: string, background: string) => {
+      const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      return (values[0]! + 0.05) / (values[1]! + 0.05);
+    };
+    expect(contrast(brandFallback.steel, "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
   });
 });
 

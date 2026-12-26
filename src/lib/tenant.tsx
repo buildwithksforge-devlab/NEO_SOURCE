@@ -15,7 +15,8 @@ import {
   nowIso,
 } from "./tenant-defaults";
 import { useQueryClient } from "@tanstack/react-query";
-import { loadTenant, resolveOrganizationId, saveTenant } from "./tenant-store";
+import { loadTenant, saveTenant } from "./tenant-store";
+import { useAuth } from "./auth";
 import { toast } from "sonner";
 import { clearBrandCache, preloadBrandImage, writeBrandCache } from "./brand-cache";
 import { pickThemedLogo } from "./brand-image";
@@ -147,9 +148,10 @@ function persistSnapshot(state: TenantState) {
 }
 
 export function TenantProvider({ children }: { children: ReactNode }) {
+  const { user, organizationId } = useAuth();
+  const userId = user?.id ?? null;
   const [tenant, setTenant] = useState<TenantState>(() => defaultTenantState());
   const [hydrated, setHydrated] = useState(false);
-  const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [activeBranchId, setActiveBranchIdState] = useState<string | "all">("all");
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Last state confirmed to be in the database for `organizationId`. */
@@ -171,21 +173,11 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /** Hydrate the workspace from the database for the signed-in tenant. */
-  const hydrate = useCallback(async () => {
+  const hydrate = useCallback(async (orgId: string) => {
     const token = ++hydrationToken.current;
     // Any queued write belongs to the previous session/organization.
     cancelPendingSave();
     setHydrated(false);
-    const orgId = await resolveOrganizationId();
-    if (token !== hydrationToken.current) return;
-    setOrganizationId(orgId);
-    if (!orgId) {
-      const empty = defaultTenantState();
-      lastPersisted.current = { orgId: null, snapshot: persistSnapshot(empty) };
-      setTenant(empty);
-      setHydrated(true);
-      return;
-    }
     try {
       const next = await loadTenant(orgId, () =>
         queryClient.fetchQuery({
@@ -197,8 +189,10 @@ export function TenantProvider({ children }: { children: ReactNode }) {
             const { data, error } = await supabase
               .from("branches")
               .select("*")
+              .eq("organization_id", orgId)
               .order("is_main", { ascending: false })
-              .order("name", { ascending: true });
+              .order("name", { ascending: true })
+              .abortSignal(AbortSignal.timeout(8_000));
             if (error) throw error;
             return (data ?? []) as unknown as Record<string, unknown>[];
           },
@@ -216,45 +210,22 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     }
   }, [cancelPendingSave, queryClient]);
 
-  useEffect(() => {
-    // The working property belongs to the person, not the device: restore the
-    // signed-in user's own selection rather than the last one used here.
-    void supabase.auth.getSession().then(({ data }) => {
-      const uid = data.session?.user?.id ?? null;
-      sessionUserId.current = uid;
-      const branch = readPropertySelection(uid);
-      if (branch) setActiveBranchIdState(branch);
-    });
-    void hydrate();
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") {
-        // The next person at this workstation starts from their own property.
-        clearPropertySelection(sessionUserId.current);
-        sessionUserId.current = null;
-        setActiveBranchIdState("all");
-        // Drop queued writes so a signed-out session cannot flush stale settings.
-        hydrationToken.current += 1;
-        cancelPendingSave();
-        lastPersisted.current = { orgId: null, snapshot: "" };
-        setOrganizationId(null);
-        setHydrated(false);
-        setTenant(defaultTenantState());
-        clearBrandCache();
-        return;
-      }
-      if (event === "SIGNED_IN" || event === "USER_UPDATED") {
-        sessionUserId.current = session?.user?.id ?? null;
-        const remembered = readPropertySelection(sessionUserId.current);
-        if (remembered) setActiveBranchIdState(remembered);
-        void hydrate();
-      }
-    });
+  useLayoutEffect(() => {
+    if (!userId && sessionUserId.current) {
+      clearPropertySelection(sessionUserId.current);
+      clearBrandCache();
+    }
+    sessionUserId.current = userId;
+    setActiveBranchIdState(readPropertySelection(userId) ?? "all");
+    lastPersisted.current = { orgId: null, snapshot: "" };
+    setHydrated(false);
+    setTenant(defaultTenantState());
+    if (userId && organizationId) void hydrate(organizationId);
     return () => {
-      sub.subscription.unsubscribe();
+      hydrationToken.current += 1;
       cancelPendingSave();
     };
-  }, [hydrate, cancelPendingSave]);
+  }, [userId, organizationId, hydrate, cancelPendingSave]);
 
   // Persist configuration changes back to the database (debounced).
   useEffect(() => {
@@ -269,14 +240,16 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
     cancelPendingSave();
     const orgAtEdit = organizationId;
+    const hydrationAtEdit = hydrationToken.current;
     saveTimer.current = setTimeout(() => {
       void saveTenant(orgAtEdit, tenant)
         .then(() => {
-          if (hydrationToken.current && organizationId === orgAtEdit) {
+          if (hydrationToken.current === hydrationAtEdit) {
             lastPersisted.current = { orgId: orgAtEdit, snapshot };
           }
         })
         .catch((error: unknown) => {
+          if (hydrationToken.current !== hydrationAtEdit) return;
           // Keep the previous confirmed snapshot so a retry re-attempts the write,
           // and tell the user — a silent failure here is what made an uploaded
           // logo look saved until the next refresh.

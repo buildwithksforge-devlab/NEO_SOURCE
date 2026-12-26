@@ -1,6 +1,6 @@
 import { managedRequestDeadline, managedTransportFailure } from "./managed-request-deadline";
 import { protectDynamicResponse } from "./web-response-policy";
-import { SIMULATION_BRIDGE_CONTRACT, SIMULATION_BRIDGE_HEADER } from "./simulation/connection-status";
+import { SIMULATION_BRIDGE_CONTRACT, SIMULATION_BRIDGE_HEADER, SIMULATION_FIXTURE_HEADER, SIMULATION_FIXTURE_REVISION } from "./simulation/connection-status";
 const ORIGIN = "https://horizon-prime-os.lovable.app";
 // Compared with Horizon's public client on 18 Nov. IDs identify routes, not
 // installed implementation/authority parity. Activation remains separately gated.
@@ -141,9 +141,9 @@ export async function forwardManagedServiceRequest(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const deadline = managedRequestDeadline(
-    request.signal, operation.name === "runSystemTest" ? 180_000 : undefined,
-  );
+  const longSimulationAction = operation.name === "createTestEnvironment" || operation.name === "runSystemTest";
+  const deadline = managedRequestDeadline(request.signal,
+    operation.name === "runSystemTest" ? 300_000 : longSimulationAction ? 180_000 : undefined);
   try {
     if (simulationAction) {
       const health = await upstreamFetch.call(globalThis, `${ORIGIN}/_serverFn/${SIMULATION_HEALTH_ID}`, {
@@ -152,7 +152,9 @@ export async function forwardManagedServiceRequest(
         redirect: "manual",
         signal: deadline.signal,
       });
-      const ready = health.ok && health.headers.get(SIMULATION_BRIDGE_HEADER) === SIMULATION_BRIDGE_CONTRACT;
+      const ready = health.ok && health.headers.get(SIMULATION_BRIDGE_HEADER) === SIMULATION_BRIDGE_CONTRACT
+        && (operation.name === "cleanTestEnvironment" ||
+          health.headers.get(SIMULATION_FIXTURE_HEADER) === SIMULATION_FIXTURE_REVISION);
       await health.body?.cancel();
       if (!ready)
         return fail(503, "Horizon has not verified the current Simulation contract. No test action was sent.");

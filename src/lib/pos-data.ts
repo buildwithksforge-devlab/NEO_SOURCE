@@ -27,38 +27,93 @@ import {
 } from "@/lib/pos";
 import { withGuardCapture } from "@/lib/guard-violations";
 import { savePosItemSelection } from "@/lib/pos-item-selection";
+import { serveOrderProductionItem } from "@/lib/order-production-coverage";
+
+const POS_COLLECTION_PAGE_SIZE = 500;
+const POS_COLLECTION_MAX_ROWS = 50_000;
+
+type PosCollectionPage<T> = {
+  data: T[] | null;
+  error: unknown;
+  count: number | null;
+};
+
+/**
+ * Read a bounded operational collection in stable pages. PostgREST applies a
+ * configured row ceiling to a single response; silently accepting that first
+ * response can hide active tickets, tables, or menu entries. Exact counts let
+ * us fail visibly if the collection changes while its pages are being read.
+ */
+async function loadCompletePosCollection<T>(
+  label: string,
+  loadPage: (from: number, to: number) => PromiseLike<PosCollectionPage<T>>,
+): Promise<T[]> {
+  let expectedCount: number | null = null;
+  const rows: T[] = [];
+
+  for (let from = 0; from <= POS_COLLECTION_MAX_ROWS; from += POS_COLLECTION_PAGE_SIZE) {
+    const { data, error, count } = await loadPage(from, from + POS_COLLECTION_PAGE_SIZE - 1);
+    if (error) throw error;
+    if (count === null) throw new Error(`${label} count could not be verified. Refresh before continuing.`);
+    if (count > POS_COLLECTION_MAX_ROWS) {
+      throw new Error(`${label} exceeds the safe display limit. Narrow the property or station scope.`);
+    }
+    if (expectedCount === null) expectedCount = count;
+    else if (expectedCount !== count) {
+      throw new Error(`${label} changed while loading. Refresh before continuing.`);
+    }
+
+    const page = data ?? [];
+    rows.push(...page);
+    if (rows.length === expectedCount) return rows;
+    if (page.length < POS_COLLECTION_PAGE_SIZE || rows.length > expectedCount) {
+      throw new Error(`${label} returned an incomplete page. Refresh before continuing.`);
+    }
+  }
+
+  throw new Error(`${label} could not be loaded completely within the safe display limit.`);
+}
 
 /** Advisory only: the database stock gate still validates quantities when sending. */
-export function usePosStockAvailability(branchId: string | null | undefined, channel?: string) {
-  const { organizationId } = useAuth();
-  return useQuery({
-    queryKey: ["pos", "stock-availability", organizationId, branchId ?? "none", channel ?? "none"],
-    enabled: Boolean(organizationId && branchId),
+export function usePosStockAvailability(branchId: string | null | undefined, channel?: string, allowed = true) {
+  const { organizationId, user } = useAuth();
+  const cache = useQueryClient();
+  const options = {
+    queryKey: ["pos", "stock-availability", organizationId, user?.id, branchId ?? "none", channel ?? "none"],
+    enabled: Boolean(allowed && organizationId && user?.id && branchId),
+    // The whole-menu read is expensive and the server already validates stock
+    // when an order is sent. Keep one property/channel snapshot fresh through
+    // most of the 30-second foreground polling window so item taps don't each
+    // wait for another full-menu availability RPC.
+    staleTime: 25_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       type Availability = { menu_item_id: string; available: boolean; reason: string | null }[];
-      const [department, commitments] = await Promise.all([
-        guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
-          _branch: branchId, _channel: channel ?? null,
-        }),
-        guardedRpc<Availability>(
-          supabase, "neo_pos_menu_availability", { _branch: branchId },
-        ),
-      ]);
-      if (department.error && department.error.code !== "PGRST202") throw department.error;
-      if (commitments.error && !["PGRST202", "42883"].includes(commitments.error.code ?? "")) throw commitments.error;
-      if (department.error && commitments.error) throw department.error;
-      if ((!department.error && !Array.isArray(department.data)) ||
-          (!commitments.error && !Array.isArray(commitments.data))) {
+      const { data, error } = await guardedRpc<Availability>(supabase, "neo_pos_department_menu_availability", {
+        _branch: branchId, _channel: channel ?? null,
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) {
         throw new Error("Departmental stock availability could not be verified.");
       }
       const unavailable = new Map<string, string>();
-      for (const row of [...(commitments.data ?? []), ...(department.data ?? [])]) {
+      for (const row of data) {
         if (row.available === false) unavailable.set(row.menu_item_id, row.reason || "Out of stock");
       }
       return unavailable;
     },
-  });
+  };
+  const query = useQuery(options);
+  return {
+    ...query,
+    checkItem: async (id: string) => {
+      if (!options.enabled) throw new Error("Stock is unavailable for this order's property or access.");
+      // An availability read checks the whole menu. Reuse a fresh result for
+      // another click in the same session; the send command checks actual stock.
+      return (await cache.fetchQuery(options)).get(id) ?? null;
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -72,16 +127,19 @@ export function useStations() {
     queryKey: ["pos", "stations", organizationId, branchId ?? "all", filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      let q = supabase
-        .from("operational_stations")
-        .select("id, name, code, station_type, department_id, branch_id, color, active").eq("status", "active")
-        .eq("active", true)
-        .order("sort_order")
-        .order("name");
-      if (branchId) q = q.eq("branch_id", branchId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Production stations", (from, to) => {
+        let q = supabase
+          .from("operational_stations")
+          .select("id, name, code, station_type, department_id, branch_id, color, active", { count: "exact" })
+          .eq("status", "active")
+          .eq("active", true)
+          .order("sort_order")
+          .order("name")
+          .order("id")
+          .range(from, to);
+        if (branchId) q = q.eq("branch_id", branchId);
+        return q;
+      });
     },
   });
 }
@@ -126,16 +184,23 @@ export function useRestaurantTables() {
     queryKey: ["pos", "tables", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const [{ data, error }, areas] = await Promise.all([
-        applyTo(supabase.from("restaurant_tables").select("*, restaurant_areas(name)"), "restaurant_tables").order("code"),
+      const [data, areas] = await Promise.all([
+        loadCompletePosCollection("Restaurant tables", (from, to) =>
+          applyTo(
+            supabase.from("restaurant_tables").select("*, restaurant_areas(name)", { count: "exact" }),
+            "restaurant_tables",
+          )
+            .order("code")
+            .order("id")
+            .range(from, to),
+        ),
         guardedRpc(supabase, "neo_floor_areas", branchId ? { _branch: branchId } : {}),
       ]);
-      if (error) throw error;
       if (areas.error) throw areas.error;
       const permitted = new Set(
         ((areas.data ?? []) as unknown as Record<string, unknown>[]).map((a) => String(a["id"])),
       );
-      return (data ?? []).filter((t) => {
+      return data.filter((t) => {
         const area = (t as Record<string, unknown>)["area_id"];
         return !area || permitted.has(String(area));
       });
@@ -150,12 +215,19 @@ export function useTableReservations(fromIso?: string) {
     queryKey: ["pos", "table-reservations", organizationId, fromIso ?? "all", filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      let q = applyTo(supabase.from("table_reservations").select("*, restaurant_tables(code, name), customers(full_name, phone)"), "table_reservations")
-        .order("reserved_from");
-      if (fromIso) q = q.gte("reserved_from", fromIso);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Table reservations", (from, to) => {
+        let q = applyTo(
+          supabase
+            .from("table_reservations")
+            .select("*, restaurant_tables(code, name), customers(full_name, phone)", { count: "exact" }),
+          "table_reservations",
+        )
+          .order("reserved_from")
+          .order("id")
+          .range(from, to);
+        if (fromIso) q = q.gte("reserved_from", fromIso);
+        return q;
+      });
     },
   });
 }
@@ -171,9 +243,13 @@ export function useMenus() {
     queryKey: ["pos", "menus", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await applyTo(supabase.from("menus").select("*"), "menus").order("display_order").order("name");
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Menus", (from, to) =>
+        applyTo(supabase.from("menus").select("*", { count: "exact" }), "menus")
+          .order("display_order")
+          .order("name")
+          .order("id")
+          .range(from, to),
+      );
     },
   });
 }
@@ -184,13 +260,15 @@ export function useMenuCategories() {
     queryKey: ["pos", "menu-categories", organizationId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("menu_categories")
-        .select("*, menus(name)")
-        .order("display_order")
-        .order("name");
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Menu categories", (from, to) =>
+        supabase
+          .from("menu_categories")
+          .select("*, menus(name)", { count: "exact" })
+          .order("display_order")
+          .order("name")
+          .order("id")
+          .range(from, to),
+      );
     },
   });
 }
@@ -202,11 +280,18 @@ export function useMenuItems() {
     queryKey: ["pos", "menu-items", organizationId, filterKey],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await applyTo(supabase.from("menu_items").select("*, menu_categories(name, menu_id), operational_stations(name, code)"), "menu_items")
-        .order("display_order")
-        .order("name");
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Menu items", (from, to) =>
+        applyTo(
+          supabase
+            .from("menu_items")
+            .select("*, menu_categories(name, menu_id), operational_stations(name, code)", { count: "exact" }),
+          "menu_items",
+        )
+          .order("display_order")
+          .order("name")
+          .order("id")
+          .range(from, to),
+      );
     },
   });
 }
@@ -217,13 +302,15 @@ export function useModifierGroups() {
     queryKey: ["pos", "modifier-groups", organizationId],
     enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("modifier_groups")
-        .select("*, modifier_options(*)")
-        .order("display_order")
-        .order("name");
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Menu modifier groups", (from, to) =>
+        supabase
+          .from("modifier_groups")
+          .select("*, modifier_options(*)", { count: "exact" })
+          .order("display_order")
+          .order("name")
+          .order("id")
+          .range(from, to),
+      );
     },
   });
 }
@@ -485,9 +572,57 @@ export function usePosOrders(scope: "open" | "all" | "closed" = "open") {
   });
 }
 
+/**
+ * Exact open bills for the currently visible restaurant tables. The floor must
+ * not infer a free table from a recent-order preview: it pages the scoped rows
+ * for these table IDs and rejects a changing or incomplete result.
+ */
+type PosTableOpenOrder = {
+  id: string;
+  order_number: string;
+  table_id: string | null;
+  guest_count: number | null;
+  status: string;
+  grand_total: number | null;
+  paid_total: number | null;
+  currency: string | null;
+  created_at: string;
+  profiles: { full_name?: string | null } | null;
+};
+
+export function usePosTableOpenOrders(tableIds: readonly string[]) {
+  const { applyScope, scopeKey } = useDataScope();
+  const { organizationId } = useAuth();
+  const scopedTableIds = [...new Set(tableIds.filter(Boolean))].sort();
+
+  return useQuery({
+    queryKey: ["pos", "floor-open-orders", organizationId, scopeKey, scopedTableIds],
+    enabled: Boolean(organizationId && scopedTableIds.length > 0),
+    queryFn: () =>
+      loadCompletePosCollection("Open restaurant bills", (from, to) => {
+        let query = applyScope(
+          supabase
+            .from("pos_orders")
+            .select(
+              "id, order_number, table_id, guest_count, status, grand_total, paid_total, currency, created_at, profiles!pos_orders_waiter_id_fkey(full_name)",
+              { count: "exact" },
+            ),
+          "pos_orders",
+        )
+          .in("table_id", scopedTableIds)
+          .or(POS_OPEN_FILTER)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to);
+        return query;
+      }),
+  });
+}
+
 export type PosOrderHistoryFilters = {
   ownership?: "mine" | "team";
   search?: string;
+  searchBy?: "order-number" | "menu-item";
   from?: string;
   to?: string;
 };
@@ -877,6 +1012,7 @@ export function usePosOrderHistory(
 
   const ownership = filters.ownership ?? "mine";
   const search = filters.search?.trim().slice(0, 80) ?? "";
+  const searchBy = filters.searchBy ?? "order-number";
   const fromDate = filters.from ?? "";
   const toDate = filters.to ?? "";
 
@@ -898,6 +1034,7 @@ export function usePosOrderHistory(
       pageSize,
       ownership,
       search,
+      searchBy,
       fromDate,
       toDate,
       user?.id,
@@ -952,7 +1089,30 @@ export function usePosOrderHistory(
 
       // Search must happen before pagination.
       if (search) {
-        query = query.ilike("order_number", `%${search}%`);
+        if (searchBy === "menu-item") {
+          if (!organizationId) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
+          // Item rows are protected by RLS through their parent order. The
+          // final order query applies its own scope, ownership and date rules
+          // again, so this lookup can only narrow the visible result set.
+          const { data: matchingItems, error: itemSearchError } = await supabase
+            .from("pos_order_items")
+            .select("order_id")
+            .eq("organization_id", organizationId)
+            .ilike("item_name", `%${search}%`)
+            .order("created_at", { ascending: false })
+            .limit(1000);
+
+          if (itemSearchError) throw itemSearchError;
+          const matchingOrderIds = [...new Set((matchingItems ?? []).map((item) => item.order_id))];
+          if (!matchingOrderIds.length) {
+            return { rows: [], total: 0, page: safePage, pageSize: safeSize };
+          }
+          query = query.in("id", matchingOrderIds);
+        } else {
+          query = query.ilike("order_number", `%${search}%`);
+        }
       }
 
       const lower = dateBoundary(fromDate);
@@ -1000,6 +1160,7 @@ export function useMyHandledPosOrders(
   toDate: string,
   closedOnly: boolean,
   page = 0,
+  enabled = true,
 ) {
   const { organizationId, user } = useAuth();
   const { branchId, filterKey } = useActivePropertyFilter();
@@ -1017,7 +1178,7 @@ export function useMyHandledPosOrders(
       page,
     ],
 
-    enabled: Boolean(organizationId && user?.id),
+    enabled: Boolean(organizationId && user?.id && enabled),
 
     queryFn: async (): Promise<MyHandledPosOrder[]> => {
       const safePage = Math.max(0, Math.floor(page));
@@ -1162,18 +1323,21 @@ export function useStationTickets(stationId: string | "all") {
     enabled: Boolean(organizationId),
     refetchInterval: 30_000,
     queryFn: async () => {
-      let q = applyTo(
-        supabase.from("station_tickets").select(
-          "*, operational_stations(name, code), pos_orders(order_number, order_type, guest_count, guest_name, dietary_notes, allergy_alert, restaurant_tables(code)), station_ticket_items(order_item_id, pos_order_items(*, pos_order_item_modifiers(option_name, group_name)))",
-        ),
-        "station_tickets",
-      )
-        .not("status", "in", "(cancelled,served)")
-        .order("created_at");
-      if (stationId !== "all") q = q.eq("station_id", stationId);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
+      return loadCompletePosCollection("Active production tickets", (from, to) => {
+        let q = applyTo(
+          supabase.from("station_tickets").select(
+            "*, operational_stations(name, code), pos_orders(order_number, order_type, guest_count, guest_name, dietary_notes, allergy_alert, restaurant_tables(code)), station_ticket_items(order_item_id, pos_order_items(*, pos_order_item_modifiers(option_name, group_name)))",
+            { count: "exact" },
+          ),
+          "station_tickets",
+        )
+          .not("status", "in", "(cancelled,served)")
+          .order("created_at")
+          .order("id")
+          .range(from, to);
+        if (stationId !== "all") q = q.eq("station_id", stationId);
+        return q;
+      });
     },
   });
 }
@@ -1351,6 +1515,7 @@ export function usePosSettings() {
   return useQuery({
     queryKey: ["pos", "settings", organizationId, filterKey],
     enabled: Boolean(organizationId),
+    staleTime: 60_000,
     queryFn: async (): Promise<{ id: string | null; settings: PosSettings }> => {
       const { data, error } = await applyTo(supabase.from("pos_settings").select("*"), "pos_settings").limit(1).maybeSingle();
       if (error) throw error;
@@ -1785,15 +1950,15 @@ export function usePosOrderDiagnostics(orderId: string | undefined, enabled = fa
   });
 }
 
-export function useUpdateItemStatus() {
+export function useServeOrderItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ itemId, status }: { itemId: string; status: string }) => {
-      const { error } = await supabase.from("pos_order_items").update({ status }).eq("id", itemId);
-      if (error) throw error;
-    },
-    onSuccess: () => {
+    mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) =>
+      serveOrderProductionItem(orderId, itemId),
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["pos"] });
+      void qc.invalidateQueries({ queryKey: ["kitchen"] });
+      void qc.invalidateQueries({ queryKey: ["bar"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -2470,10 +2635,11 @@ export function useMenuCatalogue(includeDrafts = false, branchOverride?: string 
   // A terminal always sells the catalogue of the property the order belongs to,
   // never the property currently selected in the shell: an order opened while
   // "All properties" is active must not expose another property's prices.
-  const branchId = branchOverride ?? activeBranch;
+  const branchId = branchOverride === undefined ? activeBranch : branchOverride;
   return useQuery({
     queryKey: ["pos", "menu-catalogue", organizationId, branchId ?? "all", includeDrafts, filterKey],
     enabled: Boolean(organizationId) && (branchOverride === undefined || Boolean(branchId)),
+    staleTime: includeDrafts ? 15_000 : 30_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_catalogue", {
         ...(branchId ? { _branch: branchId } : {}),
@@ -2696,6 +2862,8 @@ export type MenuItemSavePayload = {
 /** Create or edit a menu item under the enforced property → department → station chain. */
 export function useSaveMenuItem() {
   const invalidate = useMenuInvalidate();
+  const { organizationId } = useAuth();
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: MenuItemSavePayload) => {
       const { data, error } = await guardedRpc(supabase, "neo_menu_save_item", {
@@ -2718,11 +2886,31 @@ export function useSaveMenuItem() {
       if (!data || data.ok !== true || typeof data.item_id !== 'string' || !data.item_id || (payload.id && data.item_id !== payload.id)) throw new Error('The saved menu item could not be verified. Your edits have been retained.');
       return data as {ok:true;item_id:string};
     },
+    onMutate: async (payload) => {
+      if (!payload.id || !organizationId) return { snapshots: [] as [readonly unknown[], MenuCatalogueRow[] | undefined][] };
+      const queryKey = ["pos", "menu-catalogue", organizationId] as const;
+      await qc.cancelQueries({ queryKey });
+      const snapshots = qc.getQueriesData<MenuCatalogueRow[]>({ queryKey });
+      for (const [key] of snapshots) {
+        qc.setQueryData<MenuCatalogueRow[]>(key, (current) => current?.map((item) =>
+          item.id === payload.id
+            ? { ...item, name: payload.name, description: payload.description ?? null, sku: payload.sku ?? null,
+                currency: payload.currency ?? null, image_url: payload.imageUrl ?? null, prep_minutes: payload.prepMinutes,
+                base_price: payload.basePrice, tax_rate: payload.taxRate, availability: payload.availability,
+                updated_at: new Date().toISOString() }
+            : item,
+        ));
+      }
+      return { snapshots };
+    },
     onSuccess: () => {
       toast.success("Menu item saved.");
-      invalidate();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error, _payload, context) => {
+      for (const [key, value] of context?.snapshots ?? []) qc.setQueryData(key, value);
+      toast.error(e.message);
+    },
+    onSettled: () => invalidate(),
   });
 }
 

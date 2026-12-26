@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { LoadingState } from "@/components/common/StateSystem";
 import { createFileRoute } from "@tanstack/react-router";
 import { OpsGuard } from "@/components/operations/OpsShared";
@@ -42,11 +43,15 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useWriteBranchId } from "@/lib/branch-filter";
+import { useBranding } from "@/lib/branding";
 import { logAudit } from "@/lib/audit";
 import {
   CORPORATE_TYPES,
+  corporateCreditStatusLabel,
+  isCorporateCreditApproved,
   referenceFor,
   titleCase,
+  useCorporateBookingHistory,
   useCorporateAccounts,
   useInvalidateCrm,
 } from "@/lib/crm";
@@ -97,10 +102,11 @@ type AccountRow = {
 };
 
 /** Data-quality lenses surfaced by the summary strip. */
-type Lens = "none" | "on-hold" | "no-contacts";
+type Lens = "none" | "credit-not-approved" | "no-contacts";
 
 function Page() {
   const { profile, user, isAdmin, can } = useAuth();
+  const { branding } = useBranding();
   const writeBranchId = useWriteBranchId();
   const invalidate = useInvalidateCrm();
   const { data, isLoading, refetch } = useCorporateAccounts();
@@ -111,6 +117,7 @@ function Page() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [lens, setLens] = useState<Lens>("none");
   const [inspectId, setInspectId] = useState<string | null>(null);
+  const bookingHistory = useCorporateBookingHistory(inspectId);
   const [open, setOpen] = useState(false);
   const [contactFor, setContactFor] = useState<AccountRow | null>(null);
   const [creditFor, setCreditFor] = useState<AccountRow | null>(null);
@@ -135,8 +142,8 @@ function Page() {
   const canManage = can("crm-corporate", "edit");
   const canRequestCredit = can("crm-credit", "create");
 
-  const onHoldCount = accounts.filter(
-    (a) => (a.corporate_credit_settings?.credit_status ?? "on-hold") === "on-hold",
+  const creditNotApprovedCount = accounts.filter(
+    (a) => !isCorporateCreditApproved(a.corporate_credit_settings?.credit_status),
   ).length;
   const noContactsCount = accounts.filter((a) => !a.corporate_contacts?.length).length;
 
@@ -150,8 +157,8 @@ function Page() {
           (typeRail === "all" || a.account_type === typeRail) &&
           (statusFilter === "all" || a.account_status === statusFilter) &&
           (lens === "none" ||
-            (lens === "on-hold"
-              ? (a.corporate_credit_settings?.credit_status ?? "on-hold") === "on-hold"
+            (lens === "credit-not-approved"
+              ? !isCorporateCreditApproved(a.corporate_credit_settings?.credit_status)
               : !a.corporate_contacts?.length)) &&
           (!term ||
             a.legal_name.toLowerCase().includes(term) ||
@@ -189,7 +196,7 @@ function Page() {
   if (lens !== "none")
     activeFilters.push({
       id: "lens",
-      label: lens === "on-hold" ? "Credit on hold" : "No contacts",
+      label: lens === "credit-not-approved" ? "Credit not approved" : "No contacts",
       onClear: () => setLens("none"),
     });
 
@@ -223,13 +230,6 @@ function Page() {
       toast.error(error.message);
       return;
     }
-    await supabase.from("corporate_credit_settings").insert({
-      organization_id: profile.organization_id,
-      corporate_account_id: created.id,
-      credit_status: "on-hold",
-      credit_limit: 0,
-      created_by: user?.id ?? null,
-    });
     await logAudit({
       organizationId: profile.organization_id,
       userId: user?.id ?? null,
@@ -251,7 +251,7 @@ function Page() {
     setOpen(false);
     void refetch();
     invalidate();
-    toast.success("Corporate account created with credit on hold");
+    toast.success("Corporate account created; credit is pending approval");
   }
 
   async function addContact() {
@@ -280,8 +280,13 @@ function Page() {
   async function requestCredit() {
     if (!profile?.organization_id || !creditFor) return;
     const amount = Number(credit.limit);
+    const paymentTermsDays = Number(credit.terms);
     if (!Number.isFinite(amount) || amount <= 0) {
       toast.error("Enter a valid credit limit");
+      return;
+    }
+    if (!Number.isInteger(paymentTermsDays) || paymentTermsDays < 0) {
+      toast.error("Payment terms must be a whole number of days");
       return;
     }
     const { data: request, error } = await supabase
@@ -293,8 +298,11 @@ function Page() {
         reference: referenceFor("APR"),
         approval_type: "credit-account",
         requester_id: user?.id ?? "",
-        reason: credit.reason || `Credit limit request for ${creditFor.legal_name}`,
-        notes: `Requested limit ${amount}, payment terms ${credit.terms} days.`,
+        reason: `Credit limit request for ${creditFor.legal_name}${credit.reason.trim() ? ` — ${credit.reason.trim()}` : ""}`,
+        notes: `Requested limit ${amount}, payment terms ${paymentTermsDays} days.`,
+        source_module: "credit-account",
+        source_record_id: creditFor.id,
+        execution_payload: { payment_terms_days: paymentTermsDays },
         amount,
         status: "pending_approval",
       })
@@ -304,10 +312,6 @@ function Page() {
       toast.error(error.message);
       return;
     }
-    await supabase
-      .from("corporate_credit_settings")
-      .update({ last_approval_request_id: request.id })
-      .eq("corporate_account_id", creditFor.id);
     await supabase.from("notifications").insert({
       organization_id: profile.organization_id,
       category: "approval",
@@ -338,12 +342,12 @@ function Page() {
   };
   const figures: SummaryFigure[] = [
     {
-      id: "on-hold",
-      label: "Credit on hold",
-      value: isLoading ? "…" : onHoldCount,
-      tone: onHoldCount ? "warning" : "success",
-      onSelect: () => toggleLens("on-hold"),
-      active: lens === "on-hold",
+      id: "credit-not-approved",
+      label: "Credit not approved",
+      value: isLoading ? "…" : creditNotApprovedCount,
+      tone: creditNotApprovedCount ? "warning" : "success",
+      onSelect: () => toggleLens("credit-not-approved"),
+      active: lens === "credit-not-approved",
     },
     {
       id: "no-contacts",
@@ -448,12 +452,12 @@ function Page() {
                           </StatusPill>
                           <StatusPill
                             tone={
-                              (a.corporate_credit_settings?.credit_status ?? "on-hold") === "active"
+                              isCorporateCreditApproved(a.corporate_credit_settings?.credit_status)
                                 ? "success"
                                 : "warning"
                             }
                           >
-                            {titleCase(a.corporate_credit_settings?.credit_status ?? "on-hold")}
+                            {corporateCreditStatusLabel(a.corporate_credit_settings?.credit_status)}
                           </StatusPill>
                           {!a.corporate_contacts?.length ? (
                             <StatusPill tone="info">No contacts</StatusPill>
@@ -518,7 +522,7 @@ function Page() {
             </InspectorSection>
             <InspectorSection title="Credit">
               <InspectorField label="Status">
-                {titleCase(inspected.corporate_credit_settings?.credit_status ?? "on-hold")}
+                {corporateCreditStatusLabel(inspected.corporate_credit_settings?.credit_status)}
               </InspectorField>
               <InspectorField label="Limit">
                 {inspected.corporate_credit_settings?.credit_limit ?? 0}
@@ -543,6 +547,87 @@ function Page() {
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">No contacts recorded.</p>
+              )}
+            </InspectorSection>
+            <InspectorSection title="Reservation and group history">
+              {bookingHistory.isLoading ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Loading this company’s bookings…
+                </p>
+              ) : bookingHistory.error ? (
+                <div className="space-y-2">
+                  <p role="alert" className="text-sm text-destructive">
+                    Company booking history could not be loaded.
+                  </p>
+                  <Button size="sm" variant="outline" onClick={() => void bookingHistory.refetch()}>
+                    Retry
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {(bookingHistory.data?.reservations ?? []).length ? (
+                    <ul className="space-y-2">
+                      {(bookingHistory.data?.reservations ?? []).map((reservation) => {
+                        const customer = Array.isArray(reservation.customers)
+                          ? reservation.customers[0]
+                          : reservation.customers;
+                        return (
+                          <li
+                            key={reservation.id}
+                            className="rounded-md border border-border/70 p-2.5"
+                          >
+                            <Link
+                              to="/pms/reservations/$id"
+                              params={{ id: reservation.id }}
+                              className="font-medium underline-offset-2 hover:underline"
+                            >
+                              {reservation.confirmation_number}
+                            </Link>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {customer?.full_name ?? "Guest not named"} ·{" "}
+                              {reservation.arrival_date} → {reservation.departure_date}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {titleCase(reservation.status)} ·{" "}
+                              {titleCase(reservation.payment_status)} · {branding.currency}{" "}
+                              {Number(reservation.total_amount ?? 0).toLocaleString()}
+                            </p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No company-linked individual reservations at this property yet.
+                    </p>
+                  )}
+                  {(bookingHistory.data?.groups ?? []).length ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Group bookings
+                      </p>
+                      <ul className="space-y-2">
+                        {(bookingHistory.data?.groups ?? []).map((group) => (
+                          <li key={group.id} className="rounded-md border border-border/70 p-2.5">
+                            <Link
+                              to="/pms/groups"
+                              className="font-medium underline-offset-2 hover:underline"
+                            >
+                              {group.reference} · {group.name}
+                            </Link>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {group.arrival_date} → {group.departure_date} ·{" "}
+                              {titleCase(group.status)} ·{" "}
+                              {group.billing_mode === "master"
+                                ? "Company master folio"
+                                : "Guest folios"}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
               )}
             </InspectorSection>
           </>

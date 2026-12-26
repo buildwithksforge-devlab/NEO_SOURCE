@@ -1,5 +1,17 @@
 /site.webmanifest
   Cache-Control: no-cache, must-revalidate
+/enzua.webmanifest
+  Cache-Control: no-cache, must-revalidate
+/brand/enzua/v0.9/*
+  Cache-Control: public, max-age=31536000, immutable
+/enzua-app-icon.png
+  Cache-Control: no-cache, must-revalidate
+/enzua-touch-icon.png
+  Cache-Control: no-cache, must-revalidate
+/favicon.svg
+  Cache-Control: no-cache, must-revalidate
+/apple-touch-icon.png
+  Cache-Control: no-cache, must-revalidate
 /worker-push-sw.js
   Cache-Control: no-cache, must-revalidate
   Service-Worker-Allowed: /

@@ -47,6 +47,7 @@ import { Avatar } from "@/components/common/AvatarDisplay";
 import { usePagePermitted } from "@/components/common/PermittedLink";
 import { ReportProblemDialog } from "@/components/common/ReportProblemDialog";
 import { LiveStatus } from "@/components/common/LiveStatus";
+import { productIdentity } from "@/lib/product-identity";
 
 /** Consistent 44px-friendly icon button with a quiet branded hover state. */
 function IconAction({
@@ -100,7 +101,7 @@ export function Topbar({ onOpenSidebar, mobileBack }: { onOpenSidebar: () => voi
     pos: "Restaurant & POS",
     crm: "Guest CRM",
     hr: "Human Resources",
-    "ai-insights": "NEØ Intelligence",
+    "ai-insights": `${productIdentity.name} Intelligence`,
     lpos: "Local Purchase Orders",
   };
   const context = segment
@@ -132,14 +133,14 @@ export function Topbar({ onOpenSidebar, mobileBack }: { onOpenSidebar: () => voi
             </Button>
           )}
 
-          {/* Permanent product identity: the square NEØ Ø symbol only, at a
+          {/* Permanent product identity: the selected platform mark only, at a
               protected 28×28px. It is `shrink-0` with `object-contain` so a
               crowded header can never squeeze or distort it — the module label
               beside it absorbs the pressure by truncating. The full wordmark
               lives in the shell footer. */}
           <Link
             to="/workspace"
-            aria-label="NEØ home"
+            aria-label={`${productIdentity.name} home`}
             data-brand-identity
             className="flex min-w-0 items-center gap-1.5 rounded-xl px-1 py-1 transition-colors hover:bg-primary-soft/50 sm:gap-2"
           >
@@ -205,7 +206,7 @@ export function Topbar({ onOpenSidebar, mobileBack }: { onOpenSidebar: () => voi
             {/* On the narrowest phones the module name outranks Intelligence,
                 which moves into More rather than squeezing the identity. */}
             {permitted("/ai-insights") ? (
-              <IconAction label="NEØ Intelligence" className="hidden text-primary sm:inline-flex">
+              <IconAction label={`${productIdentity.name} Intelligence`} className="hidden text-primary sm:inline-flex">
                 <Link to="/ai-insights">
                   <Sparkles className="size-5" />
                 </Link>
@@ -271,7 +272,7 @@ export function Topbar({ onOpenSidebar, mobileBack }: { onOpenSidebar: () => voi
                 {permitted("/ai-insights") ? (
                   <DropdownMenuItem asChild className="sm:hidden">
                     <Link to="/ai-insights">
-                      <Sparkles className="size-4" /> NEØ Intelligence
+                      <Sparkles className="size-4" /> {productIdentity.name} Intelligence
                     </Link>
                   </DropdownMenuItem>
                 ) : null}

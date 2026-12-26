@@ -67,7 +67,8 @@ export function useBranches() {
         .select("*")
         .eq("organization_id", organizationId!)
         .order("is_main", { ascending: false })
-        .order("name", { ascending: true });
+        .order("name", { ascending: true })
+        .abortSignal(AbortSignal.timeout(8_000));
       if (error) throw error;
       return (data ?? []) as unknown as BranchRecord[];
     },

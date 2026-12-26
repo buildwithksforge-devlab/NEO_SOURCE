@@ -41,7 +41,7 @@ export function SidebarContent({
   return (
     <TooltipProvider delayDuration={120}>
       <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-        {/* Platform identity (NEØ) + hotel workspace identity */}
+        {/* Platform identity + hotel workspace identity */}
         <div
           className={cn(
             "flex items-center gap-3 border-b border-sidebar-border px-4 py-4",
@@ -58,14 +58,14 @@ export function SidebarContent({
               )}
             />
           ) : (
-            <NeoGlyph className="size-8 shrink-0" />
+            <NeoGlyph surface="dark" className="size-8 shrink-0" />
           )}
 
           {collapsed ? null : (
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-sidebar-accent-foreground">
                 {branding.businessName}
-                {branding.logo ? <NeoGlyph className="size-3.5 shrink-0 opacity-80" /> : null}
+                {branding.logo ? <NeoGlyph surface="dark" className="size-3.5 shrink-0 opacity-80" /> : null}
               </p>
               <p className="truncate text-xs text-sidebar-foreground/70">{property.name}</p>
             </div>

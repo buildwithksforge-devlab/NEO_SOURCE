@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { BankTransferMatching } from "@/components/finance/BankTransferMatching";
+import { CardPayoutCheck } from "@/components/finance/CardPayoutCheck";
 import { Button } from "@/components/ui/button";
 import { PageHeader, SectionCard, StatCard } from "@/components/common/DataDisplay";
 import {
@@ -47,6 +48,7 @@ export const Route = createFileRoute("/_shell/finance/banking")({
 
 function BankingPage() {
   const [bankAccountId, setBankAccountId] = useState<string | null>(null);
+  const [payoutLineId, setPayoutLineId] = useState<string | null>(null);
   const accounts = useBankAccounts();
   const entries = useStatementEntries(bankAccountId);
   const reconciliations = useReconciliations();
@@ -62,7 +64,9 @@ function BankingPage() {
   );
   const createDrawer = useFinanceInsert("cash_drawers", "finance.cash_drawer.created");
 
-  const unreconciled = (entries.data ?? []).filter((e) => e["status"] === "unreconciled");
+  const unreconciled = (entries.data ?? []).filter(
+    (e) => e["status"] === "unreconciled" || e["status"] === "unmatched",
+  );
   const variances = (counts.data ?? []).filter((c) => Math.abs(num(c["variance"])) > 0.005);
 
   const reconciliationFields: FieldSpec[] = [
@@ -118,7 +122,7 @@ function BankingPage() {
           hint="Bank, M-Pesa, card and wallets"
         />
         <StatCard
-          label="Unmatched statement lines"
+          label="Unmatched statement lines shown"
           value={String(unreconciled.length)}
           tone="warning"
         />
@@ -175,7 +179,10 @@ function BankingPage() {
         actions={
           <Select
             value={bankAccountId ?? "all"}
-            onValueChange={(v) => setBankAccountId(v === "all" ? null : v)}
+            onValueChange={(v) => {
+              setBankAccountId(v === "all" ? null : v);
+              setPayoutLineId(null);
+            }}
           >
             <SelectTrigger className="h-9 w-56" aria-label="Filter statement lines by account">
               <SelectValue />
@@ -211,26 +218,49 @@ function BankingPage() {
               "Direction",
               "Amount",
               "Status",
+              "Payout",
             ]}
           >
             {(entries.data ?? []).map((e) => {
-              const acc = e["bank_accounts"] as { name?: string } | null;
+              const acc = e["bank_accounts"] as {
+                name?: string;
+                account_kind?: string;
+                currency?: string;
+              } | null;
+              const canCheckPayout =
+                acc?.account_kind === "bank" && e["direction"] === "credit" && Number(e["amount"]) > 0;
+              const expanded = e["id"] === payoutLineId;
               return (
-                <tr key={String(e["id"])}>
-                  <td className="py-2 pr-4">{shortDate(e["value_date"])}</td>
-                  <td className="py-2 pr-4">{acc?.name ?? "—"}</td>
-                  <td className="py-2 pr-4 text-muted-foreground">
-                    {String(e["description"] ?? "")}
-                  </td>
-                  <td className="py-2 pr-4 font-mono text-xs">
-                    {String(e["external_reference"] ?? "—")}
-                  </td>
-                  <td className="py-2 pr-4">{titleCase(String(e["direction"]))}</td>
-                  <td className="py-2 pr-4">{money(e["amount"])}</td>
-                  <td className="py-2 pr-4">
-                    <FinStatus value={String(e["status"])} />
-                  </td>
-                </tr>
+                <Fragment key={String(e["id"])}>
+                  <tr>
+                    <td className="py-2 pr-4">{shortDate(e["value_date"])}</td>
+                    <td className="py-2 pr-4">{acc?.name ?? "—"}</td>
+                    <td className="py-2 pr-4 text-muted-foreground">{String(e["description"] ?? "")}</td>
+                    <td className="py-2 pr-4 font-mono text-xs">{String(e["external_reference"] || "—")}</td>
+                    <td className="py-2 pr-4">{titleCase(String(e["direction"]))}</td>
+                    <td className="py-2 pr-4">{acc?.currency} {String(e["amount"])}</td>
+                    <td className="py-2 pr-4"><FinStatus value={String(e["status"])} /></td>
+                    <td className="py-2 pr-4">
+                      {canCheckPayout && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-expanded={expanded}
+                          onClick={() => setPayoutLineId(expanded ? null : String(e["id"]))}
+                        >
+                          {expanded ? "Close payout check" : "Check payout"}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                  {canCheckPayout && expanded && (
+                    <tr>
+                      <td colSpan={8} className="py-2">
+                        <CardPayoutCheck credit={String(e["amount"])} currency={acc?.currency ?? ""} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </DataTable>

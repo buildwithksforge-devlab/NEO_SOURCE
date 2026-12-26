@@ -16,7 +16,7 @@
  * document's owning property (or the branding snapshot the caller passes for
  * an already-issued document), never from a demo or seed brand.
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ import { useTenant } from "@/lib/tenant";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
 import { resolveDocumentIdentity, type DocumentIdentity } from "@/lib/document-identity";
 import { documentTraceCode } from "@/lib/document-trace";
-import neoSymbol from "@/assets/neo-symbol.png";
+import { productIdentity } from "@/lib/product-identity";
 import { MailGlyph, PhoneGlyph, PinGlyph, WireframeCorner } from "./DocumentArtwork";
 
 export type DocumentMetaEntry = { label: string; value: ReactNode };
@@ -133,7 +133,19 @@ export function DocumentPreview({
   const { tenant } = useTenant();
   const [zoomIndex, setZoomIndex] = useState(3);
   const [fullscreen, setFullscreen] = useState(false);
-  const zoom = ZOOM_STEPS[zoomIndex] ?? 1;
+  const [fitScale, setFitScale] = useState(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const zoom = fitScale * (ZOOM_STEPS[zoomIndex] ?? 1);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry?.contentRect.width) setFitScale(Math.min(1, entry.contentRect.width / (210 * 96 / 25.4)));
+    });
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, []);
 
   const trace = documentTraceCode({
     organizationId: tenant.organization.id ?? null,
@@ -221,6 +233,7 @@ export function DocumentPreview({
       </div>
 
       <div
+        ref={scrollRef}
         className={cn(
           "neo-doc-scroll overflow-auto p-3 sm:p-6",
           fullscreen ? "h-[calc(100dvh-3.25rem)]" : "max-h-[70vh]",
@@ -228,8 +241,8 @@ export function DocumentPreview({
         style={{ touchAction: "pan-x pan-y pinch-zoom", WebkitOverflowScrolling: "touch" }}
       >
         <div
-          className="mx-auto flex w-fit flex-col gap-6 origin-top"
-          style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }}
+          className="mx-auto flex w-fit flex-col gap-6"
+          style={{ zoom }}
         >
           {pages.map((pageRows, pageIndex) => {
             const lastPage = pageIndex === pages.length - 1;
@@ -453,7 +466,7 @@ export function DocumentPreview({
                       ))}
                     </div>
                     <p className="mt-8 text-center text-[9px] tracking-[0.08em] text-black/60">
-                      Powered by NEØ
+                      Powered by {productIdentity.poweredBy}
                     </p>
                     <p className="text-center text-[8px] text-black/50">
                       Built by AI, Data &amp; Marketing by Wambui
@@ -471,8 +484,8 @@ export function DocumentPreview({
                 {/* The permanent house mark, set into the existing lower-right
                     margin so it signs the sheet without displacing anything. */}
                 <img
-                  src={neoSymbol}
-                  alt="NEØ"
+                  src={productIdentity.symbol}
+                  alt={productIdentity.name}
                   data-document-house-mark
                   aria-hidden="true"
                   className="pointer-events-none absolute bottom-[8mm] right-[10mm] h-[9mm] w-[9mm] object-contain"

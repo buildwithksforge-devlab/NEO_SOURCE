@@ -1,5 +1,5 @@
 import { accessibleAccent, normalizedHex, primaryInk } from "@/lib/public-palette";
-import { brandStyle } from "@/lib/experience-brand";
+import { brandStyle, resolveBrand } from "@/lib/experience-brand";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Receipt, ShoppingBag, Utensils } from "lucide-react";
@@ -10,6 +10,7 @@ import {
   type PublicWorkspace,
 } from "@/lib/public-apps";
 import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { CREATOR_CREDIT_URL, InstagramMark } from "@/components/brand/NeoGlyph";
 import { GuestNavigation } from "@/components/public/GuestNavigation";
 
@@ -47,7 +48,7 @@ export function useWorkspace() {
   return ctx;
 }
 
-/** Small, always-present platform attribution using the full NEØ wordmark. */
+/** Small, always-present attribution for the current product/platform. */
 export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
   return (
     <span className="inline-flex max-w-full items-center gap-2 whitespace-nowrap">
@@ -60,11 +61,11 @@ export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
       >
         Powered by
       </span>
-      <span className="inline-flex shrink-0 items-center rounded-md bg-neo-midnight px-2 py-1">
+      <span className={`inline-flex shrink-0 items-center rounded-md px-2 py-1 ${productIdentity.brand === "enzua" ? "bg-white" : "bg-neo-midnight"}`}>
         <img
-          src={NEO_WORDMARK_SRC}
-          alt="NEØ"
-          className="h-3.5 w-auto object-contain"
+          src={productIdentity.brand === "enzua" ? "/imarvo-wordmark.svg" : NEO_WORDMARK_SRC}
+          alt={productIdentity.poweredBy}
+          className={`h-3.5 w-auto object-contain ${productIdentity.brand === "enzua" ? "brightness-0" : ""}`}
           draggable={false}
         />
       </span>
@@ -73,17 +74,17 @@ export function PoweredByNeo({ tone = "muted" }: { tone?: "muted" | "light" }) {
 }
 
 export function BrandMark({ workspace, size = 40 }: {
-  workspace: Pick<PublicWorkspace, "hotel_name" | "app_name" | "logo_url" | "button_style" | "primary_color">;
+  workspace: Pick<PublicWorkspace, "hotel_name" | "app_name" | "logo_url" | "fallback_logo_url" | "button_style" | "primary_color">;
   size?: number;
 }) {
   const label = workspace.hotel_name || workspace.app_name || "Workspace";
-  const [failedLogo, setFailedLogo] = useState<string | null>(null);
-  const logo = workspace.logo_url;
-  if (logo && logo !== failedLogo) {
+  const [failedLogos, setFailedLogos] = useState<string[]>([]);
+  const logo = [workspace.logo_url, workspace.fallback_logo_url].find((candidate) => candidate && !failedLogos.includes(candidate));
+  if (logo) {
     return (
       <img
         src={logo}
-        onError={() => setFailedLogo(logo)}
+        onError={() => setFailedLogos((failed) => [...failed, logo])}
         alt={`${label} logo`}
         style={{ height: size }}
         className="w-auto max-w-[160px] object-contain"
@@ -164,7 +165,7 @@ export function PublicAppShell({
         <span className="neo-hospitality-brand truncate text-sm font-semibold text-white">
           {ws.hotel_name || ws.app_name}
         </span>
-        <span className="truncate text-xs text-white/75">{hotelSlug ? "Delivery & collection" : ws.app_name}</span>
+        <span className="truncate text-xs text-white/75">{ws.organization_name || (hotelSlug ? "Delivery & collection" : ws.app_name)}</span>
       </span>
     </span>
   );
@@ -173,16 +174,18 @@ export function PublicAppShell({
     <div
       className={`neo-public-app neo-branded-app flex flex-col ${hotelSlug ? "neo-delivery-app neo-customer-frame" : ""}`}
       data-guest-connected={guestSlug ? "true" : undefined}
+      data-property-brand={ws.experience_brand ? "true" : undefined}
       style={
         {
           ...(ws.experience_brand ? brandStyle(ws.experience_brand) : {}),
           "--pa-background": background,
           "--pa-primary": primary,
           "--pa-on-primary": primaryInk(primary),
+          "--pa-on-accent": primaryInk(ws.experience_brand?.accent || secondary),
           "--pa-accent-ink": accessibleAccent(primary, "#FFFFFF"),
           "--pa-secondary": secondary,
           "--pa-muted": brandFallback.steel,
-          "--pa-radius": buttonRadius(ws.button_style),
+          "--pa-radius": ws.experience_brand ? `${resolveBrand(ws.experience_brand).radius}px` : buttonRadius(ws.button_style),
         } as React.CSSProperties
       }
     >

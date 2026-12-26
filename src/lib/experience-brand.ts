@@ -99,13 +99,15 @@ export type ExperienceContent = {
   rider_note?: string;
 };
 
-/** Neutral NEØ values used until a hotel decides otherwise. */
+import { productIdentity } from "./product-identity";
+
+/** Neutral platform values used until a hotel decides otherwise. */
 export const brandDefaults = {
   personality: "editorial" as PersonalityKey,
-  primary: "#18C4C8",
-  accent: "#D5AF63",
-  surface: "#020A1C",
-  ink: "#F7F9FC",
+  primary: productIdentity.brand === "enzua" ? "#073F40" : "#18C4C8",
+  accent: productIdentity.brand === "enzua" ? "#E32636" : "#D5AF63",
+  surface: productIdentity.brand === "enzua" ? "#111111" : "#020A1C",
+  ink: productIdentity.brand === "enzua" ? "#FFF8E7" : "#F7F9FC",
   radius: 18,
 };
 

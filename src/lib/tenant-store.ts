@@ -9,7 +9,6 @@
  * organization we simply report `null` and the UI shows "Not configured".
  */
 import { supabase } from "@/integrations/supabase/client";
-import { recallOrganizationId, rememberOrganizationId } from "./access-cache";
 
 import { defaultTenantState, nowIso } from "./tenant-defaults";
 import type { Branch, BusinessType, TenantState } from "./tenant-types";
@@ -18,30 +17,6 @@ export type TenantLoad = {
   organizationId: string;
   state: TenantState;
 };
-
-/**
- * Resolve the organization of the signed-in staff user, if any.
- *
- * The signed-in user's organisation is already resolved once during sign-in, so
- * it is recalled from the session cache instead of repeating the `profiles`
- * read on every workspace hydration.
- */
-export async function resolveOrganizationId(): Promise<string | null> {
-  const { data } = await supabase.auth.getUser();
-  const user = data.user;
-  if (!user) return null;
-  const cached = recallOrganizationId(user.id);
-  if (cached !== undefined) return cached;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id")
-    .eq("id", user.id)
-    .maybeSingle();
-  const orgId = (profile as { organization_id?: string } | null)?.organization_id ?? null;
-  rememberOrganizationId(user.id, orgId);
-  return orgId;
-}
-
 
 function mapBranch(row: Record<string, unknown>): Branch {
   return {
@@ -72,17 +47,20 @@ export async function loadTenant(
   fetchBranches?: () => Promise<Record<string, unknown>[]>,
 ): Promise<TenantState> {
   const base = defaultTenantState();
+  const deadline = AbortSignal.timeout(8_000);
 
   const [orgRes, settingsRes, branchRes] = await Promise.all([
     supabase
       .from("organizations")
       .select("id, name, legal_name, business_type, description, created_at, updated_at")
       .eq("id", organizationId)
+      .abortSignal(deadline)
       .maybeSingle(),
     supabase
       .from("organization_settings")
       .select("*")
       .eq("organization_id", organizationId)
+      .abortSignal(deadline)
       .maybeSingle(),
     fetchBranches
       ? fetchBranches().then((data) => ({ data }))
@@ -91,9 +69,13 @@ export async function loadTenant(
           .select("*")
           .eq("organization_id", organizationId)
           .order("is_main", { ascending: false })
-          .order("name", { ascending: true }),
+          .order("name", { ascending: true })
+          .abortSignal(deadline),
   ]);
 
+  if (orgRes.error) throw orgRes.error;
+  if (settingsRes.error) throw settingsRes.error;
+  if ("error" in branchRes && branchRes.error) throw branchRes.error;
 
   const org = orgRes.data as Record<string, unknown> | null;
   const settings = settingsRes.data as Record<string, unknown> | null;

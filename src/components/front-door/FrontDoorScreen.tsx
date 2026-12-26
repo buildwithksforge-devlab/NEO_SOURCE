@@ -26,7 +26,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
 import { neoSignOut } from "@/lib/session-exit";
 import {
   fetchMyEntrances,
@@ -37,7 +37,8 @@ import {
   type MyEntrance,
 } from "@/lib/front-door";
 import { brandInitials } from "@/lib/public-apps";
-import { NEO_SYMBOL_SRC, NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NeoSymbol, NeoWordmark } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { forgetContext } from "@/lib/continue-context";
 import { CoverMedia, Display, Eyebrow, PublicPanel, PublicSurface } from "@/components/public/NeoPublic";
 
@@ -89,40 +90,29 @@ const SERVICE_FILTERS: { key: string; label: string }[] = [
 
 export function FrontDoorScreen() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const [term, setTerm] = useState("");
   const [search, setSearch] = useState("");
   const [place, setPlace] = useState<string | null>(null);
   const [service, setService] = useState<string | null>(null);
-  const [name, setName] = useState<string | null>(null);
-  const [signedIn, setSignedIn] = useState(false);
+  const [browserReady, setBrowserReady] = useState(false);
+  const signedIn = Boolean(user);
+  const metadata = user?.user_metadata;
+  const name = [metadata?.["full_name"], metadata?.["name"], user?.email]
+    .find((value): value is string => typeof value === "string" && Boolean(value.trim())) ?? null;
 
   useEffect(() => {
     const id = window.setTimeout(() => setSearch(term.trim()), 300);
     return () => window.clearTimeout(id);
   }, [term]);
 
-  useEffect(() => {
-    let live = true;
-    void supabase.auth.getUser().then(({ data }) => {
-      if (!live) return;
-      const user = data.user;
-      const meta = (user?.user_metadata ?? {}) as Record<string, unknown>;
-      const display =
-        (typeof meta["full_name"] === "string" && meta["full_name"]) ||
-        (typeof meta["name"] === "string" && meta["name"]) ||
-        user?.email ||
-        null;
-      setName(display ? String(display) : null);
-      setSignedIn(Boolean(user));
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
+  useEffect(() => setBrowserReady(true), []);
 
   const directory = useQuery({
     queryKey: ["neo-front-door", search, place, service],
-    queryFn: () => fetchPublicDirectory({ search, place, service }),
+    queryFn: ({ signal }) => fetchPublicDirectory({ search, place, service }, signal),
+    enabled: browserReady,
+    retry: 1,
     staleTime: 60_000,
   });
   /**
@@ -148,9 +138,10 @@ export function FrontDoorScreen() {
   }, [directory.data]);
 
   const mine = useQuery({
-    queryKey: ["neo-my-entrances"],
-    queryFn: fetchMyEntrances,
+    queryKey: ["neo-my-entrances", user?.id],
+    queryFn: ({ signal }) => fetchMyEntrances(signal),
     enabled: signedIn,
+    retry: 1,
     staleTime: 60_000,
   });
   const places = (mine.data ?? []).filter((c) => c.work || c.rider || c.partner);
@@ -167,7 +158,9 @@ export function FrontDoorScreen() {
   /** Every destination on the platform, not only those in this page of results. */
   const destinationQuery = useQuery({
     queryKey: ["neo-front-door-destinations"],
-    queryFn: fetchPublicDestinations,
+    queryFn: ({ signal }) => fetchPublicDestinations(signal),
+    enabled: browserReady,
+    retry: 1,
     staleTime: 300_000,
   });
   /**
@@ -238,8 +231,8 @@ export function FrontDoorScreen() {
       {/* ── Header ─────────────────────────────────────────────── */}
       <header className="neo-pub-header">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-5">
-          <Link to="/" aria-label="NEØ home" className="shrink-0">
-            <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+          <Link to="/" aria-label={`${productIdentity.name} home`} className="shrink-0">
+            <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
           </Link>
           <nav aria-label="Sections" className="ml-2 hidden items-center gap-1 md:flex">
             <a className="neo-pub-navlink" href="#discover">
@@ -322,13 +315,7 @@ export function FrontDoorScreen() {
           {/* Our own mark, held large and quiet behind the words, so the page
               reads as NEØ before a single line is read. Decoration only — the
               supplied artwork, never redrawn. */}
-          <img
-            src={NEO_SYMBOL_SRC}
-            alt=""
-            aria-hidden
-            draggable={false}
-            className="neo-pub-hero-mark"
-          />
+          <NeoSymbol decorative surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="neo-pub-hero-mark" />
         </div>
 
         <div className="relative mx-auto w-full max-w-6xl px-5 pb-14 pt-16 sm:pb-20 sm:pt-24">
@@ -340,7 +327,7 @@ export function FrontDoorScreen() {
               </Display>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-white/70">
                 Your hotels are below, with the entrances your relationship allows. Everywhere else
-                on NEØ stays open to browse.
+                on {productIdentity.name} stays open to browse.
               </p>
             </>
           ) : (
@@ -351,7 +338,7 @@ export function FrontDoorScreen() {
                 <span className="block text-white/70">dine or experience.</span>
               </Display>
               <p className="mt-6 max-w-xl text-base leading-relaxed text-white/70">
-                Every hotel here runs its rooms, restaurants and services on NEØ. Browse freely —
+                Every hotel here runs its rooms, restaurants and services on {productIdentity.name}. Browse freely —
                 you only sign in when something becomes personal.
               </p>
             </>
@@ -434,6 +421,12 @@ export function FrontDoorScreen() {
                 <div className="neo-pub-card h-36 animate-pulse" />
                 <div className="neo-pub-card hidden h-36 animate-pulse lg:block" />
               </div>
+            ) : mine.isError && places.length === 0 ? (
+              <PublicPanel className="mt-6">
+                <p className="text-sm text-white/70">Your linked hotels could not load.</p>
+                <button type="button" className="mt-2 text-sm text-white underline" disabled={mine.isFetching}
+                  onClick={() => void mine.refetch()}>Retry linked hotels</button>
+              </PublicPanel>
             ) : places.length === 0 ? (
               <PublicPanel className="mt-6">
                 <p className="text-sm leading-relaxed text-white/70">
@@ -496,14 +489,14 @@ export function FrontDoorScreen() {
         <section className="pt-16" id="stays">
           <div className="flex items-baseline justify-between gap-4">
             <Eyebrow>{search ? "Search results" : signedIn ? "Discover more" : "Stays"}</Eyebrow>
-            {!directory.isLoading && !directory.isError ? (
+            {!directory.isPending && !directory.isError ? (
               <span className="text-xs text-white/70">
                 {results.length} {results.length === 1 ? "hotel" : "hotels"}
               </span>
             ) : null}
           </div>
 
-          {directory.isLoading ? (
+          {directory.isPending ? (
             <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map((i) => (
                 <div key={i} className="neo-pub-card h-72 animate-pulse" />
@@ -514,12 +507,14 @@ export function FrontDoorScreen() {
           {directory.isError ? (
             <PublicPanel className="mt-6">
               <p className="text-sm text-white/70">
-                The hotel list could not be loaded right now. Please try again shortly.
+                The hotel list could not load.
               </p>
+              <button type="button" className="mt-2 text-sm text-white underline" disabled={directory.isFetching}
+                onClick={() => void directory.refetch()}>Retry hotel list</button>
             </PublicPanel>
           ) : null}
 
-          {!directory.isLoading && !directory.isError && results.length === 0 ? (
+          {!directory.isPending && !directory.isError && results.length === 0 ? (
             <PublicPanel className="mt-6">
               <p className="text-base font-semibold text-white">Nothing to show here yet.</p>
               <p className="mt-2 text-sm leading-relaxed text-white/65">
@@ -666,12 +661,12 @@ export function FrontDoorScreen() {
       <footer className="neo-pub-footer mt-20">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 py-12 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-sm">
-            <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+            <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
             <p className="mt-4 text-sm leading-relaxed text-white/75">
-              One entrance to every hotel running on NEØ — for guests, staff, partners and riders.
+              One entrance to every hotel running on {productIdentity.name} — for guests, staff, partners and riders.
             </p>
           </div>
-          <nav aria-label="NEØ" className="flex flex-col gap-2 text-sm">
+          <nav aria-label={productIdentity.name} className="flex flex-col gap-2 text-sm">
             <a className="text-white/60 transition-colors hover:text-white" href="#discover">
               Discover hotels
             </a>
@@ -686,7 +681,7 @@ export function FrontDoorScreen() {
               search={{ mode: "create" }}
               className="text-white/60 transition-colors hover:text-white"
             >
-              Put your hotel on NEØ
+              Put your hotel on {productIdentity.name}
             </Link>
             <Link to="/privacy" className="text-white/75 hover:underline">Privacy Policy</Link>
             <Link to="/terms" className="text-white/75 hover:underline">Terms and Conditions</Link>

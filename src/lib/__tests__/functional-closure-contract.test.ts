@@ -78,5 +78,7 @@ describe("functional closure source contracts", () => {
     expect(source).toContain("permittedPairStationIds");
     expect(source).toContain("selectedPairStations");
     expect(source).toContain("setPairStationIds");
+    expect(source).toContain("useKitchenTicketRealtime();");
+    expect(source).not.toContain("window.setInterval(() => {");
   });
 });

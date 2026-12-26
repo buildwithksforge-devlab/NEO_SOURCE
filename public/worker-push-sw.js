@@ -2,8 +2,13 @@
 // Taking control does not reload open pages or discard unsaved work.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
-/* NEØ worker alerts. No private guest, financial, or staff information is sent to a lock screen. */
+/* Product worker alerts. No private guest, financial, or staff information is sent to a lock screen. */
 self.addEventListener("push", (event) => {
+  const requestedBrand = new URL(self.location.href).searchParams.get("brand");
+  const brandName = requestedBrand === "enzua" ? "enzua" : "NEØ";
+  const icon = brandName.toLowerCase() === "enzua"
+    ? "/brand/enzua/v0.9/icons/enzua-app-icon-light-192.png"
+    : "/pwa-192x192.png";
   let notificationId = "";
   try {
     notificationId = String(event.data?.json()?.notificationId || "");
@@ -11,11 +16,11 @@ self.addEventListener("push", (event) => {
     // A malformed payload still opens the inbox rather than crashing the worker.
   }
   event.waitUntil(
-    self.registration.showNotification("NEØ · New work alert", {
+    self.registration.showNotification(`${brandName} · New work alert`, {
       body: "Open your work inbox to review the latest update.",
-      icon: "/pwa-192x192.png",
+      icon,
       badge: "/favicon-32x32.png",
-      tag: notificationId ? `neo-${notificationId}` : "neo-work-alert",
+      tag: notificationId ? `${brandName.toLowerCase()}-${notificationId}` : `${brandName.toLowerCase()}-work-alert`,
       data: { url: "/notifications" },
     }),
   );

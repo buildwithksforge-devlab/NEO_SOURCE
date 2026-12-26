@@ -34,12 +34,6 @@ function label(value: unknown) {
   return labels[status] ?? (status || "Unknown");
 }
 
-function record(value: unknown): ProductionRecord {
-  return value !== null && typeof value === "object"
-    ? (value as ProductionRecord)
-    : {};
-}
-
 export function OrderProductionProgress({
   orderId,
 }: {
@@ -72,11 +66,7 @@ export function OrderProductionProgress({
     );
   }
 
-  const result = record(coverage.data);
-
-  const items = Array.isArray(result["items"])
-    ? result["items"].map(record)
-    : [];
+  const items: ProductionRecord[] = coverage.data ?? [];
 
   return (
     <section className="space-y-3 rounded-lg border p-3">

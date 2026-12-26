@@ -24,7 +24,7 @@ import {
   fetchPublicPropertyRooms,
   type PublicProperty,
 } from "@/lib/front-door";
-import { PoweredByNeo } from "@/components/public/PublicAppShell";
+import { BrandMark, PoweredByNeo } from "@/components/public/PublicAppShell";
 import { supabase } from "@/integrations/supabase/client";
 import { enterProperty } from "@/lib/property-entrance";
 import { writePropertySelection } from "@/lib/property-selection";
@@ -256,15 +256,15 @@ function PropertyHomePage() {
         className="aspect-[16/11] w-full rounded-3xl sm:aspect-[21/9]"
       >
         <div className="absolute inset-x-0 bottom-0 flex items-end gap-4 p-5 sm:p-8">
-          {p.media?.logo_url || p.logo_url ? (
-            <img
-              src={p.media?.logo_url ?? p.logo_url ?? undefined}
-              alt=""
-              width={56}
-              height={56}
-              decoding="async"
-              className="size-14 shrink-0 rounded-2xl bg-white object-contain p-1"
-            />
+          {p.media?.logo_url || p.logo_url || p.fallback_logo_url ? (
+            <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white p-1">
+              <BrandMark size={44} workspace={{
+                hotel_name: p.property_name, app_name: p.property_name,
+                logo_url: p.media?.logo_url || p.logo_url,
+                fallback_logo_url: p.fallback_logo_url || null,
+                primary_color: p.brand?.primary || "#18C4C8", button_style: "rounded",
+              }} />
+            </span>
           ) : null}
           <div className="min-w-0">
             <Display className="truncate text-3xl sm:text-5xl">{p.property_name}</Display>

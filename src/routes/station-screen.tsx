@@ -27,6 +27,7 @@ import {
   type SharedDisplayAction,
 } from "@/lib/shared-production-display";
 import { titleCase } from "@/lib/kitchen";
+import { sharedDisplayHeading } from "@/lib/production-displays";
 
 export const Route = createFileRoute("/station-screen")({
   beforeLoad: ensureSharedScreenSignedOut,
@@ -63,28 +64,34 @@ function SharedScreen() {
   const [message, setMessage] = useState("");
   const [station, setStation] = useState("all");
   const [entryPin, setEntryPin] = useState("");
+  const [pollOffset] = useState(() => Math.floor(Math.random() * 2_000));
   const panel = useRef<HTMLDivElement>(null);
   const entry = useQuery({
-    queryKey: ["shared-production-entry"], queryFn: () => sharedDisplayEntry(token),
-    enabled: Boolean(token), retry: false, gcTime: 0, refetchInterval: 5000,
+    queryKey: ["shared-production-entry"],
+    queryFn: ({ signal }) => sharedDisplayEntry(token, undefined, signal),
+    enabled: Boolean(token), retry: false, gcTime: 0,
+    refetchInterval: (query) => (query.state.data?.ready ? 15_000 : 5_000) + pollOffset,
   });
   const enter = useMutation({
     mutationFn: async () => {
       const result = await sharedDisplayEntry(token, entryPin);
-      if (result?.ready !== true) throw new Error(result?.message ?? "Display PIN not accepted.");
+      if (result?.ready === true) return "opened";
+      return result?.message === "Too many attempts. Try again later." ? "blocked" : "refused";
     },
-    onSuccess: () => entry.refetch(),
+    onSuccess: (result) => {
+      if (result === "opened") void entry.refetch();
+    },
     onSettled: () => setEntryPin(""),
   });
   const snapshot = useQuery({
     queryKey: ["shared-production-display"],
-    queryFn: () => readSharedDisplay(token),
+    queryFn: ({ signal }) => readSharedDisplay(token, signal),
     enabled: entry.data?.ready === true && !entry.isError,
     retry: false,
     gcTime: 0,
     // Keep retrying after transient network/server failures. Stopping polling on
     // the first error stranded an otherwise active station until manual refresh.
-    refetchInterval: 5000,
+    refetchInterval: 5_000 + pollOffset,
     refetchOnWindowFocus: true,
   });
   useEffect(() => {
@@ -146,9 +153,10 @@ function SharedScreen() {
           A production supervisor must sign in, choose a property and station display, then pair
           this screen.
         </p>
-        <Link to="/auth" search={{ redirect: "/production-displays" }}>
-          Supervisor sign in
-        </Link>
+        <div className="flex flex-wrap gap-4">
+          <Link to="/auth" search={{ mode: "pin" }} className="text-primary underline">Use an activation code</Link>
+          <Link to="/auth" search={{ redirect: "/production-displays" }}>Supervisor sign in</Link>
+        </div>
       </main>
     );
   if (entry.isError || (entry.isPending && !entry.data)) return (
@@ -163,14 +171,22 @@ function SharedScreen() {
   if (entry.data?.ready !== true) return (
     <main className="mx-auto max-w-lg space-y-4 p-8">
       <h1 className="text-2xl font-semibold">Open station display</h1>
+      <p className="text-sm text-muted-foreground">
+        Enter the six-digit display PIN saved for this property. Ask a supervisor to set it up if you were given only an activation code.
+      </p>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
         if (entryPin.length === 6 && !enter.isPending && online) enter.mutate();
       }}>
         <Label htmlFor="station-display-entry-pin">Display PIN</Label>
         <Input id="station-display-entry-pin" type="password" inputMode="numeric" autoComplete="off"
-          value={entryPin} maxLength={6} disabled={enter.isPending} onChange={(event) => setEntryPin(event.target.value.replace(/\D/g, ""))} />
-        {enter.isError ? <p role="alert">The display could not be opened. Check the PIN and try again.</p> : null}
+          value={entryPin} maxLength={6} disabled={enter.isPending} onChange={(event) => {
+            enter.reset();
+            setEntryPin(event.target.value.replace(/\D/g, ""));
+          }} />
+        {enter.isError ? <p role="alert">Display access could not be checked. Reconnect and try again.</p> : null}
+        {enter.data === "blocked" ? <p role="alert">Too many attempts. Try again later.</p> : null}
+        {enter.data === "refused" ? <p role="alert">Display PIN not accepted. Check the PIN saved for this property.</p> : null}
         <Button type="submit" disabled={enter.isPending || !online || entryPin.length !== 6}>Open display</Button>
       </form>
     </main>
@@ -183,7 +199,7 @@ function SharedScreen() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">{data?.property ?? "Production"}</p>
-          <h1 className="text-2xl font-semibold">{data?.label ?? "Shared production display"}</h1>
+          <h1 className="text-2xl font-semibold">{sharedDisplayHeading(data)}</h1>
           <p className="text-sm">
             {data?.read_only ? "View only" : "Enter your personal PIN for every production action."}
           </p>

@@ -1354,6 +1354,7 @@ export type Database = {
           escalated_to_owner: boolean
           executed_at: string | null
           execution_error: string
+          execution_payload: Json
           execution_status: string
           id: string
           level: number
@@ -1387,6 +1388,7 @@ export type Database = {
           escalated_to_owner?: boolean
           executed_at?: string | null
           execution_error?: string
+          execution_payload?: Json
           execution_status?: string
           id?: string
           level?: number
@@ -1420,6 +1422,7 @@ export type Database = {
           escalated_to_owner?: boolean
           executed_at?: string | null
           execution_error?: string
+          execution_payload?: Json
           execution_status?: string
           id?: string
           level?: number
@@ -17254,11 +17257,13 @@ export type Database = {
         Row: {
           arrival_date: string
           billing_instructions: string
+          billing_mode: string
           branch_id: string | null
           cancellation_terms: string
           complimentary_rooms: number
           contact_customer_id: string | null
           corporate_account_id: string | null
+          corporate_contact_id: string | null
           correlation_id: string
           created_at: string
           created_by: string | null
@@ -17289,11 +17294,13 @@ export type Database = {
         Insert: {
           arrival_date: string
           billing_instructions?: string
+          billing_mode?: string
           branch_id?: string | null
           cancellation_terms?: string
           complimentary_rooms?: number
           contact_customer_id?: string | null
           corporate_account_id?: string | null
+          corporate_contact_id?: string | null
           correlation_id?: string
           created_at?: string
           created_by?: string | null
@@ -17324,11 +17331,13 @@ export type Database = {
         Update: {
           arrival_date?: string
           billing_instructions?: string
+          billing_mode?: string
           branch_id?: string | null
           cancellation_terms?: string
           complimentary_rooms?: number
           contact_customer_id?: string | null
           corporate_account_id?: string | null
+          corporate_contact_id?: string | null
           correlation_id?: string
           created_at?: string
           created_by?: string | null
@@ -17515,6 +17524,7 @@ export type Database = {
           email: string
           group_booking_id: string
           guest_name: string
+          folio_target: string | null
           id: string
           organization_id: string
           phone: string
@@ -17541,6 +17551,7 @@ export type Database = {
           email?: string
           group_booking_id: string
           guest_name?: string
+          folio_target?: string | null
           id?: string
           organization_id: string
           phone?: string
@@ -17567,6 +17578,7 @@ export type Database = {
           email?: string
           group_booking_id?: string
           guest_name?: string
+          folio_target?: string | null
           id?: string
           organization_id?: string
           phone?: string
@@ -51079,6 +51091,7 @@ export type Database = {
       neo_floor_outlets: { Args: never; Returns: string[] }
       neo_folio_payment_trace: { Args: { _folio: string }; Returns: Json }
       neo_folio_projection: { Args: { _folio: string }; Returns: Json }
+      neo_folio_projections: { Args: { _folios: string[] }; Returns: Json }
       neo_front_office_facts: { Args: { _branch?: string }; Returns: Json }
       neo_general_ledger: {
         Args: {
@@ -55031,6 +55044,18 @@ export type Database = {
         Returns: string
       }
       neo_stock_live_board: { Args: { _branch?: string }; Returns: Json }
+      neo_inventory_import_preflight: { Args: { _batch: string }; Returns: Json }
+      neo_owner_stock_correct: {
+        Args: {
+          _attempt: string
+          _counted: number
+          _item: string
+          _location: string
+          _reason: string
+          _unit: string
+        }
+        Returns: Json
+      }
       neo_stock_movement_accrual: { Args: { _movement: string }; Returns: Json }
       neo_stock_need_fulfil: {
         Args: {

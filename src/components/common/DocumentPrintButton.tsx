@@ -24,6 +24,9 @@ export type BusinessDocumentType =
   | "invoice"
   | "credit_note"
   | "folio_statement"
+  | "reservation_confirmation"
+  | "guest_registration"
+  | "folio_receipt"
   | "beo"
   | "purchase_order"
   | "goods_receipt"
@@ -60,6 +63,18 @@ const DOCUMENT_PERMISSIONS: Record<BusinessDocumentType, DocumentPermission> = {
     action: "print",
   },
   folio_statement: {
+    module: "front-office",
+    action: "print",
+  },
+  reservation_confirmation: {
+    module: "front-office",
+    action: "print",
+  },
+  guest_registration: {
+    module: "front-office",
+    action: "print",
+  },
+  folio_receipt: {
     module: "front-office",
     action: "print",
   },

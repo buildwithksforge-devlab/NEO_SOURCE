@@ -51,6 +51,7 @@ export function assertRfqCreated(value: unknown): {
   return { id: row["id"], rfq_number: row["rfq_number"] };
 }
 export function assertQuotationSubmitted(value: unknown): {
+  quotation_id: string;
   quotation_number: string;
   total_amount: number;
 } {
@@ -71,6 +72,7 @@ export function assertQuotationSubmitted(value: unknown): {
       "The server did not confirm the quotation and its value. Retry without changing the prices.",
     );
   return {
+    quotation_id: row["quotation_id"],
     quotation_number: row["quotation_number"],
     total_amount: Number(row["total_amount"]),
   };

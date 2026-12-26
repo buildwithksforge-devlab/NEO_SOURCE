@@ -501,7 +501,7 @@ function Page() {
             title="Department requirements & readiness"
             description="Tasks are created in the central Task Management system when the booking is confirmed."
             actions={
-              can("events", "edit") ? (
+              can("events", "readiness.create") ? (
                 <FormDialog
                   trigger={<Button size="sm">Add requirement</Button>}
                   title="Add department requirement"
@@ -578,7 +578,7 @@ function Page() {
                       {String(r["blocker"] || "—")}
                     </td>
                     <td className="py-2 pr-4">
-                      {can("events", "readiness") ? (
+                      {can("events", "readiness.edit") ? (
                         <FormDialog
                           trigger={
                             <Button size="sm" variant="outline">

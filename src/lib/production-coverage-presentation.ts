@@ -83,10 +83,13 @@ export function productionCoverageProgress(
 
   const requiredIds = [...new Set(required as string[])];
 
-  const tasks = coverageTasks(item);
+  const reportedTasks = coverageTasks(item);
+  const tasks = reportedTasks.filter(
+    task => !["cancelled", "canceled", "voided"].includes(String(task["status"] ?? "").toLowerCase()),
+  );
 
   if (tasks.length === 0) {
-    return "coverage-unverified";
+    return reportedTasks.length ? "review-required" : "coverage-unverified";
   }
 
   if (tasks.some(task => task["remake_of_id"] != null)) {
@@ -102,7 +105,7 @@ export function productionCoverageProgress(
     );
 
     if (matching.length === 0) {
-      return "coverage-unverified";
+      return reportedTasks.some(task => task["station_id"] === stationId) ? "review-required" : "coverage-unverified";
     }
 
     if (matching.length !== 1) {

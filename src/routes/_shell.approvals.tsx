@@ -544,6 +544,11 @@ function ApprovalRow({
           <p className="mt-1 text-sm text-muted-foreground">
             {request.reason || "No reason given"}
           </p>
+          {request.notes ? (
+            <p className="mt-2 whitespace-pre-wrap rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+              Request details: {request.notes}
+            </p>
+          ) : null}
           <p className="mt-2 text-xs text-muted-foreground">
             {request.reference ? `${request.reference} · ` : ""}
             {requester} · {new Date(request.created_at).toLocaleString()}

@@ -80,12 +80,12 @@ function PastryQueuePage() {
       <PageHeader
         eyebrow="Pastry & Bakery"
         title="Order queue"
-        description="Every pastry line a guest or waiter has ordered, on the same ticket record the kitchen display and bar queue use. Moving a ticket here updates the guest's tracker straight away."
+        description="Prepare pastry, bakery and dessert tickets. Status changes update guest order tracking."
       />
 
       <SectionCard
         title="Pastry tickets"
-        description="Filtered to your pastry, bakery and dessert stations at the property you are working in."
+        description="Tickets for your assigned stations at this property."
         actions={
           <Tabs value={String(view)} onValueChange={(v) => setView(v as QueueView)}>
             <TabsList>

@@ -45,26 +45,13 @@ export const Route = createFileRoute("/_shell/pos/")({
   ),
 });
 
-function isToday(iso: string | null) {
-  if (!iso) return false;
-  const d = new Date(iso);
-  const n = new Date();
-  return d.toDateString() === n.toDateString();
-}
-
 function PosHome() {
   const open = usePosOrders("open");
-  const all = usePosOrders("all");
   const tickets = useStationTickets("all");
   const tables = useRestaurantTables();
   const shift = useMyOpenShift();
 
   const openRows = open.data ?? [];
-  const settledToday = (all.data ?? []).filter(
-    (o) =>
-      isToday(o.closed_at) && ["paid", "charged-to-room", "closed", "credit"].includes(o.status),
-  );
-  const postedRevenue = settledToday.reduce((s, o) => s + Number(o.grand_total ?? 0), 0);
   const readyOrders = openRows.filter(
     (o) => o.status === "ready" || o.status === "partially-ready",
   );
@@ -96,10 +83,10 @@ function PosHome() {
       <div className="neo-kpi-grid mb-6">
         <StatCard
           lead
-          label="Open orders"
+          label="Latest open orders"
           value={String(openRows.length)}
           icon={ClipboardList}
-          hint="Not yet settled"
+          hint="Up to 200 newest; the full list is paginated in Orders & Bills"
         />
         <StatCard
           label="Ready to serve"
@@ -116,19 +103,19 @@ function PosHome() {
           hint="Past station target time"
         />
         <StatCard
-          label="Posted revenue today"
-          value={money(postedRevenue)}
+          label="Cash shift"
+          value={shift.data ? "Open" : "Closed"}
           icon={CreditCard}
-          tone="success"
-          hint={`${settledToday.length} finalised bill(s)`}
+          tone={shift.data ? "success" : "warning"}
+          hint={shift.data ? "Cash collection is available" : "Open an authorized till before taking cash"}
         />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <SectionCard
           className="lg:col-span-2"
-          title="Open orders"
-          description="Draft, sent, in-preparation and awaiting-payment bills."
+          title="Latest open orders"
+          description="The newest open bills. Use Orders & Bills for the complete paginated list."
           actions={
             <Button asChild size="sm" variant="ghost">
               <Link to="/pos/orders">View all</Link>

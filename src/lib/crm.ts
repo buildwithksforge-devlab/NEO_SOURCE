@@ -9,6 +9,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActivePropertyFilter } from "@/lib/branch-filter";
+import { useAuth } from "@/lib/auth";
 
 export const CUSTOMER_TYPES = [
   "individual-guest",
@@ -109,7 +110,19 @@ export const CONSENT_TYPES = [
   "personalization",
 ] as const;
 
-export const CREDIT_STATUSES = ["active", "on-hold", "suspended", "closed"] as const;
+/** Only `approved` may be used by the corporate-credit posting guard. */
+export const CREDIT_STATUSES = ["pending", "approved", "suspended", "expired", "closed"] as const;
+
+export function corporateCreditStatusLabel(status: string | null | undefined) {
+  if (!status) return "Not configured";
+  if (status === "active") return "Legacy active · not approved";
+  if (status === "on-hold") return "Legacy on hold · not approved";
+  return titleCase(status);
+}
+
+export function isCorporateCreditApproved(status: string | null | undefined) {
+  return status === "approved";
+}
 
 export function titleCase(value: string) {
   return value
@@ -224,7 +237,11 @@ export function useCustomer(id: string) {
     queryKey: ["crm-customer", id],
     enabled: Boolean(id),
     queryFn: async () => {
-      const { data, error } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
+      const { data, error } = await supabase
+        .from("customers")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle();
       if (error) throw error;
       return (data ?? null) as unknown as Customer | null;
     },
@@ -253,13 +270,63 @@ export function useCustomerChildren<T = Record<string, unknown>>(
 
 export function useCorporateAccounts() {
   const { applyTo, filterKey } = useActivePropertyFilter();
+  const { organizationId } = useAuth();
   return useQuery({
-    queryKey: ["crm-corporate", filterKey],
+    queryKey: ["crm-corporate", organizationId, filterKey],
+    enabled: Boolean(organizationId),
     queryFn: async () => {
-      const { data, error } = await applyTo(supabase.from("corporate_accounts").select("*, corporate_credit_settings(*), corporate_contacts(*)"), "corporate_accounts")
+      if (!organizationId) throw new Error("Company history is unavailable without a workspace.");
+      const { data, error } = await applyTo(
+        supabase
+          .from("corporate_accounts")
+          .select("*, corporate_credit_settings(*), corporate_contacts(*)"),
+        "corporate_accounts",
+      )
+        .eq("organization_id", organizationId)
         .order("legal_name");
       if (error) throw error;
       return (data ?? []) as unknown as Record<string, never>[];
+    },
+  });
+}
+
+export function useCorporateBookingHistory(accountId: string | null) {
+  const { applyTo, filterKey } = useActivePropertyFilter();
+  const { organizationId } = useAuth();
+  return useQuery({
+    queryKey: ["crm-corporate-booking-history", organizationId, filterKey, accountId],
+    enabled: Boolean(organizationId && accountId),
+    queryFn: async () => {
+      if (!organizationId || !accountId) return { reservations: [], groups: [] };
+      const [reservations, groups] = await Promise.all([
+        applyTo(
+          supabase
+            .from("reservations")
+            .select(
+              "id, confirmation_number, status, payment_status, arrival_date, departure_date, total_amount, customers(full_name)",
+            ),
+          "reservations",
+        )
+          .eq("organization_id", organizationId)
+          .eq("corporate_account_id", accountId)
+          .order("created_at", { ascending: false })
+          .limit(25),
+        applyTo(
+          supabase
+            .from("group_bookings")
+            .select(
+              "id, reference, name, status, arrival_date, departure_date, billing_mode, deposit_required, deposit_paid",
+            ),
+          "group_bookings",
+        )
+          .eq("organization_id", organizationId)
+          .eq("corporate_account_id", accountId)
+          .order("created_at", { ascending: false })
+          .limit(25),
+      ]);
+      if (reservations.error) throw reservations.error;
+      if (groups.error) throw groups.error;
+      return { reservations: reservations.data ?? [], groups: groups.data ?? [] };
     },
   });
 }
@@ -303,8 +370,10 @@ export function useFeedback(filters?: {
   return useQuery({
     queryKey: ["crm-feedback", filters, filterKey],
     queryFn: async () => {
-      let q = applyTo(supabase.from("customer_feedback").select("*, customers(full_name, customer_number)"), "customer_feedback")
-        .order("received_at", { ascending: false });
+      let q = applyTo(
+        supabase.from("customer_feedback").select("*, customers(full_name, customer_number)"),
+        "customer_feedback",
+      ).order("received_at", { ascending: false });
       if (filters?.status) q = q.eq("status", filters.status);
       if (filters?.type) q = q.eq("feedback_type", filters.type);
       if (filters?.mine) q = q.eq("assigned_user_id", filters.mine);
@@ -320,7 +389,10 @@ export function useCommunications(customerId?: string) {
   return useQuery({
     queryKey: ["crm-communications", customerId ?? "all", filterKey],
     queryFn: async () => {
-      let q = applyTo(supabase.from("customer_communications").select("*, customers(full_name, customer_number)"), "customer_communications")
+      let q = applyTo(
+        supabase.from("customer_communications").select("*, customers(full_name, customer_number)"),
+        "customer_communications",
+      )
         .order("occurred_at", { ascending: false })
         .limit(300);
       if (customerId) q = q.eq("customer_id", customerId);
@@ -467,7 +539,10 @@ export function computeDuplicateGroups(rows: Customer[]): DuplicateGroup[] {
       .join("|");
     if (seen.has(ids)) continue;
     seen.add(ids);
-    groups.push({ reason: (key.split(":")[0] ?? "email") as DuplicateGroup["reason"], customers: list });
+    groups.push({
+      reason: (key.split(":")[0] ?? "email") as DuplicateGroup["reason"],
+      customers: list,
+    });
   }
   return groups;
 }
@@ -485,7 +560,6 @@ export function useDuplicateCandidates() {
       if (error) throw error;
       const rows = (data ?? []) as unknown as Customer[];
       return computeDuplicateGroups(rows);
-
     },
   });
 }
@@ -498,11 +572,23 @@ export function useCrmMetrics() {
     queryFn: async () => {
       const [customers, corporates, loyalty, feedback, comms] = await Promise.all([
         supabase.from("customers").select("*").is("merged_into_id", null).limit(2000),
-        applyTo(supabase.from("corporate_accounts").select("id, account_status"), "corporate_accounts").limit(1000),
+        applyTo(
+          supabase.from("corporate_accounts").select("id, account_status"),
+          "corporate_accounts",
+        ).limit(1000),
         supabase.from("loyalty_accounts").select("id, status, points_available").limit(2000),
-        applyTo(supabase.from("customer_feedback").select("id, status, feedback_type, rating, received_at, resolution_due_at, resolved_at"), "customer_feedback")
-          .limit(2000),
-        applyTo(supabase.from("customer_communications").select("id, delivery_status"), "customer_communications").limit(2000),
+        applyTo(
+          supabase
+            .from("customer_feedback")
+            .select(
+              "id, status, feedback_type, rating, received_at, resolution_due_at, resolved_at",
+            ),
+          "customer_feedback",
+        ).limit(2000),
+        applyTo(
+          supabase.from("customer_communications").select("id, delivery_status"),
+          "customer_communications",
+        ).limit(2000),
       ]);
       const rows = (customers.data ?? []) as unknown as Customer[];
       const now = new Date();
@@ -513,7 +599,12 @@ export function useCrmMetrics() {
         const diff = (next.getTime() - now.getTime()) / 86_400_000;
         return diff >= -1 && diff <= 30;
       };
-      const fb = (feedback.data ?? []) as { status: string; rating: number | null; resolution_due_at: string | null; resolved_at: string | null }[];
+      const fb = (feedback.data ?? []) as {
+        status: string;
+        rating: number | null;
+        resolution_due_at: string | null;
+        resolved_at: string | null;
+      }[];
       const ratings = fb.map((f) => f.rating).filter((r): r is number => typeof r === "number");
       return {
         totalCustomers: rows.length,
@@ -526,11 +617,15 @@ export function useCrmMetrics() {
             !c.last_interaction_at ||
             new Date(c.last_interaction_at).getTime() < now.getTime() - 180 * 86_400_000,
         ).length,
-        optIn: rows.length ? Math.round((rows.filter((c) => c.marketing_consent).length / rows.length) * 100) : 0,
+        optIn: rows.length
+          ? Math.round((rows.filter((c) => c.marketing_consent).length / rows.length) * 100)
+          : 0,
         birthdays: rows.filter((c) => soon(c.date_of_birth)),
         anniversaries: rows.filter((c) => soon(c.anniversary_date)),
         corporateAccounts: (corporates.data ?? []).length,
-        loyaltyMembers: ((loyalty.data ?? []) as { status: string }[]).filter((l) => l.status === "active").length,
+        loyaltyMembers: ((loyalty.data ?? []) as { status: string }[]).filter(
+          (l) => l.status === "active",
+        ).length,
         openComplaints: fb.filter((f) => !["resolved", "closed"].includes(f.status)).length,
         overdueComplaints: fb.filter(
           (f) =>

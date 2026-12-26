@@ -10,7 +10,8 @@
  */
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { NEO_WORDMARK_SRC } from "@/components/brand/NeoIdentity";
+import { NeoWordmark } from "@/components/brand/NeoIdentity";
+import { productIdentity } from "@/lib/product-identity";
 import { GUEST_HERO_WIDTHS, responsiveSrcSet } from "@/lib/responsive-image";
 
 /** The full-height public ground. */
@@ -40,8 +41,8 @@ export function PublicTopBar({
     <header
       className={`mx-auto flex w-full ${width} items-center justify-between gap-4 px-5 pt-7 sm:pt-9`}
     >
-      <Link to={homeTo} aria-label="NEØ home" className="shrink-0">
-        <img src={NEO_WORDMARK_SRC} alt="NEØ" className="h-5 w-auto object-contain" />
+      <Link to={homeTo} aria-label={`${productIdentity.name} home`} className="shrink-0">
+        <NeoWordmark surface={productIdentity.brand === "enzua" ? "dark" : "auto"} className="h-5 w-auto object-contain" />
       </Link>
       {right ? <div className="flex min-w-0 items-center gap-3">{right}</div> : null}
     </header>

@@ -23,6 +23,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useBranches } from "@/lib/branches";
 import { slugify } from "@/lib/public-apps";
+import { normaliseBrandImage } from "@/lib/brand-image";
 import {
   brandDefaults,
   brandStyle,
@@ -117,6 +118,7 @@ function ExperienceStudioPage() {
   const deliveryLink = usePublishedDeliveryLink(branchId);
   const [section, setSection] = useState<SectionKey>("overview");
   const [device, setDevice] = useState<"phone" | "tablet" | "desktop">("phone");
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   useEffect(() => {
     if (!branchId && branches.data?.length) setBranchId(branches.data[0]!.id);
@@ -446,6 +448,36 @@ function ExperienceStudioPage() {
                         value={draft.media.logo_url ?? ""}
                         onChange={(e) => patch({ media: { ...draft.media, logo_url: e.target.value } })}
                       />
+                      <Label htmlFor="experience-logo-file">Upload logo</Label>
+                      <Input
+                        id="experience-logo-file"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={!canEdit || uploadingLogo || save.isPending}
+                        onChange={async (event) => {
+                          const file = event.currentTarget.files?.[0];
+                          const propertyId = draft.branch_id;
+                          event.currentTarget.value = "";
+                          if (!file) return;
+                          if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+                            toast.error("Choose a PNG, JPEG, or WebP logo.");
+                            return;
+                          }
+                          setUploadingLogo(true);
+                          try {
+                            const logoUrl = await normaliseBrandImage(file);
+                            setDraft((current) => current?.branch_id === propertyId
+                              ? { ...current, media: { ...current.media, logo_url: logoUrl } }
+                              : current);
+                            setDirty(true);
+                          } catch {
+                            toast.error("The logo could not be prepared. Try a smaller image.");
+                          } finally {
+                            setUploadingLogo(false);
+                          }
+                        }}
+                      />
+                      <p className="text-xs text-muted-foreground">Use a direct image address or upload the logo file, then save the property.</p>
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="hero">Cover photograph address</Label>

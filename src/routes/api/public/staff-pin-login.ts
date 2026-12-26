@@ -100,10 +100,6 @@ export async function handleStaffPinPost(request: Request, runtime: Record<strin
           );
         }
 
-        const controller = new AbortController();
-
-        const timeout = setTimeout(() => controller.abort(), 15_000);
-
         let upstream: Response;
 
         try {
@@ -117,7 +113,7 @@ export async function handleStaffPinPost(request: Request, runtime: Record<strin
             body: JSON.stringify({ pin }),
             // Do not carry a device credential/PIN to a redirect target.
             redirect: "manual",
-            signal: controller.signal,
+            signal: AbortSignal.timeout(15_000),
           });
         } catch (error) {
           console.error("[staff-pin-login] edge_request_failed", {
@@ -131,8 +127,6 @@ export async function handleStaffPinPost(request: Request, runtime: Record<strin
             },
             502,
           );
-        } finally {
-          clearTimeout(timeout);
         }
 
         if (upstream.status >= 300 && upstream.status < 400) {

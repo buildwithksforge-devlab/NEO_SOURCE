@@ -18,7 +18,7 @@ import { GuestRowsSkeleton } from "@/components/public/GuestSkeleton";
 import { Input } from "@/components/ui/input";
 import { GUEST_CARD_WIDTHS } from "@/lib/responsive-image";
 import { brandFallback, buttonRadius } from "@/lib/public-apps";
-import { money, usePublicMenu, usePublishedDeliveryForGuest } from "@/lib/public-delivery";
+import { money, usePublicMenuCatalogue, usePublishedDeliveryForGuest } from "@/lib/public-delivery";
 import { useGuestScreenView } from "@/lib/guest-app";
 import { useCustomerSession } from "@/lib/public-session";
 import { useGuestActiveStay, useGuestFavourites, useToggleFavourite, useTransportProducts } from "@/lib/guest-ordering";
@@ -109,11 +109,11 @@ function ExplorePage() {
   const { section } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { user, loading } = useCustomerSession();
-  const profile = useGuestProfile(ws.organization_id, user?.id, ws.branch_id);
-  const activeStay = useGuestActiveStay(ws.organization_id, ws.branch_id, user?.id);
+  const tab = section ?? "rooms";
+  const profile = useGuestProfile(ws.organization_id, tab === "dining" || tab === "services" ? user?.id : undefined, ws.branch_id);
+  const activeStay = useGuestActiveStay(ws.organization_id, ws.branch_id, tab === "dining" ? user?.id : undefined);
   const customerId = profile.data?.["id"] as string | undefined;
 
-  const tab = section ?? "rooms";
   const delivery = usePublishedDeliveryForGuest(ws.organization_id, ws.branch_id, hotelSlug, tab === "dining");
   const [category, setCategory] = useState<string | null>(null);
   const [dishSearch, setDishSearch] = useState("");
@@ -121,7 +121,7 @@ function ExplorePage() {
   const publicRooms = useQuery({
     queryKey: ["public-rooms", hotelSlug],
     queryFn: () => fetchPublicPropertyRooms(hotelSlug),
-    enabled: tab === "rooms",
+    enabled: tab === "rooms" && !user,
     staleTime: 60_000,
   });
   const primary = ws.primary_color || brandFallback.primary;
@@ -143,9 +143,9 @@ function ExplorePage() {
     tab === "rooms" && Boolean(user),
   );
 
-  const roomMenu = usePublicMenu(ws.organization_id, ws.branch_id, "room-service", tab === "dining");
-  const collectionMenu = usePublicMenu(ws.organization_id, ws.branch_id, "pickup", tab === "dining");
-  const deliveryMenu = usePublicMenu(ws.organization_id, ws.branch_id, "delivery", tab === "dining");
+  const roomMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "room-service", tab === "dining");
+  const collectionMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "pickup", tab === "dining");
+  const deliveryMenu = usePublicMenuCatalogue(ws.organization_id, ws.branch_id, "delivery", tab === "dining");
   const catalogues = [roomMenu, collectionMenu, deliveryMenu];
   const menuPending = catalogues.some((menu) => menu.isLoading);
   const menuFailed = catalogues.some((menu) => menu.isError);
@@ -155,18 +155,18 @@ function ExplorePage() {
   const deliveryAvailable = sellable(deliveryMenu.data);
   const collectionAvailable = sellable(collectionMenu.data);
   const roomAvailable = sellable(roomMenu.data);
-  const favourites = useGuestFavourites(ws.organization_id, customerId);
+  const favourites = useGuestFavourites(ws.organization_id, tab === "dining" ? customerId : undefined);
   const toggleFavourite = useToggleFavourite(ws.organization_id, customerId);
   const favouriteByItem = new Map(
     (favourites.data ?? []).map((row) => [String(row["menu_item_id"]), String(row["id"])]),
   );
 
   // Both of these lists are released by the hotel to signed-in guests only.
-  const laundry = useLaundryOffering(ws.organization_id, user ? ws.branch_id : null);
+  const laundry = useLaundryOffering(ws.organization_id, tab === "services" && user ? ws.branch_id : null);
   const transport = useTransportProducts(ws.organization_id, ws.branch_id, tab === "services" && Boolean(customerId));
 
   // Experiences are published marketing content: readable before sign-in.
-  const experiences = usePublicExperiences(ws.branch_id ?? undefined);
+  const experiences = usePublicExperiences(tab === "experiences" ? ws.branch_id ?? undefined : undefined);
 
   const categoryOf = (item: Record<string, unknown>) => (item["menu_categories"] as { name?: string } | null)?.name ?? "Menu";
   const categories = [...new Set(dishes.map(categoryOf))];

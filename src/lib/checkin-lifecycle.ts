@@ -36,6 +36,11 @@ export function canCheckInReservationStatus(status: string): boolean {
   return CHECK_IN_ELIGIBLE_RESERVATION_STATUSES.some((eligible) => eligible === status);
 }
 
+/** Keep departure available for legacy in-house status spellings accepted by checkout SQL. */
+export function canCheckOutReservationStatus(status: string): boolean {
+  return ["checked-in", "checked_in", "in-house", "in_house"].includes(status.trim().toLowerCase());
+}
+
 /** What a revert must undo, so the reservation looks as it did before arrival. */
 export const REVERT_EFFECTS = [
   "folio_lines",

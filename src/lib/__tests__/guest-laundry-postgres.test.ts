@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 const read = (name: string) =>
   readFileSync(`supabase/migrations/${name}`, "utf8")
     .replace(/^\uFEFF/, "")
@@ -28,32 +29,41 @@ describe("guest laundry atomic intake and first folio posting", () => {
   let db: PGlite;
   beforeAll(async () => {
     db = new PGlite();
-    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE SCHEMA auth;
+    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT '${actor}'::uuid $$;
     CREATE FUNCTION current_org_id() RETURNS uuid LANGUAGE sql AS $$ SELECT '${org}'::uuid $$;
     CREATE FUNCTION has_permission(text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('neo.test_permission',true),'yes')<>'no' $$;
     CREATE FUNCTION has_permission(text,text,text) RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('neo.test_permission',true),'yes')<>'no' $$;
     CREATE FUNCTION is_org_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
     CREATE FUNCTION neo_branch_in_scope(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='${branch}'::uuid AND coalesce(current_setting('neo.test_scope',true),'yes')<>'no' $$;
+    CREATE FUNCTION in_my_branch_scope(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='${org}'::uuid AND $2='${branch}'::uuid AND coalesce(current_setting('neo.test_scope',true),'yes')<>'no' $$;
     CREATE FUNCTION neo_system_posting() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('neo.system_posting',true),'off')='on' $$;
     CREATE SEQUENCE document_seq;
     CREATE FUNCTION next_document_number(text) RETURNS text LANGUAGE sql AS $$ SELECT 'LN-'||nextval('document_seq') $$;
     CREATE FUNCTION neo_fact_currency(uuid,uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'KES'::text $$;
     CREATE FUNCTION neo_canonical_posting_module(text) RETURNS text LANGUAGE sql AS $$ SELECT $1 $$;
     CREATE TABLE rooms(id uuid,organization_id uuid,branch_id uuid);
+    CREATE TABLE branches(id uuid,organization_id uuid,active boolean DEFAULT true,name text);
+    CREATE TABLE customers(id uuid,organization_id uuid,auth_user_id uuid,merged_into_id uuid,created_at timestamptz DEFAULT now());
+    CREATE TABLE neo_public_experience(organization_id uuid,branch_id uuid,services jsonb);
     CREATE TABLE reservations(id uuid,organization_id uuid,branch_id uuid,customer_id uuid);
+    CREATE TABLE neo_stay_verifications(id uuid,reservation_id uuid,auth_user_id uuid,revoked_at timestamptz);
     CREATE TABLE stays(id uuid,organization_id uuid,branch_id uuid,room_id uuid,reservation_id uuid,customer_id uuid,status text,checked_out_at timestamptz);
-    CREATE TABLE folios(id uuid,organization_id uuid,branch_id uuid,reservation_id uuid,stay_id uuid,customer_id uuid,corporate_account_id uuid,
+    CREATE TABLE folios(id uuid DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,folio_number text,reservation_id uuid,stay_id uuid,customer_id uuid,corporate_account_id uuid,
+      group_booking_id uuid,parent_folio_id uuid,created_by uuid,
       folio_type text DEFAULT 'guest',status text DEFAULT 'open',currency text DEFAULT 'KES',created_at timestamptz DEFAULT now(),total_charges numeric DEFAULT 0,
       total_discounts numeric DEFAULT 0,total_taxes numeric DEFAULT 0,balance numeric DEFAULT 0,updated_at timestamptz);
     CREATE TABLE laundry_price_items(id uuid,organization_id uuid,branch_id uuid,name text,service_type text,normal_price numeric,express_price numeric,tax_rate numeric,active boolean DEFAULT true);
     CREATE TABLE guest_laundry_orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,laundry_number text,customer_id uuid,
       reservation_id uuid,folio_id uuid,room_id uuid,service_type text,express boolean,express_charge numeric,special_instructions text,status text DEFAULT 'requested',
+      source_channel text,requested_by_user uuid,handover_mode text,payment_intent text,resident boolean DEFAULT false,
+      intake_idempotency_key text,intake_request_hash text,
       created_by uuid,subtotal numeric DEFAULT 0,tax_amount numeric DEFAULT 0,total numeric DEFAULT 0,posting_status text DEFAULT 'unposted',folio_line_id uuid,
-      discrepancy_notes text,posted_at timestamptz,delivered_at timestamptz,delivery_confirmed_by text,collected_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz);
+      discrepancy_notes text,assignee_id uuid,posted_at timestamptz,delivered_at timestamptz,delivery_confirmed_by text,collected_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz);
     CREATE TABLE guest_laundry_items(id uuid DEFAULT gen_random_uuid(),organization_id uuid,order_id uuid REFERENCES guest_laundry_orders(id) ON DELETE CASCADE,
       price_item_id uuid,description text,service_type text,quantity numeric,unit_price numeric,tax_rate numeric,line_total numeric);
     CREATE TABLE laundry_batches(id uuid DEFAULT gen_random_uuid(),organization_id uuid,branch_id uuid,guest_order_id uuid,batch_kind text,status text,created_at timestamptz DEFAULT now());
+    CREATE TABLE guest_laundry_order_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_sequence bigint GENERATED ALWAYS AS IDENTITY UNIQUE,organization_id uuid,branch_id uuid,order_id uuid,event_type text,from_status text,to_status text,from_posting_status text,to_posting_status text,occurred_at timestamptz DEFAULT now(),actor_user_id uuid,source_channel text);
     CREATE TABLE audit_logs(id uuid DEFAULT gen_random_uuid(),organization_id uuid,user_id uuid,user_name text,action text,module text,record_id text,previous_value jsonb,new_value jsonb);
     CREATE FUNCTION log_audit_event(text,text,text,jsonb,jsonb,text,text,uuid,uuid,uuid,text,jsonb,text) RETURNS uuid LANGUAGE plpgsql AS $$
       DECLARE v_id uuid; BEGIN
@@ -110,20 +120,25 @@ describe("guest laundry atomic intake and first folio posting", () => {
       ),
     );
     await db.exec(read("20261106091200_laundry_delivery_actor_type.sql"));
+    await db.exec(fn("20260921112340_86645a5e-a79d-48dd-b43a-48411f273669.sql", "neo_guest_place_laundry_order", "plain"));
     await db.exec(`CREATE TRIGGER laundry_guard BEFORE INSERT OR UPDATE ON guest_laundry_orders FOR EACH ROW EXECUTE FUNCTION neo_laundry_completion_guard();
     CREATE TRIGGER laundry_autopost AFTER UPDATE OF status,total,folio_id ON guest_laundry_orders FOR EACH ROW EXECUTE FUNCTION neo_laundry_autopost_after_delivery();
     CREATE TRIGGER laundry_batch_sync AFTER INSERT OR UPDATE OF status ON laundry_batches FOR EACH ROW EXECUTE FUNCTION neo_sync_guest_laundry_from_batch();`);
+    await db.exec(read("20261223170000_guest_laundry_walkin_folio_identity.sql"));
   }, 60000);
   afterAll(async () => {
     await db?.close();
   });
   beforeEach(async () => {
-    await db.exec(`TRUNCATE guest_laundry_items,guest_laundry_orders,laundry_batches,folio_lines,finance_posting_receipts,audit_logs,rooms,reservations,stays,folios,laundry_price_items CASCADE;
+    await db.exec(`TRUNCATE guest_laundry_order_events,guest_laundry_items,guest_laundry_orders,laundry_batches,folio_lines,finance_posting_receipts,audit_logs,rooms,reservations,stays,folios,laundry_price_items CASCADE;
     SELECT set_config('neo.test_permission','yes',false),set_config('neo.test_scope','yes',false),set_config('neo.test_finance_failure','no',false),set_config('neo.test_audit_failure','no',false),set_config('neo.system_posting','off',false);
     INSERT INTO rooms VALUES('${room}','${org}','${branch}');
+    INSERT INTO branches VALUES('${branch}','${org}',true,'Test property');
+    INSERT INTO customers VALUES('${customer}','${org}','${actor}',NULL,now());
+    INSERT INTO neo_public_experience VALUES('${org}','${branch}', '{"laundry_resident":true,"laundry_public":true,"laundry_collection":true,"laundry_delivery":true}');
     INSERT INTO reservations VALUES('${reservation}','${org}','${branch}','${customer}');
     INSERT INTO stays VALUES('${stay}','${org}','${branch}','${room}','${reservation}','${customer}','in-house',NULL);
-    INSERT INTO folios(id,organization_id,branch_id,reservation_id,stay_id,customer_id) VALUES('${folio}','${org}','${branch}','${reservation}','${stay}','${customer}');
+    INSERT INTO folios(id,organization_id,branch_id,folio_number,reservation_id,stay_id,customer_id) VALUES('${folio}','${org}','${branch}','FOL-TEST','${reservation}','${stay}','${customer}');
     INSERT INTO laundry_price_items VALUES('${price}','${org}','${branch}','Shirt','wash-iron',100,150,16,true);`);
   });
   async function intake(
@@ -135,6 +150,18 @@ describe("guest laundry atomic intake and first folio posting", () => {
       await db.query<{ result: Record<string, unknown> }>(
         "SELECT neo_laundry_order_create($1,$2,$3::jsonb,$4,$5) AS result",
         [branch, room, JSON.stringify(items), key, express],
+      )
+    ).rows[0]!.result;
+  }
+  async function guestIntake(
+    key: string,
+    reservationId: string | null,
+    items: unknown = [{ price_item_id: price, quantity: 2 }],
+  ) {
+    return (
+      await db.query<{ result: Record<string, unknown> }>(
+        "SELECT neo_guest_place_laundry_order($1,$2,$3::jsonb,false,'drop_off',$4,NULL,'NEO_APP',$5) AS result",
+        [org, branch, JSON.stringify(items), reservationId, key],
       )
     ).rows[0]!.result;
   }
@@ -192,9 +219,14 @@ describe("guest laundry atomic intake and first folio posting", () => {
     const again = await intake();
     expect(again["order_id"]).toBe(first["order_id"]);
     expect(again["idempotent"]).toBe(true);
+    if (workflowBurstEnabled) {
+      await runWorkflowBurst("guest laundry intake replay", async () => {
+        expect(await intake()).toMatchObject({ order_id: first["order_id"], idempotent: true });
+      });
+    }
     expect(await count("guest_laundry_orders")).toBe(1);
     expect(await count("audit_logs")).toBe(1);
-  });
+  }, workflowBurstEnabled ? workflowBurstTimeoutMs : undefined);
   it("uses a fresh identity for a separate identical business order", async () => {
     expect((await intake("fresh-1"))["order_id"]).not.toBe((await intake("fresh-2"))["order_id"]);
   });
@@ -241,6 +273,77 @@ describe("guest laundry atomic intake and first folio posting", () => {
   it("accepts both active-stay vocabularies used by the existing check-in paths", async () => {
     await db.exec("UPDATE stays SET status='checked-in'");
     expect((await intake())["ok"]).toBe(true);
+  });
+  it("creates a linked walk-in service folio and reuses it on an identical retry", async () => {
+    const first = await guestIntake("walk-in-1", null);
+    expect(first).toMatchObject({ ok: true, resident: false, payment_intent: "pay_on_collection" });
+    expect(first["folio_number"]).toBeTruthy();
+    const orderId = String(first["order_id"]);
+    const saved = await order(orderId);
+    expect(saved["reservation_id"]).toBeNull();
+    expect(saved["folio_id"]).toBe(first["folio_id"]);
+    const again = await guestIntake("walk-in-1", null);
+    expect(again).toMatchObject({ ok: true, idempotent: true, order_id: orderId, folio_id: first["folio_id"] });
+    expect(await count("guest_laundry_orders")).toBe(1);
+    expect(await count("guest_laundry_items")).toBe(1);
+  });
+  it("posts a walk-in Laundry service to its own folio exactly once at delivery", async () => {
+    const result = await guestIntake("walk-in-post-1", null);
+    const orderId = String(result["order_id"]);
+    expect(await db.query("SELECT id FROM folios WHERE id=$1 AND organization_id=$2 AND branch_id=$3", [result["folio_id"], org, branch])).toMatchObject({ rows: [{ id: result["folio_id"] }] });
+    expect((await order(orderId))["folio_id"]).toBe(result["folio_id"]);
+    await ready(orderId);
+    expect((await deliver(orderId))["ok"]).toBe(true);
+    const saved = await order(orderId);
+    expect(saved["posting_status"], String(saved["discrepancy_notes"])).toBe("posted");
+    const lines = await db.query<Record<string, unknown>>(
+      "SELECT folio_id,source_module,source_record_uuid,revenue_centre,net_amount FROM folio_lines WHERE source_record_uuid=$1",
+      [orderId],
+    );
+    expect(lines.rows).toHaveLength(1);
+    expect(lines.rows[0]).toMatchObject({
+      folio_id: result["folio_id"],
+      source_module: "laundry",
+      source_record_uuid: orderId,
+      revenue_centre: "laundry",
+    });
+    expect(Number(lines.rows[0]?.["net_amount"])).toBe(232);
+    const folioBalance = await db.query<{ balance: number }>("SELECT balance FROM folios WHERE id=$1", [result["folio_id"]]);
+    expect(Number(folioBalance.rows[0]?.balance)).toBe(232);
+    const receipt = await db.query<Record<string, unknown>>(
+      "SELECT status,amount FROM finance_posting_receipts WHERE source_module='laundry' AND source_id=$1",
+      [orderId],
+    );
+    expect(receipt.rows).toHaveLength(1);
+    expect(receipt.rows[0]?.["status"]).toBe("posted");
+    expect(Number(receipt.rows[0]?.["amount"])).toBe(232);
+    await db.query("SELECT laundry_post_charge($1)", [orderId]);
+    expect(await count("folio_lines")).toBe(1);
+  });
+  it("keeps an append-only customer-safe service timeline through processing, handover and posting", async () => {
+    const result = await guestIntake("walk-in-history", null);
+    const orderId = String(result["order_id"]);
+    expect(await count("guest_laundry_order_events")).toBe(1);
+    expect((await db.query("SELECT event_type,to_status,to_posting_status FROM guest_laundry_order_events WHERE order_id=$1", [orderId])).rows[0])
+      .toMatchObject({ event_type: "order_placed", to_status: "requested", to_posting_status: "unposted" });
+    await ready(orderId);
+    await deliver(orderId);
+    const events = await db.query<Record<string, unknown>>(
+      "SELECT event_type,to_status,to_posting_status FROM guest_laundry_order_events WHERE order_id=$1 ORDER BY event_sequence",
+      [orderId],
+    );
+    expect(events.rows.some((row) => row["to_status"] === "delivered")).toBe(true);
+    expect(events.rows.some((row) => row["event_type"] === "posting_changed" && row["to_posting_status"] === "posted")).toBe(true);
+  });
+  it("uses the exact active stay folio for resident service, not another property or stay folio", async () => {
+    const result = await guestIntake("resident-1", reservation);
+    expect(result).toMatchObject({ ok: true, resident: true, payment_intent: "charge_to_room", folio_id: folio, folio_number: "FOL-TEST" });
+    expect((await order(result["order_id"]))["reservation_id"]).toBe(reservation);
+  });
+  it("refuses to route a resident laundry charge into a company or group-linked folio", async () => {
+    await db.exec("UPDATE folios SET corporate_account_id=gen_random_uuid()");
+    await expect(guestIntake("corporate-1", reservation)).rejects.toThrow("exactly one open guest folio");
+    expect(await count("guest_laundry_orders")).toBe(0);
   });
   it("blocks a foreign-currency folio rather than silently using property prices", async () => {
     await db.exec("UPDATE folios SET currency='USD'");

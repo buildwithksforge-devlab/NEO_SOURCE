@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { Download } from "lucide-react";
+import { productIdentity } from "@/lib/product-identity";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -152,7 +153,7 @@ export function AppInstallationProvider({ children }: { children: ReactNode }) {
       setMessage(
         choice.outcome === "accepted"
           ? "Installation requested. Finish the browser’s installation steps."
-          : "Installation was cancelled. You can continue using NEØ in this browser.",
+          : `Installation was cancelled. You can continue using ${productIdentity.name} in this browser.`,
       );
       setPrompt(null);
       delete window.__neoInstallPrompt;
@@ -186,9 +187,9 @@ export function AppInstallationProvider({ children }: { children: ReactNode }) {
       >
         <DialogContent className="max-h-[90dvh] overflow-hidden">
           <DialogHeader>
-            <DialogTitle>Install NEØ</DialogTitle>
+            <DialogTitle>Install {productIdentity.name}</DialogTitle>
             <DialogDescription>
-              Open NEØ from your home screen, dock or desktop. The installed web app uses the
+              Open {productIdentity.name} from your home screen, dock or desktop. The installed web app uses the
               current version deployed on this website.
             </DialogDescription>
           </DialogHeader>

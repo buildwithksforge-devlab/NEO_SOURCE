@@ -85,7 +85,7 @@ function BarQueuePage() {
       <PageHeader
         eyebrow="Bar Department"
         title="Bar Order Queue"
-        description="Drinks flow New → Accepted → Preparing → Ready → Served. Once an attendant accepts an order it belongs to them until it is served or a manager reassigns it."
+        description="Accept, prepare and serve beverage orders. A ticket stays with its attendant until served or reassigned."
         actions={
           <Select value={scope} onValueChange={(v) => setScope(v as BarQueueScope)}>
             <SelectTrigger className="w-48">

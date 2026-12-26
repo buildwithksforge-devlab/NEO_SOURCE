@@ -20,9 +20,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { clearStoredAuthSession, supabase } from "@/integrations/supabase/client";
 import { forgetContext } from "@/lib/continue-context";
 import { clearStaffPinSession, isStaffPinSession } from "@/lib/staff-pin-login";
+import { withStartupDeadline } from "@/lib/startup-deadline";
 
 export type SessionExitOptions = {
   /** Where the person lands afterwards. Public surfaces only. */
@@ -43,17 +44,18 @@ export async function neoSignOut(
     options.to ?? (options.reauthenticate ? "/auth" : pinSession ? "/auth?mode=pin" : "/");
 
   if (queryClient) {
-    await queryClient.cancelQueries().catch(() => undefined);
+    void queryClient.cancelQueries().catch(() => undefined);
     queryClient.clear();
   }
   forgetContext();
   clearStaffPinSession();
 
   try {
-    if (options.scope === "local") await supabase.auth.signOut({ scope: "local" });
-    else await supabase.auth.signOut();
+    const { error } = await withStartupDeadline(supabase.auth.signOut({ scope: "local" }), 5_000);
+    if (error) throw error;
   } catch {
-    /* A failed network sign-out must still clear this device. */
+    void supabase.auth.stopAutoRefresh();
+    await withStartupDeadline(clearStoredAuthSession(), 2_000).catch(() => undefined);
   }
   try {
     // A full document replace guarantees no component keeps a stale

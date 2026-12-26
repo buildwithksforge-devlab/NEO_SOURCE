@@ -21,6 +21,8 @@ type FieldInput = {
   meaning: string;
   example?: string;
   aliases?: string[];
+  minValue?: number;
+  minExclusive?: boolean;
   enumValues?: string[];
   relationship?: RelationshipTarget;
   generatable?: boolean;
@@ -34,6 +36,8 @@ const f = (input: FieldInput): DomainField => ({
   meaning: input.meaning,
   example: input.example ?? "—",
   aliases: input.aliases ?? [],
+  ...(input.minValue !== undefined ? { minValue: input.minValue } : {}),
+  ...(input.minExclusive ? { minExclusive: true } : {}),
   ...(input.enumValues ? { enumValues: input.enumValues } : {}),
   ...(input.relationship ? { relationship: input.relationship } : {}),
   ...(input.generatable ? { generatable: true } : {}),
@@ -871,8 +875,8 @@ export const EXTRA_DOMAINS: OnboardingDomain[] = [
       EXISTING_STOCK_ITEM,
       f({ key: "store", label: "Destination store", requirement: "required", relationship: "store",
         meaning: "Choose the exact Main Store or departmental store holding this stock.", aliases: ["store", "location", "warehouse"] }),
-      f({ key: "quantity", label: "Opening quantity", requirement: "required", format: "money",
-        meaning: "Physical stock on hand for this row.", aliases: ["quantity", "qty", "opening quantity"] }),
+      f({ key: "quantity", label: "Opening quantity", requirement: "required", format: "money", minValue: 0, minExclusive: true,
+        meaning: "Physical stock on hand for this row; must be greater than zero.", aliases: ["quantity", "qty", "opening quantity"] }),
       f({ key: "unit", label: "Unit", requirement: "required",
         meaning: "Unit used for both quantity and unit cost.", aliases: ["unit", "uom", "stock unit"] }),
       f({ key: "unit_cost", label: "Unit cost", requirement: "required", format: "money",

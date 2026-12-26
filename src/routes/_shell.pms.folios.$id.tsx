@@ -64,6 +64,8 @@ import {
 import { deriveFolioIdentity, type FolioIdentity } from "@/lib/folio-identity";
 import { RecordBreadcrumbs, RelatedRecords } from "@/components/common/RecordBreadcrumbs";
 import { useFolioProjection } from "@/lib/payment-lifecycle";
+import { ReceptionFolioPaymentActions } from "@/components/pms/ReservationActions";
+import { PermittedLink } from "@/components/common/PermittedLink";
 
 export const Route = createFileRoute("/_shell/pms/folios/$id")({
   head: () => ({
@@ -101,6 +103,7 @@ type LineRow = {
   net_amount: number;
   posting_date: string;
   source_module: string;
+  source_record_uuid?: string | null;
   status: string;
 };
 
@@ -108,7 +111,8 @@ function FolioDetailPage() {
   const { id } = Route.useParams();
   const folio = useFolio(id);
   const lines = useFolioLines(id);
-  const payments = useFolioPayments(id);
+  const [tab, setTab] = useState("charges");
+  const payments = useFolioPayments(id, tab === "payments");
   const closeFolio = useCloseFolio();
   const [charging, setCharging] = useState(false);
   const [transferLine, setTransferLine] = useState<LineRow | null>(null);
@@ -201,7 +205,7 @@ function FolioDetailPage() {
               </Button>
             ) : (
               <>
-                {Math.abs(Number(f?.["balance"] ?? 0)) <= 0.01 ? (
+                {proj && !projection.isError && Math.abs(outstanding) <= 0.005 ? (
                   <Button
                     variant="outline"
                     disabled={closeFolio.isPending}
@@ -215,6 +219,15 @@ function FolioDetailPage() {
                     {closeFolio.isPending ? "Closing…" : "Close folio"}
                   </Button>
                 ) : null}
+                {f && proj && !projection.isError && ["open", "under-review"].includes(String(f["status"])) && (
+                  <ReceptionFolioPaymentActions
+                    folioId={id}
+                    folioNumber={String(f["folio_number"] ?? "") || undefined}
+                    branchId={String(f["branch_id"] ?? "") || null}
+                    balance={outstanding}
+                    currency={currency}
+                  />
+                )}
                 <Button onClick={() => setCharging(true)}>Post charge</Button>
               </>
             )}
@@ -306,7 +319,7 @@ function FolioDetailPage() {
               </div>
             </SectionCard>
 
-            <Tabs defaultValue="charges">
+            <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
                 <TabsTrigger value="charges">Charges</TabsTrigger>
                 <TabsTrigger value="payments">Payments & deposits</TabsTrigger>
@@ -371,13 +384,21 @@ function FolioDetailPage() {
                                 {titleCase(l.category)}
                               </TableCell>
                               <TableCell className="whitespace-nowrap font-mono text-xs">
-                                {l.source_module || "manual"}
+                                {["pos", "pos_order"].includes(l.source_module) && l.source_record_uuid ? (
+                                  <PermittedLink to="/pos/orders/$id" params={{ id: l.source_record_uuid }} className="underline">
+                                    POS order
+                                  </PermittedLink>
+                                ) : l.source_module === "guest_requests" && l.source_record_uuid ? (
+                                  <PermittedLink to="/pms/requests" search={{ request: l.source_record_uuid }} className="underline">
+                                    Guest request
+                                  </PermittedLink>
+                                ) : titleCase(l.source_module || "manual")}
                               </TableCell>
                               <TableCell className="text-right">
                                 <Atomic>{l.quantity}</Atomic>
                               </TableCell>
                               <TableCell className="text-right font-medium">
-                                <Atomic>{money(l.gross_amount, currency)}</Atomic>
+                                <Atomic>{money(l.net_amount, currency)}</Atomic>
                               </TableCell>
                               <TableCell className="text-right">
                                 {closed || Number(l.gross_amount ?? 0) < 0 ? null : (
@@ -402,6 +423,11 @@ function FolioDetailPage() {
                 <SectionCard
                   title="Payments, deposits and refunds"
                   description="Settlement records linked to this folio. Confirmed payments are reversed by credit note, never edited."
+                  actions={
+                    <Button size="sm" variant="outline" disabled={payments.isFetching} onClick={() => void payments.refetch()}>
+                      Refresh payments
+                    </Button>
+                  }
                 >
                   <QueryState
                     isLoading={payments.isLoading}

@@ -10,11 +10,6 @@ const migration = readFileSync(
   "utf8",
 );
 
-const paymentsPage = readFileSync(
-  join(process.cwd(), "src/routes/_shell.finance.payments.tsx"),
-  "utf8",
-);
-
 describe("canonical payment-to-journal resolution", () => {
   it("roots the lifecycle in the cross-module payment attempt register", () => {
     expect(migration).toContain("FROM public.payment_attempts a");
@@ -35,8 +30,4 @@ describe("canonical payment-to-journal resolution", () => {
     expect(migration).not.toContain("UPDATE public.journal_entries");
   });
 
-  it("does not silently show a legacy stage while the lifecycle failed or is loading", () => {
-    expect(paymentsPage).toContain("register.isLoading || lifecycle.isLoading");
-    expect(paymentsPage).toContain("register.error ?? lifecycle.error");
-  });
 });

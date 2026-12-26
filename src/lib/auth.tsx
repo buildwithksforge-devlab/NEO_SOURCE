@@ -1,5 +1,6 @@
 import {clearChangedAccessViews} from "@/lib/view-access-cache";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { retryStartupRead, STAFF_READ_DEADLINE_MS, startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 import {
   createContext,
   useCallback,
@@ -10,24 +11,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { forgetContext } from "@/lib/continue-context";
+import { neoSignOut } from "@/lib/session-exit";
 import { toast } from "sonner";
-import {
-  clearStaffPinSession,
-  isStaffPinSession,
-} from "@/lib/staff-pin-login";
+import { isStaffPinSession } from "@/lib/staff-pin-login";
 import { clearPendingActions, replayPendingActions } from "@/lib/retry-after-reauth";
 import { recoverMyWorkspace } from "@/lib/workspace-provisioning";
-import {
-  isPermissionDeniedError,
-  recordRpcMetric,
-  resolveExecutingRole,
-  REAUTH_MESSAGE,
-} from "@/lib/rpc-telemetry";
+import { REAUTH_MESSAGE } from "@/lib/rpc-telemetry";
 import {
   addGrant,
   canExactlyFromPermissions,
@@ -170,9 +163,7 @@ const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
  * screen, and never be signed out by the operator idle policy.
  */
 const PUBLIC_SURFACE_PREFIXES = ["/guest/", "/delivery/", "/rider"];
-function onPublicSurface() {
-  if (typeof window === "undefined") return false;
-  const path = window.location.pathname;
+function onPublicSurface(path = typeof window !== "undefined" ? window.location.pathname : "") {
   if (path === "/station-screen") return true; // Restricted bearer-token device; no staff workspace.
   return PUBLIC_SURFACE_PREFIXES.some((p) => path === p.replace(/\/$/, "") || path.startsWith(p));
 }
@@ -184,6 +175,7 @@ const TENANT_CACHE_PREFIXES = ["neo.tenant", "neo.branch", "neo.brand", "neo.wor
 
 type EffectiveAccess = {
   user_id: string | null;
+  profile_id?: string | null;
   account_type: string | null;
   account_status: string | null;
   organization_id: string | null;
@@ -209,9 +201,14 @@ type EffectiveAccess = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const publicSurface = useRouterState({
+    select: (state) => onPublicSurface(state.location.pathname)
+      && !state.matches.some((match) => match.routeId === "/_shell"),
+  });
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [confirmedOrganizationId, setConfirmedOrganizationId] = useState<string | null>(null);
   const [roleNames, setRoleNames] = useState<string[]>([]);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
@@ -226,15 +223,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const bootstrapped = useRef(false);
   const permissionVersion = useRef<string | null>(null);
   const activeUserId = useRef<string | null>(null);
+  const exiting = useRef(false);
+  const wasPublicSurface = useRef(publicSurface);
   /** One in-flight account resolution per user, shared by concurrent callers. */
   const inflightContext = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   /** The user whose sign-in stamp has already been written in this tab. */
   const stampedFor = useRef<string | null>(null);
+  const profileWriteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
 
   /** Wipe every trace of the previous account before another one is resolved. */
   const clearWorkspaceState = useCallback(() => {
     setProfile(null);
+    setConfirmedOrganizationId(null);
     setRoleNames([]);
     setPermissions(new Set());
     setIsAdmin(false);
@@ -244,6 +245,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCanRecoverWorkspace(false);
     setPhaseDetail(null);
     permissionVersion.current = null;
+    bootstrapped.current = false;
+    clearTimeout(profileWriteTimer.current);
+    resetPermissionFingerprint();
+    inflightContext.current = null;
+    stampedFor.current = null;
+    clearAccessCache();
     try {
       supabase.removeAllChannels();
     } catch {
@@ -257,10 +264,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (TENANT_CACHE_PREFIXES.some((p) => key.startsWith(p))) window.localStorage.removeItem(key);
       }
       window.sessionStorage.clear();
-      resetPermissionFingerprint();
-      inflightContext.current = null;
-      stampedFor.current = null;
-      clearAccessCache();
 
 
     } catch {
@@ -296,6 +299,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       individualDenials: (a.individual_denials ?? []).length,
     });
     setAccessLoaded(true);
+    setConfirmedOrganizationId(a.organization_id);
     permissionVersion.current = a.access_version ?? null;
     setCanRecoverWorkspace(Boolean(a.recoverable));
 
@@ -346,41 +350,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * the full resolver — and still cannot run one moment on stale authority.
    */
   const loadAccess = useCallback(
-    async (roleIdsFallback: string[], userId?: string | null) => {
-      // Session guard: `my_permission_version` and `my_effective_access` are
-      // authenticated routines. Dispatching them anonymously produces a
-      // "permission denied for function" in the database log and an empty
-      // workspace in the browser, so the anonymous case is refused here and
-      // reported as what it is — a session that must be re-established.
-      const executingRole = await resolveExecutingRole();
-      if (executingRole !== "authenticated") {
-        recordRpcMetric({
-          rpc: "my_effective_access",
-          required: "authenticated",
-          role: executingRole,
-          outcome: "auth_required",
-          durationMs: 0,
-          code: "no_session",
-          message: "Access resolution attempted without an authenticated session.",
-          at: Date.now(),
-        });
-        setPermissionsLoaded(true);
-        setAccessLoaded(true);
-        setPhase("reauth-required");
-        setPhaseDetail(REAUTH_MESSAGE);
-        return;
-      }
-
-      let servedFromCache = false;
+    async (
+      userId?: string | null,
+      publishAccess = applyAccess,
+    ) => {
+      const stillSignedIn = () => !userId || activeUserId.current === userId;
       if (userId) {
         const cached = readCachedAccess<EffectiveAccess>(userId);
-        if (cached) {
-          applyAccess(cached.payload);
-          servedFromCache = true;
-          perfMark("access:cache-hit");
+        if (cached?.version) {
           // Revalidate cheaply; only re-resolve when authority actually changed.
-          const { value: version, error: versionError } = await readPermissionFingerprint();
+          const { value: version, error: versionError } = await withStartupDeadline(
+            readPermissionFingerprint(), 1_500,
+          ).catch(() => ({ value: null, error: true }));
+          if (!stillSignedIn()) return;
           if (!versionError && version === cached.version) {
+            publishAccess(cached.payload);
+            perfMark("access:cache-hit");
             perfMark("access:revalidated");
             return;
           }
@@ -388,61 +373,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      if (!servedFromCache) setPhase("resolving-access");
+      setPhase("resolving-access");
       perfMark("access:fetch-start");
-      const startedAt = Date.now();
-      const { data, error } = await guardedRpc(supabase, "my_effective_access");
-      recordRpcMetric({
-        rpc: "my_effective_access",
-        required: "authenticated",
-        role: executingRole,
-        outcome: error ? (isPermissionDeniedError(error) ? "permission_denied" : "error") : "ok",
-        durationMs: Date.now() - startedAt,
-        code: error?.code ?? null,
-        message: error?.message ?? null,
-        at: startedAt,
-      });
-
+      const { data, error } = await retryStartupRead((signal) =>
+        withStartupDeadline(guardedRpc(
+          supabase, "my_effective_access", undefined, undefined, undefined, signal,
+        ), STAFF_READ_DEADLINE_MS + 1_000),
+      );
+      if (!stillSignedIn()) return;
       if (error || !data) {
-        // A permission denial is not a transient failure and must not be
-        // masked by the raw-role fallback: the only honest remedy is a fresh
-        // sign-in, so say so instead of opening a half-empty workspace.
-        if (isPermissionDeniedError(error)) {
-          setPermissionsLoaded(true);
-          setAccessLoaded(true);
+        // A database error can occur with a valid session. Keep the account
+        // signed in and let the user retry the authoritative read in place.
+        const sessionResult = error?.code === "no_session"
+          ? await withStartupDeadline(supabase.auth.getSession(), STAFF_READ_DEADLINE_MS).catch(() => null)
+          : null;
+        if (!stillSignedIn()) return;
+        if (sessionResult && !sessionResult.error && !sessionResult.data.session) {
           setPhase("reauth-required");
           setPhaseDetail(REAUTH_MESSAGE);
           return;
         }
-        // Degrade gracefully rather than locking every screen: fall back to the
-        // raw role grants, and say plainly that access could not be confirmed.
-        if (servedFromCache) return;
-        if (roleIdsFallback.length) {
-          const { data: perms } = await supabase
-            .from("role_permissions")
-            .select("permissions(module, feature, action)")
-            .in("role_id", roleIdsFallback);
-          const set = new Set<string>();
-          for (const row of perms ?? []) {
-            const p = (
-              row as unknown as {
-                permissions: { module: string; feature: string | null; action: string } | null;
-              }
-            ).permissions;
-            if (p) addGrant(set, p.module, p.feature, p.action);
-          }
-          setPermissions(set);
-        }
-        setPermissionsLoaded(true);
-        setAccessLoaded(true);
+        setPermissions(new Set());
+        setPermissionsLoaded(false);
+        setAccessLoaded(false);
+        setIsAdmin(false);
         setPhase("error");
-        setPhaseDetail(error?.message ?? "Access could not be confirmed.");
+        setPhaseDetail("The workspace could not check your permissions. Try again using this session.");
         return;
       }
 
 
       const a = data as unknown as EffectiveAccess;
-      applyAccess(a);
+      publishAccess(a);
       if (userId) writeCachedAccess(userId, a.access_version ?? null, a);
     },
     [applyAccess],
@@ -462,15 +424,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       //
       // The profile read and the access contract are independent, so they are
       // resolved together rather than one after the other.
-      const [{ data: prof }] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", activeUser.id).maybeSingle(),
-        loadAccess([], activeUser.id),
+      let resolvedAccess: EffectiveAccess | undefined;
+      const [{ data: prof, error: profileError }] = await Promise.all([
+        retryStartupRead((signal) =>
+          withStartupDeadline(supabase.from("profiles")
+            .select("id,organization_id,active_organization_id,full_name,staff_id,email,phone,avatar_url,branch_id,department_id,job_title,employment_status,account_status,must_change_password,last_login_at,created_at,updated_at")
+            .eq("id", activeUser.id)
+            .abortSignal(signal).maybeSingle(), STAFF_READ_DEADLINE_MS + 1_000),
+        ),
+        loadAccess(activeUser.id, (result) => { resolvedAccess = result; }),
       ]);
+      if (activeUserId.current !== activeUser.id) return;
+      if (profileError) {
+        // The effective-access resolver reads the staff record itself. A
+        // failed details query can be tolerated when that server response has
+        // positively verified this exact profile, workspace and staff grants.
+        const org = resolvedAccess?.organization_id;
+        if (org && resolvedAccess?.state === "ready"
+          && resolvedAccess.account_type === "staff" && resolvedAccess.user_id === activeUser.id
+          && resolvedAccess.profile_id === activeUser.id) {
+          const previousOrg = recallOrganizationId(activeUser.id);
+          if (previousOrg && previousOrg !== org) {
+            clearWorkspaceState();
+            writeCachedAccess(activeUser.id, resolvedAccess.access_version, resolvedAccess);
+          }
+          rememberOrganizationId(activeUser.id, org);
+          setProfile(null);
+          applyAccess(resolvedAccess);
+          return;
+        }
+        setPhase("error");
+        setPhaseDetail("Your staff profile could not be loaded. Try again to open your workspace.");
+        return;
+      }
       perfMark("login:profile-loaded");
 
       if (!prof && !bootstrapped.current) {
         bootstrapped.current = true;
-        const { data: link } = await guardedRpc(supabase, "neo_workspace_link_status");
+        const { data: link, error: linkError } = await guardedRpc(
+          supabase, "neo_workspace_link_status", undefined, undefined, undefined, startupReadSignal(),
+        );
+        if (activeUserId.current !== activeUser.id) return;
+        if (linkError) {
+          bootstrapped.current = false;
+          setPhase("error");
+          setPhaseDetail("Workspace setup status could not be checked. Try again.");
+          return;
+        }
         const status = (link ?? null) as {
           attempt_recorded?: boolean;
           recoverable?: boolean;
@@ -499,12 +499,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // from the previous organisation and must be discarded before the new
         // workspace renders anything.
         const previousOrg = recallOrganizationId(activeUser.id);
-        const nextOrg = resolved.organization_id ?? null;
+        const nextOrg = resolved.active_organization_id ?? resolved.organization_id ?? null;
         if (previousOrg !== undefined && previousOrg !== null && previousOrg !== nextOrg) {
           clearWorkspaceState();
+          if (resolvedAccess) writeCachedAccess(activeUser.id, resolvedAccess.access_version, resolvedAccess);
         }
         rememberOrganizationId(activeUser.id, nextOrg);
-        setProfile(resolved);
 
         const meta = (activeUser.user_metadata ?? {}) as Record<string, string>;
         const patch: Record<string, string> = {};
@@ -524,26 +524,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           stampedFor.current = activeUser.id;
           patch["last_login_at"] = new Date().toISOString();
         }
+        setProfile({ ...resolved, ...patch });
+        if (resolvedAccess) applyAccess(resolvedAccess);
 
-        // The workspace is already usable; the stamp is written in the
-        // background so it never delays the first screen.
+        // Spread profile writes across the first minute of a shift so they do
+        // not contend with concurrent sign-ins and interactive work.
         if (Object.keys(patch).length > 0) {
-          void supabase
-            .from("profiles")
-            .update(patch as never)
-            .eq("id", activeUser.id)
-            .select("*")
-            .maybeSingle()
-            .then(({ data: updated }) => {
-              if (updated) setProfile(updated as unknown as Profile);
-            });
+          clearTimeout(profileWriteTimer.current);
+          profileWriteTimer.current = setTimeout(() => {
+            if (activeUserId.current !== activeUser.id || exiting.current) return;
+            void supabase.from("profiles").update(patch as never).eq("id", activeUser.id)
+              .abortSignal(startupReadSignal()).then(() => {});
+          }, 15_000 + Math.random() * 45_000);
         }
       } else {
         setProfile(null);
       }
       perfMark("login:ready");
     },
-    [loadAccess, clearWorkspaceState],
+    [loadAccess, clearWorkspaceState, applyAccess],
   );
 
   /**
@@ -559,13 +558,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadContext = useCallback(
     (activeUser: User) => {
       // A guest or rider opening their own app is not a staff sign-in.
-      if (onPublicSurface()) {
+      if (wasPublicSurface.current) {
         setPhase("signed-out");
         return Promise.resolve();
       }
       const existing = inflightContext.current;
       if (existing && existing.userId === activeUser.id) return existing.promise;
-      const promise = runLoadContext(activeUser).finally(() => {
+      const promise = runLoadContext(activeUser).catch(() => {
+        if (activeUserId.current !== activeUser.id) return;
+        setPhase("error");
+        setPhaseDetail("Your account could not be loaded. Try again to open your workspace.");
+      }).finally(() => {
         if (inflightContext.current?.promise === promise) inflightContext.current = null;
       });
       inflightContext.current = { userId: activeUser.id, promise };
@@ -574,6 +577,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [runLoadContext],
   );
 
+  useEffect(() => {
+    const enteringStaff = wasPublicSurface.current && !publicSurface;
+    wasPublicSurface.current = publicSurface;
+    if (enteringStaff && session?.user && activeUserId.current === session.user.id) {
+      void loadContext(session.user);
+    }
+  }, [publicSurface, session, loadContext]);
+
 
   const refreshPermissions = useCallback(async () => {
     const { data: auth } = await supabase.auth.getUser();
@@ -581,30 +592,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Authority is being re-resolved deliberately: no shared fingerprint answer
     // may survive into the new contract.
     resetPermissionFingerprint();
-    const { data: roleRows } = await supabase
-      .from("user_roles")
-      .select("role_id")
-      .eq("user_id", auth.user.id);
-    await loadAccess(
-      (roleRows ?? []).map((r) => (r as { role_id: string }).role_id),
-      auth.user.id,
-    );
+    await loadAccess(auth.user.id);
   }, [loadAccess]);
 
 
 
   const refresh = useCallback(async () => {
-    const { data } = await supabase.auth.getSession();
-    setSession(data.session);
-    if (data.session?.user) {
-      activeUserId.current = data.session.user.id;
-      await loadContext(data.session.user);
-    } else {
-      activeUserId.current = null;
-      setPhase("signed-out");
+    if (exiting.current) return;
+    const userAtStart = activeUserId.current;
+    try {
+      const { data, error } = await withStartupDeadline(supabase.auth.getSession(), STAFF_READ_DEADLINE_MS);
+      if (exiting.current) return;
+      if (error) throw error;
+      const nextUserId = data.session?.user.id ?? null;
+      if (activeUserId.current !== userAtStart && activeUserId.current !== nextUserId) return;
+      if (activeUserId.current && activeUserId.current !== nextUserId) clearWorkspaceState();
+      activeUserId.current = nextUserId;
+      setSession(data.session);
+      if (data.session?.user) {
+        await loadContext(data.session.user);
+      } else {
+        setPhase("signed-out");
+      }
+    } catch {
+      if (exiting.current || activeUserId.current !== userAtStart) return;
+      setPhase("error");
+      setPhaseDetail("Your session could not be restored. Try again to open your workspace.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  }, [loadContext]);
+  }, [loadContext, clearWorkspaceState]);
 
   const recoverWorkspace = useCallback(async () => {
     setLoading(true);
@@ -629,13 +646,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (cancelled) return;
+      if (cancelled || exiting.current) return;
       setSession(nextSession);
       if (event === "SIGNED_OUT") {
         activeUserId.current = null;
         clearWorkspaceState();
         clearPendingActions();
         setPhase("signed-out");
+        setLoading(false);
         /**
          * A lapsed or unrefreshable session also arrives here. Without leaving
          * the workspace route the mounted screens keep refetching anonymously,
@@ -649,7 +667,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      if (event === "SIGNED_IN") {
+      if (event === "SIGNED_IN" && nextSession?.user.id !== activeUserId.current) {
         /**
          * An action refused because the session had lapsed is replayed here,
          * so an operator who signs in again does not have to rebuild the
@@ -662,14 +680,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, 0);
       }
       if (nextSession?.user) {
+        const sameAccount = activeUserId.current === nextSession.user.id;
+        if (sameAccount && (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED")) return;
         const switched = activeUserId.current !== null && activeUserId.current !== nextSession.user.id;
         if (switched) clearWorkspaceState();
-        if (event === "TOKEN_REFRESHED" && !switched) return;
         activeUserId.current = nextSession.user.id;
         setPhase("authenticating");
         // Defer async work out of the auth callback.
         setTimeout(() => {
-          void loadContext(nextSession.user).finally(() => setLoading(false));
+          if (!cancelled && activeUserId.current === nextSession.user.id) {
+            void loadContext(nextSession.user).finally(() => setLoading(false));
+          }
         }, 0);
       }
     });
@@ -681,21 +702,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [loadContext, refresh, clearWorkspaceState, navigate]);
 
-  const signOut = useCallback(async () => {
+  const endSession = useCallback(async (expired = false) => {
+    if (exiting.current) return;
+    exiting.current = true;
     const pinSession = isStaffPinSession();
-
-    setPhase("signed-out");
-    forgetContext();
-    await supabase.auth.signOut();
-    clearWorkspaceState();
-    clearStaffPinSession();
     activeUserId.current = null;
-
-    navigate({
-      href: pinSession ? "/auth?mode=pin" : "/auth",
-      replace: true,
+    setSession(null);
+    setPhase("signed-out");
+    clearWorkspaceState();
+    clearPendingActions();
+    await neoSignOut(queryClient, {
+      to: pinSession ? "/auth?mode=pin" : expired ? "/session-expired" : "/auth",
     });
-  }, [navigate, clearWorkspaceState]);
+  }, [queryClient, clearWorkspaceState]);
+
+  const signOut = useCallback(() => endSession(), [endSession]);
 
   // Automatic session timeout after inactivity.
   useEffect(() => {
@@ -703,20 +724,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout>;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        const pinSession = isStaffPinSession();
-
-        void supabase.auth.signOut().then(() => {
-          clearWorkspaceState();
-          clearStaffPinSession();
-
-          if (pinSession) {
-            window.location.replace("/auth?mode=pin");
-          } else {
-            navigate({ to: "/session-expired" });
-          }
-        });
-      }, IDLE_TIMEOUT_MS);
+      timer = setTimeout(() => void endSession(true), IDLE_TIMEOUT_MS);
     };
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
@@ -725,36 +733,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       events.forEach((e) => window.removeEventListener(e, reset));
     };
-  }, [session, navigate, clearWorkspaceState]);
+  }, [session, endSession]);
 
   // Permission changes made by an administrator must reach a live session
   // without a logout. A cheap fingerprint is polled and on tab focus; a full
   // reload only happens when that fingerprint actually changed.
+  const signedInUserId = session?.user.id;
   useEffect(() => {
-    if (!session || onPublicSurface()) return;
+    if (!signedInUserId || phase !== "ready" || publicSurface) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const check = async () => {
       if (cancelled || document.visibilityState === "hidden") return;
       const { value: next, error } = await readPermissionFingerprint();
       if (error || cancelled) return;
 
       if (permissionVersion.current !== null && next !== permissionVersion.current) {
-        await refreshPermissions();
+        // A change can come from a workspace switch on another device.
+        await refresh();
       } else {
         permissionVersion.current = next;
       }
     };
-    const timer = setInterval(() => void check(), PERMISSION_POLL_MS);
-    const onFocus = () => void check();
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void check().finally(() => { if (!cancelled) schedule(); });
+      }, PERMISSION_POLL_MS + Math.random() * 15_000);
+    };
+    schedule();
+    const onFocus = () => {
+      void check();
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [session, refreshPermissions]);
+  }, [signedInUserId, phase, publicSurface, refresh]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -767,7 +785,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // The group being worked in. A person with one membership is unaffected;
       // a multi-group member follows their selected workspace, exactly as the
       // database access rules resolve it.
-      organizationId: profile?.active_organization_id ?? profile?.organization_id ?? null,
+      organizationId: profile?.active_organization_id ?? profile?.organization_id ?? confirmedOrganizationId,
       roleNames,
       permissions,
       permissionsLoaded,
@@ -797,6 +815,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       phaseDetail,
       session,
       profile,
+      confirmedOrganizationId,
       roleNames,
       permissions,
       permissionsLoaded,

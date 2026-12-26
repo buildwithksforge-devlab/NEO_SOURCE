@@ -104,7 +104,7 @@ describe("header single-row containment", () => {
 describe("progressive disclosure by width", () => {
   it("phone (360-430): only high-attention utilities stay inline", () => {
     // AI + notifications carry no hidden-below-breakpoint class.
-    expect(topbar).toContain('<IconAction label="NEØ Intelligence" className="hidden text-primary sm:inline-flex">');
+    expect(topbar).toContain('label={`${productIdentity.name} Intelligence`} className="hidden text-primary sm:inline-flex"');
     expect(topbar).toContain('aria-label="Notifications"');
     // Tasks/approvals/bug/theme move into the overflow menu instead of vanishing.
     expect(topbar).toContain('<IconAction label="Tasks" className="hidden lg:inline-flex">');

@@ -54,6 +54,15 @@ describe("cashier collection rules", () => {
     expect(evaluateCollection({ ...base, amount: "abc" }).blocked).toBe(true);
   });
 
+  it.each(["abc", "Infinity", "4000.001"])("blocks invalid cash tender %s", (tendered) => {
+    expect(evaluateCollection({ ...base, tendered }).blocked).toBe(true);
+  });
+
+  it("blocks fractional cents on card and cash", () => {
+    expect(evaluateCollection({ ...base, amount: "100.001" }).blocked).toBe(true);
+    expect(evaluateCollection({ ...base, method: "card", amount: "100.001" }).blocked).toBe(true);
+  });
+
   it("blocks while a collection is already in flight", () => {
     expect(evaluateCollection({ ...base, pending: true }).blocked).toBe(true);
   });

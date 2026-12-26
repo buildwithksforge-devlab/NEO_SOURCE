@@ -12,7 +12,7 @@ import {
   useSendPartnerMessage,
   type PartnerThread,
 } from "@/lib/partner-messaging";
-import { fetchPropertyForVisitor, type PublicProperty } from "@/lib/front-door";
+import { fetchPublicProperty, fetchRelationshipProperty, type PublicProperty } from "@/lib/front-door";
 import { BrandMark, PoweredByNeo } from "@/components/public/PublicAppShell";
 import { brandFallback } from "@/lib/public-apps";
 import { normalizedHex, primaryInk } from "@/lib/public-palette";
@@ -110,12 +110,18 @@ function PartnerPortal() {
   const { user, loading: sessionLoading } = useCustomerSession();
 
 
-  const property = useQuery({
-    queryKey: ["neo-visitor-property", propertySlug, user?.id],
-    enabled: !sessionLoading,
-    queryFn: () => fetchPropertyForVisitor(propertySlug),
+  const publicProperty = useQuery({
+    queryKey: ["neo-public-property", propertySlug],
+    queryFn: () => fetchPublicProperty(propertySlug),
     staleTime: 60_000,
   });
+  const relationshipProperty = useQuery({
+    queryKey: ["neo-partner-relationship-property", propertySlug, user?.id],
+    enabled: publicProperty.isSuccess && !publicProperty.data && Boolean(user),
+    queryFn: () => fetchRelationshipProperty(propertySlug),
+    staleTime: 60_000,
+  });
+  const property = publicProperty.data || !user ? publicProperty : relationshipProperty;
 
   const branchId = property.data?.branch_id ?? null;
 
@@ -133,6 +139,7 @@ function PartnerPortal() {
 
   const relationships = context.data?.allowed ? context.data.relationships : [];
   const active = relationships.find((relationship) => relationship.id === selected)?.id ?? relationships[0]?.id ?? null;
+  const isSupplier = Boolean(relationships.find((relationship) => relationship.id === active)?.supplier_id);
   async function downloadOrder(number: string) {
     if (!branchId || !active || downloadingOrder) return;
     setDownloadingOrder(number);
@@ -149,7 +156,7 @@ function PartnerPortal() {
 
   const records = useQuery({
     queryKey: ["neo-partner-records", branchId, active, user?.id],
-    enabled: Boolean(branchId && active && user),
+    enabled: section !== "requests" && Boolean(branchId && active && user),
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_partner_records", {
         _branch: branchId,
@@ -160,7 +167,7 @@ function PartnerPortal() {
     },
   });
 
-  if (property.isLoading || sessionLoading || context.isLoading) {
+  if (publicProperty.isLoading || property.isLoading || sessionLoading || context.isLoading) {
     return (
       <Shell title="Partner portal">
         <div className="flex items-center gap-2 text-sm text-white/70">
@@ -170,13 +177,14 @@ function PartnerPortal() {
     );
   }
 
-  if (property.isError || context.isError) {
+  if (publicProperty.isError || property.isError || context.isError) {
     return (
       <Shell title={property.data?.property_name ?? "Partner portal"} property={property.data}>
         <Panel>
           <p role="alert" className="text-sm text-white/85">Partner access couldn’t be checked.</p>
           <button className="neo-commerce-primary mt-4" onClick={() => {
-            if (property.isError) void property.refetch();
+            if (publicProperty.isError) void publicProperty.refetch();
+            else if (property.isError) void property.refetch();
             if (context.isError) void context.refetch();
           }}>Retry</button>
         </Panel>
@@ -235,7 +243,7 @@ function PartnerPortal() {
   };
 
   return (
-    <Shell title={property.data.property_name} property={property.data} section={section} onSection={setSection} isSupplier={Boolean(relationships.find((rel) => rel.id === active)?.supplier_id)}>
+    <Shell title={property.data.property_name} property={property.data} section={section} onSection={setSection} isSupplier={isSupplier}>
       {section === "overview" ? (
         <section className="neo-partner-hero mt-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/12 text-white"><Handshake className="size-5" aria-hidden /></span>
@@ -272,24 +280,21 @@ function PartnerPortal() {
         </p>
       )}
 
-      {records.isLoading ? (
+      {section !== "requests" && (records.isLoading ? (
         <div role="status" className="flex items-center gap-2 text-sm text-white/70">
           <Loader2 className="size-4 animate-spin" /> Loading your records…
         </div>
       ) : records.isError || records.data?.allowed === false ? (
         <Panel>
           <p role="alert" className="text-sm text-white">
-            {records.isError ? "Your partner records could not load." : refusal[records.data?.reason ?? ""] ?? refusal["no_relationship"]}
+            {records.error?.message || refusal[records.data?.reason ?? ""] || "Your partner records couldn’t load."}
           </p>
           <button type="button" className="neo-commerce-primary mt-4" onClick={() => {
             void records.refetch();
             void context.refetch();
           }}>Try again</button>
         </Panel>
-      ) : null}
-      {records.error ? (
-        <Panel><p role="alert" className="text-sm text-white/80">Could not load this relationship: {records.error.message}</p></Panel>
-      ) : null}
+      ) : null)}
 
       {section === "overview" ? (
         <>
@@ -337,8 +342,8 @@ function PartnerPortal() {
             )}
         </>
       ) : null}
-      {section === "requests" && active && branchId && relationships.find((rel) => rel.id === active)?.supplier_id ? (
-        <SupplierRfqs branchId={branchId} relationshipId={active} />
+      {section === "requests" && active && branchId && user && isSupplier ? (
+        <SupplierRfqs key={`${user.id}:${branchId}:${active}`} branchId={branchId} relationshipId={active} userId={user.id} />
       ) : null}
       {data && section === "deliveries" ? (
         <PartnerRecordsList key={active} kind="deliveries" rows={data.deliveries ?? []} currency={currency} onAsk={askAbout} />
@@ -707,7 +712,8 @@ function Shell({
        <main className="mx-auto w-full max-w-4xl min-w-0 px-5 pb-20 pt-8">
          <div className="flex min-w-0 items-center gap-4">
            {property ? <BrandMark workspace={{ hotel_name: title, app_name: "Partner portal",
-             logo_url: property.media?.logo_url || property.logo_url, primary_color: primary, button_style: "rounded" }} /> : null}
+             logo_url: property.media?.logo_url || property.logo_url,
+             fallback_logo_url: property.fallback_logo_url || null, primary_color: primary, button_style: "rounded" }} /> : null}
            <Display className="min-w-0 break-words text-3xl sm:text-5xl">{title}</Display>
          </div>
         {section && onSection ? (

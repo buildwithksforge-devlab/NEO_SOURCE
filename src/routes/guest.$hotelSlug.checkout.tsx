@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CreditCard, Loader2, ShieldCheck } from "lucide-react";
 import { GuestScreen } from "@/components/public/GuestScreen";
@@ -10,22 +10,33 @@ import { money } from "@/lib/public-delivery";
 import { mpesaSupportsTotal } from "@/lib/mpesa-application-result";
 import { useGuestBill, useGuestFolioMpesaCheckout, useGuestPaymentAvailability } from "@/lib/guest-ordering";
 
-export const Route = createFileRoute("/guest/$hotelSlug/checkout")({ component: GuestCheckout });
+export const Route = createFileRoute("/guest/$hotelSlug/checkout")({
+  validateSearch: (search: Record<string, unknown>): { folio?: string | undefined } => ({
+    folio: typeof search["folio"] === "string" && search["folio"].trim() ? search["folio"] : undefined,
+  }),
+  component: GuestCheckout,
+});
 
 function GuestCheckout() {
   const ws = useWorkspace();
   const { hotelSlug } = Route.useParams();
+  const requestedFolioId = Route.useSearch().folio;
   const { user, loading } = useCustomerSession();
   const [phone, setPhone] = useState("");
+  const [selectedFolioId, setSelectedFolioId] = useState(requestedFolioId ?? "");
   const [attempt, setAttempt] = useState<{ folioId: string; userId: string; branchId: string | null } | null>(null);
   const activeAttempt = attempt?.userId === user?.id && attempt?.branchId === ws.branch_id ? attempt : null;
   const bill = useGuestBill(ws.organization_id, ws.branch_id, user?.id, Boolean(activeAttempt));
   const available = useGuestPaymentAvailability(ws.organization_id, Boolean(user));
   const pay = useGuestFolioMpesaCheckout();
   const folios = bill.data?.folios ?? [];
+  const payableFolios = folios.filter((entry) => Number(entry.outstanding) > 0);
+  useEffect(() => {
+    setSelectedFolioId(requestedFolioId ?? "");
+  }, [requestedFolioId]);
   const folio = activeAttempt
     ? folios.find((entry) => entry.id === activeAttempt.folioId)
-    : folios.find((entry) => Number(entry.outstanding) > 0) ?? folios[0];
+    : payableFolios.find((entry) => entry.id === selectedFolioId) ?? payableFolios[0] ?? folios[0];
   const due = folio?.outstanding;
   const currency = folio?.currency ?? "KES";
   const billLink = <Link to="/guest/$hotelSlug/folio" params={{ hotelSlug }} className="inline-flex min-h-11 items-center text-sm font-semibold text-slate-700 underline">View itemised bill</Link>;
@@ -53,6 +64,29 @@ function GuestCheckout() {
         ) : (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <section className="neo-commerce-surface p-5 sm:p-6">
+              {payableFolios.length > 1 && !activeAttempt ? (
+                <fieldset className="mb-4 rounded-xl border border-slate-200 p-3">
+                  <legend className="px-1 text-sm font-semibold text-slate-800">Choose which bill to pay</legend>
+                  <div className="space-y-2">
+                    {payableFolios.map((entry) => (
+                      <label key={entry.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-1 text-sm text-slate-800 hover:bg-slate-50">
+                        <input
+                          type="radio"
+                          name="guest-folio-payment-target"
+                          value={entry.id}
+                          checked={folio?.id === entry.id}
+                          onChange={() => setSelectedFolioId(entry.id)}
+                        />
+                        <span className="flex flex-1 items-center justify-between gap-3">
+                          <span>Folio {entry.folio_number ?? entry.id.slice(0, 8)}</span>
+                          <strong>{money(entry.outstanding, entry.currency ?? "KES")}</strong>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-slate-600">Choose the folio reference shown on your stay or Laundry order. This payment will apply only to the selected folio.</p>
+                </fieldset>
+              ) : null}
               <p className="text-sm font-semibold text-slate-600">Folio {folio.folio_number}</p>
               <h2 className="mt-2 text-3xl font-bold tabular-nums text-slate-950">{money(due, currency)}</h2>
               <p className="text-sm text-slate-600">Outstanding balance</p>

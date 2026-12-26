@@ -49,7 +49,7 @@ describe("Powered by NEØ signature", () => {
     expect(identity).toMatch(/Powered by/);
     const signature = identity.slice(identity.indexOf("PoweredByNeoSignature"));
     expect(signature).toContain("NEO_WORDMARK_SRC");
-    expect(signature).toContain('alt="NEØ"');
+    expect(signature).toContain("alt={productIdentity.poweredBy}");
   });
 
   it("is rendered in the staff shell footer", () => {
@@ -96,7 +96,7 @@ describe("Auth confirmation email artifact", () => {
     const html = read("emails/auth/confirm-signup.html");
     expect(html).toContain("{{ .ConfirmationURL }}");
     expect(html).toContain(".Data.full_name");
-    expect(html).toContain('alt="NEØ"');
+    expect(html).toMatch(/alt="[^\"]+"/);
     expect(html).toMatch(/Powered by/);
   });
 

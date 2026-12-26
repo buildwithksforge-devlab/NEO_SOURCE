@@ -1,8 +1,7 @@
 /**
  * Banquet payment entry.
  *
- * One screen where the desk enters what was actually taken for an event: cash,
- * card and M-Pesa side by side, each with its own reference. Every tender is
+ * One screen where the desk records cash and card taken for an event. Every tender is
  * recorded as its own entry against the event bill, so reconciliation shows the
  * real split rather than one lump figure. The browser never sums the bill —
  * charged, received and outstanding all come from the database statement.
@@ -32,7 +31,7 @@ export const Route = createFileRoute("/_shell/events/payments")({
       { title: "Banquet Payments — NEØ" },
       {
         name: "description",
-        content: "Enter banquet cash, card and M-Pesa receipts with their references against the event bill.",
+        content: "Record banquet cash and card collections against the event bill.",
       },
       { property: "og:title", content: "Banquet Payments — NEØ" },
       {
@@ -50,12 +49,11 @@ export const Route = createFileRoute("/_shell/events/payments")({
   ),
 });
 
-type TenderKey = "cash" | "card" | "mpesa";
+type TenderKey = "cash" | "card";
 
 const TENDERS: { key: TenderKey; label: string; referenceHint: string; referenceRequired: boolean }[] = [
   { key: "cash", label: "Cash", referenceHint: "Receipt or till number", referenceRequired: false },
   { key: "card", label: "Card", referenceHint: "Terminal approval code", referenceRequired: true },
-  { key: "mpesa", label: "M-Pesa", referenceHint: "M-Pesa transaction code", referenceRequired: true },
 ];
 
 function Page() {
@@ -66,8 +64,8 @@ function Page() {
 
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [entryType, setEntryType] = useState("payment");
-  const [amounts, setAmounts] = useState<Record<TenderKey, string>>({ cash: "", card: "", mpesa: "" });
-  const [references, setReferences] = useState<Record<TenderKey, string>>({ cash: "", card: "", mpesa: "" });
+  const [amounts, setAmounts] = useState<Record<TenderKey, string>>({ cash: "", card: "" });
+  const [references, setReferences] = useState<Record<TenderKey, string>>({ cash: "", card: "" });
   const [note, setNote] = useState("");
   const submissionInProgress = useRef(false);
   const [errors, setErrors] = useState<Partial<Record<TenderKey | "booking", string>>>({});
@@ -386,6 +384,11 @@ function Page() {
               </div>
             </div>
           ))}
+
+          <p className="text-sm text-muted-foreground">
+            Event M-Pesa collections require verification from the payment provider.
+            This form accepts cash and card.
+          </p>
 
           <div className="space-y-1.5">
             <Label htmlFor="payment-note">Note (optional)</Label>

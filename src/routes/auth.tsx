@@ -19,6 +19,7 @@ import {
 } from "@/components/auth/CreateWorkspaceWizard";
 import { cn } from "@/lib/utils";
 import { canonicalUrl, PRODUCTION_ORIGIN } from "@/lib/route-visibility";
+import { productIdentity } from "@/lib/product-identity";
 
 type AuthSearch = { redirect?: string | undefined; mode?: string | undefined };
 
@@ -35,17 +36,17 @@ export const Route = createFileRoute("/auth")({
   }),
   head: () => ({
     meta: [
-      { title: "Sign in or create a workspace — NEØ" },
+      { title: `Sign in or create a workspace — ${productIdentity.name}` },
       {
         name: "description",
         content:
-          "Sign in to your NEØ workspace, or create a new workspace for your hotel, lodge, resort or restaurant.",
+          `Sign in to your ${productIdentity.name} workspace, or create a new workspace for your hotel, lodge, resort or restaurant.`,
       },
-      { property: "og:title", content: "Sign in or create a workspace — NEØ" },
+      { property: "og:title", content: `Sign in or create a workspace — ${productIdentity.name}` },
       {
         property: "og:description",
         content:
-          "Secure staff sign-in and workspace creation for the NEØ hospitality operating system.",
+          `Secure staff sign-in and workspace creation for the ${productIdentity.name} hospitality operating system.`,
       },
       { property: "og:type", content: "website" },
       { property: "og:url", content: canonicalUrl("/auth") },
@@ -95,10 +96,10 @@ function AuthPage() {
 
   const subtitle =
     tab === "signin"
-      ? "Sign in to your NEØ workspace."
+      ? `Sign in to your ${productIdentity.name} workspace.`
       : tab === "pin"
         ? "Use a personal or display PIN on an authorised property device."
-        : "For a new hotel, restaurant, lodge, resort or hospitality business joining NEØ.";
+        : `For a new hotel, restaurant, lodge, resort or hospitality business joining ${productIdentity.name}.`;
 
   return (
     <AuthLayout
@@ -179,6 +180,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setFormError(null);
     const lock = readLock();
     if (lock.until && lock.until > Date.now()) {
@@ -199,19 +201,28 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       return;
     }
     const { error, data } = signedIn;
-    setBusy(false);
-
     if (error) {
+      setBusy(false);
+      if (error.status === 429 || error.code === "over_request_rate_limit") {
+        setFormError("Sign-in is busy. Wait a moment before trying again.");
+        return;
+      }
       if (error.code === "email_not_confirmed") {
         const message = "Confirm your email address using the account activation email, then sign in. Ask your administrator to review the account if the email has not arrived.";
         setFormError(message);
         toast.error(message);
         return;
       }
+      if (error.code !== "invalid_credentials") {
+        setFormError(error.name === "AuthRetryableFetchError" || !error.status || error.status >= 500
+          ? "The authentication service could not respond. Check your connection and try again."
+          : GENERIC_ERROR);
+        return;
+      }
       const count = (lock.count ?? 0) + 1;
       const payload =
         count >= MAX_ATTEMPTS ? { count: 0, until: Date.now() + LOCK_MINUTES * 60000 } : { count };
-      window.localStorage.setItem(LOCK_KEY, JSON.stringify(payload));
+      try { window.localStorage.setItem(LOCK_KEY, JSON.stringify(payload)); } catch { /* Storage unavailable. */ }
       const msg =
         count >= MAX_ATTEMPTS
           ? `Too many failed attempts. Locked for ${LOCK_MINUTES} minutes.`
@@ -221,8 +232,10 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       return;
     }
 
-    window.localStorage.removeItem(LOCK_KEY);
-    if (!remember) window.sessionStorage.setItem("hos.rememberMe", "false");
+    try {
+      window.localStorage.removeItem(LOCK_KEY);
+      if (!remember) window.sessionStorage.setItem("hos.rememberMe", "false");
+    } catch { /* Storage unavailable. */ }
 
     if (data.user) {
       // Sign-in is strictly read-only for authorization: it never creates,
@@ -231,7 +244,8 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
       // email verification — it is completed once, idempotently, and the
       // backend still refuses to provision an account that already holds any
       // role or an organisation that already has members.
-      const pending = window.localStorage.getItem(PENDING_WORKSPACE_KEY);
+      let pending: string | null = null;
+      try { pending = window.localStorage.getItem(PENDING_WORKSPACE_KEY); } catch { /* Storage unavailable. */ }
       if (pending) {
         // Resume the creator's own draft only after the session is applied and
         // the server confirms the user; the attempt is idempotent, so a retry
@@ -265,7 +279,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
           // relationships this account genuinely holds. Authentication alone
           // never implies a guest, and never implies work either.
           (await resolveStationAccountEntry()) ?? "/continue";
-    navigate({ href: target, replace: true });
+    void navigate({ href: target, replace: true }).finally(() => setBusy(false));
   }
 
   return (
@@ -283,7 +297,7 @@ function SignInForm({ redirect }: { redirect?: string | undefined }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <p className="text-xs text-neo-steel">Use the email connected to your NEØ account.</p>
+        <p className="text-xs text-neo-steel">Use the email connected to your {productIdentity.name} account.</p>
       </div>
 
       <div className="space-y-2">

@@ -18,6 +18,7 @@ import { PublicAppChecks } from "@/components/platform/PublicAppChecks";
 import { WorkflowReadiness } from "@/components/platform/WorkflowReadiness";
 import { usePublicAppHealth } from "@/lib/platform-public-app-health";
 import { useGoLiveReadiness } from "@/lib/go-live";
+import { useAutomaticPlatformChecks } from "@/lib/platform-automatic-checks";
 import { canAccessPath } from "@/lib/nav-permissions";
 import {
   Select,
@@ -62,6 +63,7 @@ function ReadinessScreen() {
   const connections = useIntegrationConnections();
   const publicApps = usePublicAppHealth();
   const workflow = useGoLiveReadiness();
+  const automatic = useAutomaticPlatformChecks();
   const seed = useSeedReadinessGates();
   const saveGate = useSaveRecord("readiness_gates", "readiness.gate_updated");
   const [evidence, setEvidence] = useState<Record<string, string>>({});
@@ -105,11 +107,20 @@ function ReadinessScreen() {
   const propertyChecks = publicApps.branchId && workflow.isSuccess ? workflow.data.checks : [];
   const propertyBlocked = propertyChecks.filter((check) => check.status === "blocked").length;
   const propertyReady = propertyChecks.length > 0 && propertyChecks.every((check) => check.status === "ready");
+  const automaticResult = automatic.isSuccess ? automatic.data : undefined;
+  const automaticPassed = automaticResult?.passed ?? 0;
+  const automaticFailed = automaticResult?.failed ?? 0;
+  const automaticBlocked = automaticResult?.blocked ?? 0;
+  const automaticTotal = automaticPassed + automaticFailed + automaticBlocked;
+  const automaticCurrent = automaticTotal >= 7 && Boolean(automaticResult?.finished_at &&
+    Date.now() - Date.parse(automaticResult.finished_at) < 35 * 60_000);
   const signedOff = approvalsVerified && orgGates.length > 0 && score.goLive;
   const canGoLive = signedOff && defectStatus.releasable && publishedVerified && propertyReady
+    && automaticCurrent && automaticPassed === automaticTotal
     && findings.isSuccess && uat.isSuccess && connections.isSuccess
     && openFindings.length === 0 && uatPending.length === 0 && unverifiedIntegrations.length === 0;
-  const releaseBlocked = (defects.isSuccess && !defectStatus.releasable) || publicBlocked || propertyBlocked > 0;
+  const releaseBlocked = (defects.isSuccess && !defectStatus.releasable) || publicBlocked || propertyBlocked > 0
+    || (automaticCurrent && automaticFailed + automaticBlocked > 0);
 
   return (
     <div className="space-y-6">
@@ -139,6 +150,19 @@ function ReadinessScreen() {
 
       <PublicAppChecks />
       <WorkflowReadiness />
+
+      <SectionCard title="Automatic go-live checks" description="Checks the selected property's staff assignments and grants, receiving records, and menu and store links.">
+        {automaticCurrent ? (
+          <>
+            <Progress value={Math.round(automaticPassed * 100 / automaticTotal)} className="h-2" />
+            <p className="mt-2 text-sm text-muted-foreground">
+              {automaticPassed} of {automaticTotal} passed · {automaticFailed} failed · {automaticBlocked} blocked
+              {automaticResult?.finished_at ? ` · ${formatDateTime(automaticResult.finished_at)}` : ""}
+            </p>
+          </>
+        ) : <p className="text-sm text-muted-foreground">{automatic.branchId ? "Waiting for current results from the full automatic check set." : "Select a property to see its results."}</p>}
+        <p className="mt-2 text-sm text-muted-foreground">Staff walkthroughs, provider verification and organisation sign-off each require their own evidence.</p>
+      </SectionCard>
 
       <SectionCard
         title="Organisation approval"

@@ -16,14 +16,18 @@ export function useCustomerSession() {
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
+    let observedAuthEvent = false;
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!active) return;
-      setSession(data.session);
+      observedAuthEvent = true;
+      setSession(next);
       setLoading(false);
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next);
-    });
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active || observedAuthEvent) return;
+      setSession(data.session);
+      setLoading(false);
+    }).catch(() => { if (active && !observedAuthEvent) setLoading(false); });
     return () => {
       active = false;
       sub.subscription.unsubscribe();
@@ -31,6 +35,16 @@ export function useCustomerSession() {
   }, []);
 
   return { session, user: session?.user ?? null, loading };
+}
+
+/** Return from guest authentication to a public Guest or Delivery screen. */
+export function guestReturnPath(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(value)) return;
+  const origin = "https://guest-return.invalid";
+  const url = new URL(value, origin);
+  if (url.origin !== origin || !/^\/(guest|delivery)\/[^/]+(?:\/|$)/.test(url.pathname)) return;
+  if (/^\/guest\/[^/]+\/signin\/?$/.test(url.pathname)) return;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** Creates (or returns) the signed-in person's customer record for this hotel. */
@@ -48,6 +62,9 @@ export async function ensureCustomerRecord(input: {
     _phone: input.phone,
   } as never);
   if (error) throw new Error(error.message);
+  if (!data || typeof data.customer_id !== "string" || !data.customer_id) {
+    throw new Error("The guest profile was not confirmed. Try again to link your account.");
+  }
   return data as { customer_id: string; created: boolean };
 }
 

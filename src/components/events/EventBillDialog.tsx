@@ -33,13 +33,9 @@ import {
 } from "@/lib/events-data";
 
 const ENTRY_TYPES = ["deposit", "payment"];
-/** Events collect the same tenders as every other desk, from the one catalogue. */
 const EVENT_METHODS = methodsFor([
   "cash",
   "card",
-  "card-terminal",
-  "mpesa",
-  "qr",
   "bank-transfer",
   "corporate-credit",
   "voucher",

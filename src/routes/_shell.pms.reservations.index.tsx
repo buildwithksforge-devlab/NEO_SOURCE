@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { PermittedLink as Link } from "@/components/common/PermittedLink";
-import { ArrowUpDown, CalendarPlus, CircleDot, LogIn, LogOut, Star, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpDown, CalendarPlus, CircleDot, LogIn, LogOut, Star, Users } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -29,8 +29,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NeoDateRangePicker } from "@/components/common/DatePicker";
-import { RESERVATION_STATUSES, formatDate, money, titleCase } from "@/lib/pms";
-import { useReservations } from "@/lib/pms-data";
+import { RESERVATION_STATUSES, formatDate, money, titleCase, today as pmsToday } from "@/lib/pms";
+import { useReservationDirectory } from "@/lib/pms-data";
 import {
   EmptyState,
   PmsGuard,
@@ -78,11 +78,20 @@ function ReservationDirectory() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [lens, setLens] = useState<
+    "all" | "arrivals" | "departures" | "in-house" | "unassigned" | "vip"
+  >("all");
+  const [sort, setSort] = useState<"arrival" | "newest" | "guest" | "value">("arrival");
+  const query = useReservationDirectory({ status, search, from, to, lens, sort, page, pageSize: 100 });
+  const rows = (query.data?.rows ?? []) as unknown as ReservationRow[];
+  const total = query.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / 100));
+  useEffect(() => {
+    if (!query.isLoading && page >= pageCount) setPage(pageCount - 1);
+  }, [page, pageCount, query.isLoading]);
 
-  const query = useReservations({ scope: "all", status, search, from, to });
-  const rows = (query.data ?? []) as unknown as ReservationRow[];
-
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pmsToday();
 
   const counts = useMemo(() => {
     let arrivals = 0;
@@ -98,74 +107,21 @@ function ReservationDirectory() {
     return { arrivals, departures, inHouse, unassigned, vip: rows.filter((r) => r.is_vip).length };
   }, [rows, today]);
 
-  const statusRail = useMemo(
-    () =>
-      RESERVATION_STATUSES.map((s) => ({
-        id: s,
-        label: titleCase(s),
-        count: rows.filter((r) => r.status === s).length,
-      })),
-    [rows],
-  );
-
-  /** Client-side lens over the already-scoped server result. */
-  const [lens, setLens] = useState<
-    "all" | "arrivals" | "departures" | "in-house" | "unassigned" | "vip"
-  >("all");
-
-  /** How the directory is ranked. Arrival order is the operational default. */
-  const [sort, setSort] = useState<"arrival" | "newest" | "guest" | "value">("arrival");
-
-  const visible = useMemo(() => {
-    switch (lens) {
-      case "arrivals":
-        return rows.filter((r) => r.arrival_date === today);
-      case "departures":
-        return rows.filter((r) => r.departure_date === today);
-      case "in-house":
-        return rows.filter((r) => r.status === "checked-in" || r.status === "in-house");
-      case "unassigned":
-        return rows.filter((r) => !r.rooms?.room_number);
-      case "vip":
-        return rows.filter((r) => r.is_vip);
-      default:
-        return rows;
-    }
-  }, [rows, lens, today]);
-
-  const ordered = useMemo(() => {
-    const list = [...visible];
-    switch (sort) {
-      case "newest":
-        return list.sort((a, b) =>
-          String((b as { created_at?: string }).created_at ?? "").localeCompare(
-            String((a as { created_at?: string }).created_at ?? ""),
-          ),
-        );
-      case "guest":
-        return list.sort((a, b) =>
-          (a.customers?.full_name ?? "").localeCompare(b.customers?.full_name ?? ""),
-        );
-      case "value":
-        return list.sort((a, b) => Number(b.total_amount ?? 0) - Number(a.total_amount ?? 0));
-      default:
-        return list.sort((a, b) => (a.arrival_date ?? "").localeCompare(b.arrival_date ?? ""));
-    }
-  }, [visible, sort]);
+  const statusRail = RESERVATION_STATUSES.map((s) => ({ id: s, label: titleCase(s) }));
 
   const grouped = useMemo(() => {
     if (sort !== "arrival") {
-      return [[SORT_LABEL[sort], ordered]] as [string, ReservationRow[]][];
+      return [[SORT_LABEL[sort], rows]] as [string, ReservationRow[]][];
     }
     const map = new Map<string, ReservationRow[]>();
-    for (const r of ordered) {
+    for (const r of rows) {
       const key = r.arrival_date ?? "unscheduled";
       const bucket = map.get(key);
       if (bucket) bucket.push(r);
       else map.set(key, [r]);
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [ordered, sort]);
+  }, [rows, sort]);
 
   const figures: SummaryFigure[] = [
     {
@@ -175,7 +131,8 @@ function ReservationDirectory() {
       tone: "info",
       icon: LogIn,
       active: lens === "arrivals",
-      onSelect: () => setLens((l) => (l === "arrivals" ? "all" : "arrivals")),
+      hint: "on this page",
+      onSelect: () => { setLens((l) => (l === "arrivals" ? "all" : "arrivals")); setPage(0); },
     },
     {
       id: "departures",
@@ -184,7 +141,8 @@ function ReservationDirectory() {
       tone: "warning",
       icon: LogOut,
       active: lens === "departures",
-      onSelect: () => setLens((l) => (l === "departures" ? "all" : "departures")),
+      hint: "on this page",
+      onSelect: () => { setLens((l) => (l === "departures" ? "all" : "departures")); setPage(0); },
     },
     {
       id: "in-house",
@@ -193,7 +151,8 @@ function ReservationDirectory() {
       tone: "success",
       icon: Users,
       active: lens === "in-house",
-      onSelect: () => setLens((l) => (l === "in-house" ? "all" : "in-house")),
+      hint: "on this page",
+      onSelect: () => { setLens((l) => (l === "in-house" ? "all" : "in-house")); setPage(0); },
     },
     {
       id: "vip",
@@ -202,7 +161,8 @@ function ReservationDirectory() {
       tone: "accent",
       icon: Star,
       active: lens === "vip",
-      onSelect: () => setLens((l) => (l === "vip" ? "all" : "vip")),
+      hint: "on this page",
+      onSelect: () => { setLens((l) => (l === "vip" ? "all" : "vip")); setPage(0); },
     },
     {
       id: "unassigned",
@@ -211,19 +171,22 @@ function ReservationDirectory() {
       tone: counts.unassigned > 0 ? "warning" : "default",
       icon: CircleDot,
       active: lens === "unassigned",
-      onSelect: () => setLens((l) => (l === "unassigned" ? "all" : "unassigned")),
+      hint: "on this page",
+      onSelect: () => { setLens((l) => (l === "unassigned" ? "all" : "unassigned")); setPage(0); },
     },
   ];
 
   const activeFilters: ActiveFilterChip[] = [
-    ...(from ? [{ id: "from", label: `From ${formatDate(from)}`, onClear: () => setFrom("") }] : []),
-    ...(to ? [{ id: "to", label: `To ${formatDate(to)}`, onClear: () => setTo("") }] : []),
+    ...(status !== "all" ? [{ id: "status", label: titleCase(status), onClear: () => { setStatus("all"); setPage(0); } }] : []),
+    ...(search.trim().length >= 2 ? [{ id: "search", label: `Search: ${search.trim()}`, onClear: () => { setSearch(""); setPage(0); } }] : []),
+    ...(from ? [{ id: "from", label: `From ${formatDate(from)}`, onClear: () => { setFrom(""); setPage(0); } }] : []),
+    ...(to ? [{ id: "to", label: `To ${formatDate(to)}`, onClear: () => { setTo(""); setPage(0); } }] : []),
     ...(lens !== "all"
-      ? [{ id: "lens", label: titleCase(lens), onClear: () => setLens("all") }]
+      ? [{ id: "lens", label: titleCase(lens), onClear: () => { setLens("all"); setPage(0); } }]
       : []),
   ];
 
-  const selected = visible.find((r) => r.id === selectedId) ?? null;
+  const selected = rows.find((r) => r.id === selectedId) ?? null;
 
   return (
     <div>
@@ -243,11 +206,11 @@ function ReservationDirectory() {
       <SummaryStrip
         lead={{
           id: "total",
-          label: "Reservations in view",
-          value: visible.length,
-          hint: lens === "all" ? "All matching bookings" : "Filtered by the selected figure",
+          label: "Matching reservations",
+          value: total,
+          hint: lens === "all" ? "Across all pages" : "Across all matching pages",
           active: lens === "all",
-          onSelect: () => setLens("all"),
+          onSelect: () => { setLens("all"); setPage(0); },
         }}
         figures={figures}
       />
@@ -258,18 +221,17 @@ function ReservationDirectory() {
             title="Status"
             items={statusRail}
             value={status}
-            onChange={setStatus}
+            onChange={(value) => { setStatus(value); setPage(0); }}
             allLabel="All statuses"
-            allCount={rows.length}
           />
         }
       >
         <CatalogueQueryBar
           search={search}
-          onSearch={setSearch}
+          onSearch={(value) => { setSearch(value); setPage(0); }}
           placeholder="Confirmation number, reference or guest"
           actions={
-            <Select value={sort} onValueChange={(v) => setSort(v as typeof sort)}>
+            <Select value={sort} onValueChange={(v) => { setSort(v as typeof sort); setPage(0); }}>
               <SelectTrigger className="w-48" aria-label="Sort reservations">
                 <ArrowUpDown className="mr-1 size-3.5 shrink-0 text-muted-foreground" />
                 <SelectValue />
@@ -289,6 +251,9 @@ function ReservationDirectory() {
                   setFrom("");
                   setTo("");
                   setLens("all");
+                  setStatus("all");
+                  setSearch("");
+                  setPage(0);
                 }
               : undefined
           }
@@ -302,6 +267,7 @@ function ReservationDirectory() {
                   onChange={({ from, to }) => {
                     setFrom(from);
                     setTo(to);
+                    setPage(0);
                   }}
                   fromLabel="Arrival from"
                   toLabel="Arrival to"
@@ -315,7 +281,7 @@ function ReservationDirectory() {
         <QueryState
           isLoading={query.isLoading}
           error={query.error}
-          isEmpty={visible.length === 0}
+          isEmpty={rows.length === 0}
           empty={
             <EmptyState
               title={rows.length ? "Nothing matches this view" : "No reservations yet"}
@@ -326,7 +292,7 @@ function ReservationDirectory() {
               }
               action={
                 rows.length ? (
-                  <Button size="sm" variant="outline" onClick={() => setLens("all")}>
+                  <Button size="sm" variant="outline" onClick={() => { setLens("all"); setPage(0); }}>
                     Show all
                   </Button>
                 ) : (
@@ -405,6 +371,23 @@ function ReservationDirectory() {
           </div>
         </QueryState>
       </CatalogueWorkspace>
+
+      {total > 100 ? (
+        <nav aria-label="Reservation pages" className="mt-4 flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Showing {page * 100 + 1}–{Math.min((page + 1) * 100, total)} of {total}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" disabled={page === 0 || query.isFetching} onClick={() => setPage((current) => Math.max(0, current - 1))}>
+              <ArrowLeft className="mr-1 size-4" /> Previous
+            </Button>
+            <span className="min-w-16 text-center text-sm tabular-nums">{page + 1} / {pageCount}</span>
+            <Button size="sm" variant="outline" disabled={page + 1 >= pageCount || query.isFetching} onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}>
+              Next <ArrowRight className="ml-1 size-4" />
+            </Button>
+          </div>
+        </nav>
+      ) : null}
 
       <InspectorSheet
         open={Boolean(selected)}

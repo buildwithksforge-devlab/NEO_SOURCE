@@ -18,6 +18,8 @@ import { documentLayout } from "./document-layouts";
 import { readFolioChargeComponents } from "./folio-charge-components";
 import { embedDocumentLogo } from "./document-logo.server";
 import { documentTaxTotals } from "./document-tax-totals";
+import { reservationDocumentPayload, type ReservationPrintType, type ReservationPrintRecord, type ReservationPrintProperty } from "./reservation-print-payload";
+import { productIdentity } from "./product-identity";
 
 
 export const DOCUMENT_TYPES = [
@@ -25,6 +27,9 @@ export const DOCUMENT_TYPES = [
   "invoice",
   "credit_note",
   "folio_statement",
+  "reservation_confirmation",
+  "guest_registration",
+  "folio_receipt",
   "beo",
   "purchase_order",
   "goods_receipt",
@@ -154,6 +159,77 @@ export async function buildBusinessDocumentPdf(
   supabase: SupabaseClient<Database>,
   input: { type: BusinessDocumentType; id: string },
 ): Promise<{ filename: string; base64: string; documentNumber: string }> {
+  if (input.type === "folio_receipt") {
+    const { data: canView } = await supabase.rpc("has_permission" as never, {
+      _module: "front-office", _feature: "*", _action: "view",
+    } as never);
+    const { data: canPrint } = canView === true ? { data: true } : await supabase.rpc("has_permission" as never, {
+      _module: "front-office", _feature: "*", _action: "print",
+    } as never);
+    if (canView !== true && canPrint !== true) throw new Error("You do not have permission to print Front Office guest documents.");
+
+    const { data: payment, error } = await supabase.from("payments")
+      .select("id,organization_id,branch_id,reservation_id,folio_id,source_module,amount,currency,method,receipt_number,paid_at,status,customers(full_name,email,phone)")
+      .eq("id", input.id).maybeSingle();
+    if (error || !payment?.receipt_number || !["confirmed", "posted", "completed", "paid", "settled", "succeeded", "captured"].includes(payment.status.toLowerCase())) {
+      throw new Error("This payment does not have a confirmed receipt available in your Front Office scope.");
+    }
+    if (!Number.isFinite(Number(payment.amount)) || Number(payment.amount) <= 0 || !payment.currency) {
+      throw new Error("The saved payment amount or currency could not be verified.");
+    }
+    if (!payment.branch_id) throw new Error("The receipt property could not be verified.");
+    const { data: property, error: propertyError } = await supabase.from("branches")
+      .select("id,organization_id,name,address,city,state_region,country,phone,email,logo_url,timezone,currency,check_in_time,check_out_time")
+      .eq("id", payment.branch_id).eq("organization_id", payment.organization_id).maybeSingle();
+    if (propertyError || !property) throw new Error("The receipt property could not be verified in your scope.");
+    const customer = payment.customers as unknown as { full_name?: string; phone?: string; email?: string } | null;
+    const payload = {
+      type: "folio_receipt",
+      document: { title: "Payment receipt", number: payment.receipt_number, date: payment.paid_at, status: payment.status },
+      party: { label: "Received from", name: customer?.full_name || "Guest", lines: [customer?.phone, customer?.email].filter((value): value is string => Boolean(value)) },
+      lines: [{ description: payment.folio_id ? "Payment received against guest folio" : "Payment received for reservation", note: String(payment.method).replace(/[-_]/g, " ").toUpperCase() }],
+      totals: [{ label: "Amount received", amount: Number(payment.amount), emphasis: true }],
+      meta: { receipt: payment.receipt_number, reservation: payment.reservation_id || "Guest folio", folio: payment.folio_id || "" },
+      property,
+      identity: { organisation: property.name, organisation_id: payment.organization_id, currency: payment.currency || property.currency || "KES", timezone: property.timezone || "UTC", brand: {} },
+      generated_at: new Date().toISOString(),
+    };
+    return renderBusinessDocumentPdf(payload, "folio_receipt", payment.branch_id);
+  }
+
+  if (input.type === "reservation_confirmation" || input.type === "guest_registration") {
+    const { data: canView } = await supabase.rpc("has_permission" as never, {
+      _module: "front-office", _feature: "*", _action: "view",
+    } as never);
+    const { data: canPrint } = canView === true ? { data: true } : await supabase.rpc("has_permission" as never, {
+      _module: "front-office", _feature: "*", _action: "print",
+    } as never);
+    if (canView !== true && canPrint !== true) throw new Error("You do not have permission to print Front Office guest documents.");
+
+    const { data: rawReservation, error: reservationError } = await supabase
+      .from("reservations")
+      .select("id,organization_id,branch_id,confirmation_number,arrival_date,departure_date,adults,children,infants,nightly_rate,total_amount,deposit_required,deposit_paid,balance,status,customer:customers(full_name,email,phone,address,city,country,nationality),room:rooms(room_number),room_type:room_types(name),meal_plan:meal_plans(name,code),corporate:corporate_accounts(legal_name,trading_name),group:group_bookings(name,reference)")
+      .eq("id", input.id)
+      .maybeSingle();
+    if (reservationError || !rawReservation) throw new Error("This reservation is not available in your Front Office scope.");
+
+    const reservation = rawReservation as unknown as ReservationPrintRecord;
+    const { data: rawProperty, error: propertyError } = await supabase
+      .from("branches")
+      .select("id,organization_id,name,address,city,state_region,country,phone,email,logo_url,timezone,currency,check_in_time,check_out_time")
+      .eq("id", reservation.branch_id)
+      .eq("organization_id", reservation.organization_id)
+      .maybeSingle();
+    if (propertyError || !rawProperty) throw new Error("The reservation property could not be verified in your scope.");
+
+    const payload = reservationDocumentPayload(
+      input.type as ReservationPrintType,
+      reservation,
+      rawProperty as ReservationPrintProperty,
+    );
+    return renderBusinessDocumentPdf(payload, input.type, reservation.branch_id);
+  }
+
   /**
    * POS receipts are physically different documents.
    *
@@ -257,7 +333,7 @@ export async function renderBusinessDocumentPdf(payload: Payload, type: Business
   const darkHex = safeHex(brand["secondaryColor"], "#020A1C");
   const primary = colour(primaryHex);
   const dark = colour(darkHex);
-  const muted = rgb(0.38, 0.4, 0.44);
+  const muted = rgb(0.19, 0.21, 0.24);
   const rule = rgb(0.85, 0.87, 0.9);
   // The canonical house design: warm brown title block and total bar, a fine
   // blue-grey table rule, and the wireframe drawing in the upper-right corner.
@@ -620,7 +696,7 @@ export async function renderBusinessDocumentPdf(payload: Payload, type: Business
   // A real footer region, with the same three contact columns as the preview.
   let footerSymbol: Awaited<ReturnType<PDFDocument["embedPng"]>> | undefined;
   try {
-    footerSymbol = await pdf.embedPng(Buffer.from(NEO_SYMBOL_BASE64,"base64"));
+    if (productIdentity.brand === "neo") footerSymbol = await pdf.embedPng(Buffer.from(NEO_SYMBOL_BASE64,"base64"));
   } catch { /* Branding artwork never invalidates the document. */ }
   for (const footerPage of pdf.getPages()) {
   page = footerPage;
@@ -642,7 +718,7 @@ export async function renderBusinessDocumentPdf(payload: Payload, type: Business
     page.drawText(label!,{x:x+13,y:footerTop-19,size:8.25,font:bold,color:inkBlack});
     wrap(value||"Not configured",regular,7.5,contentWidth/3-25).slice(0,4).forEach((part,line)=>page.drawText(part,{x:x+13,y:footerTop-31-line*10,size:7.5,font:regular,color:muted}));
   });
-  const signature="Powered by NEØ",credit="Built by AI, Data & Marketing by Wambui";
+  const signature=`Powered by ${productIdentity.poweredBy}`,credit="Built by AI, Data & Marketing by Wambui";
   page.drawText(signature,{x:(pageWidth-regular.widthOfTextAtSize(signature,6.75))/2,y:58,size:6.75,font:regular,color:muted});
   page.drawText(credit,{x:(pageWidth-regular.widthOfTextAtSize(credit,6))/2,y:47,size:6,font:regular,color:muted});
   if (footerSymbol) page.drawImage(footerSymbol,{x:pageWidth-margin-26,y:39,width:26,height:26});

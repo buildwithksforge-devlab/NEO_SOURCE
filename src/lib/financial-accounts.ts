@@ -23,7 +23,7 @@ export type ReceivingAccount = {
  * delivery, receivables and supplier payments — reads this one list so the
  * receipt, the journal, the ledger balance and the reports all agree.
  */
-export function useReceivingAccounts(explicitBranchId?: string | null) {
+export function useReceivingAccounts(explicitBranchId?: string | null, enabled = true) {
   const { branchId, filterKey } = useActivePropertyFilter();
   const { organizationId } = useAuth();
   const effectiveBranch = explicitBranchId === undefined ? branchId : explicitBranchId;
@@ -34,7 +34,8 @@ export function useReceivingAccounts(explicitBranchId?: string | null) {
       organizationId,
       explicitBranchId === undefined ? filterKey : ["explicit", explicitBranchId],
     ],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
+    staleTime: 60_000,
     queryFn: async () => {
       const { data, error } = await guardedRpc(supabase, "neo_financial_accounts", {
         _branch: effectiveBranch ?? null,

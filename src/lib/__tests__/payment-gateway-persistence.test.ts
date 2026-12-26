@@ -37,7 +37,10 @@ const connection = {
   secret_names: null,
 };
 
-function database(overrides: Record<string, { data: unknown; error: unknown }> = {}) {
+function database(
+  overrides: Record<string, { data: unknown; error: unknown }> = {},
+  method = attempt.method,
+) {
   const rpc = vi.fn(
     async (name: string) =>
       overrides[name] ?? {
@@ -59,7 +62,7 @@ function database(overrides: Record<string, { data: unknown; error: unknown }> =
       order: () => chain,
       limit: () => chain,
       maybeSingle: async () => ({
-        data: table === "payment_attempts" ? attempt : connection,
+        data: table === "payment_attempts" ? { ...attempt, method } : connection,
         error: null,
       }),
     };
@@ -184,6 +187,41 @@ describe("provider dispatch persistence", () => {
       reason: "dispatch_state_unrecorded",
       state: "pending",
     });
+  });
+
+  it("routes both the callback address and an immediate processor result through Horizon", async () => {
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_ENABLED", "true");
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED", "true");
+    mocks.request.mockReturnValue(new Request("https://neo-preview.invalid/_serverFn/dispatch"));
+    vi.stubGlobal("AbortSignal", class {});
+    const outbound = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: "approved", reference: "PROCESSOR-REF" }))
+      .mockResolvedValueOnce(Response.json({ ok: true, state: "confirmed" }));
+    vi.stubGlobal("fetch", outbound);
+    expect(await dispatch(database())).toMatchObject({ ok: true, state: "approved" });
+    expect(outbound).toHaveBeenCalledTimes(2);
+    const callback = JSON.parse(String(outbound.mock.calls[0]?.[1]?.body)).callback_url;
+    expect(callback).toMatch(/^https:\/\/horizon-prime-os\.lovable\.app\/api\/public\/payments\/callback\//);
+    expect(outbound.mock.calls[1]?.[0]).toBe(callback);
+    expect(JSON.parse(String(outbound.mock.calls[1]?.[1]?.body))).toEqual({
+      outcome: "approved", reference: "PROCESSOR-REF", detail: null,
+    });
+  });
+
+  it("keeps an attempt pending when the processor returns an ambiguous HTTP error", async () => {
+    const supabase = database();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
+    expect(await dispatch(supabase)).toMatchObject({ ok: false, reason: "provider_outcome_unknown", state: "pending" });
+    expect(supabase.rpc).toHaveBeenCalledWith("neo_payment_intent_mark_sent", expect.objectContaining({ _failed: false }));
+  });
+
+  it.each(["authorized", "authorised"])("keeps a processor %s result pending before capture", async (status) => {
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_ENABLED", "true");
+    vi.stubEnv("NEO_LOVABLE_BRIDGE_CALLBACKS_ENABLED", "true");
+    const provider = vi.fn().mockResolvedValue(Response.json({ status, reference: "AUTH-ONLY" }));
+    vi.stubGlobal("fetch", provider);
+    expect(await dispatch(database({}, "card-terminal"))).toMatchObject({ ok: true, state: "pending" });
+    expect(provider).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a transport failure uncertain when its state cannot be saved", async () => {

@@ -32,7 +32,20 @@ export const getAiProviderSettings = createServerFn({ method: "POST" })
     const client = context.supabase as unknown as Rpc;
     const { data, error } = await client.rpc("neo_ai_provider_get");
     if (error) throw new Error(error.message);
-    return { ...(data ?? { authorised: false }), platform_key_available: Boolean(process.env["LOVABLE_API_KEY"]) };
+    if (data?.authorised !== true) return { authorised: false };
+    return {
+      authorised: true,
+      configured: data.configured,
+      provider: data.provider,
+      model: data.model,
+      base_url: data.base_url,
+      enabled: data.enabled,
+      has_key: data.has_key,
+      last_check_at: data.last_check_at,
+      last_check_status: data.last_check_status,
+      last_check_detail: data.last_check_detail,
+      platform_key_available: Boolean(process.env["LOVABLE_API_KEY"]),
+    };
   });
 
 export const saveAiProviderSettings = createServerFn({ method: "POST" })
@@ -63,7 +76,11 @@ export const saveAiProviderSettings = createServerFn({ method: "POST" })
       _clear_key: data.clearKey,
     });
     if (error) throw new Error(error.message);
-    return (result ?? { authorised: false }) as { authorised: boolean; saved?: boolean; reason?: string };
+    return {
+      authorised: result?.authorised === true,
+      saved: result?.saved === true,
+      ...(typeof result?.reason === "string" ? { reason: result.reason as string } : {}),
+    };
   });
 
 /** Makes one minimal live request so connectivity is proven before runtime use. */

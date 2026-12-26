@@ -17,6 +17,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { productIdentity } from "../lib/product-identity";
 import { TenantProvider } from "../lib/tenant";
 import { SessionProvider } from "../lib/session";
 import { AuthProvider, useAuth } from "../lib/auth";
@@ -95,7 +96,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "neo-build-id", content: buildInfo.sourceId },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "NEØ — Next-Generation Enterprise Operations" },
+      { title: `${productIdentity.name} — ${productIdentity.descriptor}` },
       {
         name: "description",
         content:
@@ -106,14 +107,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // Private by default. Search visibility is opt-in: a public route sets
       // its own robots directive, which replaces this one by meta name.
       { name: "robots", content: "noindex, nofollow" },
-      // One launch palette across the shell, the browser chrome and the
-      // installed wrapper: #0B0D0F, never a default white.
-      { name: "theme-color", content: "#0B0D0F" },
+      // Keep the browser chrome aligned with the selected product identity.
+      { name: "theme-color", content: productIdentity.themeColor },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "NEØ" },
+      { name: "apple-mobile-web-app-title", content: productIdentity.shortName },
       { name: "mobile-web-app-capable", content: "yes" },
-      { name: "application-name", content: "NEØ" },
+      { name: "application-name", content: productIdentity.name },
       {
         name: "google-site-verification",
         content: "vPzfK-w5RUIk1CxKYHj5F36QkcAyjO3zcgN1KMyerJs",
@@ -124,12 +124,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
-      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=neo-3" },
-      { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=neo-3" },
-      { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png?v=neo-3" },
-      { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=neo-3" },
-      { rel: "manifest", href: `/site.webmanifest?build=${buildInfo.sourceId}` },
+      ...(productIdentity.brand === "enzua"
+        ? [
+            { rel: "icon", href: `${productIdentity.faviconIco}?build=${buildInfo.sourceId}`, sizes: "any" },
+            { rel: "icon", type: "image/svg+xml", href: `${productIdentity.favicon}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "48x48", href: `${productIdentity.faviconPng48}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "32x32", href: `${productIdentity.faviconPng32}?build=${buildInfo.sourceId}` },
+            { rel: "icon", type: "image/png", sizes: "16x16", href: `${productIdentity.faviconPng16}?build=${buildInfo.sourceId}` },
+            { rel: "apple-touch-icon", sizes: "180x180", href: `${productIdentity.touchIcon}?build=${buildInfo.sourceId}` },
+          ]
+        : [
+            { rel: "icon", href: "/favicon.ico?v=neo-3", sizes: "any" },
+            { rel: "icon", type: "image/svg+xml", href: "/favicon.svg?v=neo-3" },
+            { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png?v=neo-3" },
+            { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png?v=neo-3" },
+            { rel: "apple-touch-icon", sizes: "180x180", href: `${productIdentity.touchIcon}?build=${buildInfo.sourceId}` },
+          ]),
+      { rel: "manifest", href: `${productIdentity.manifest}?build=${buildInfo.sourceId}` },
     ],
   }),
   shellComponent: RootShell,
@@ -140,7 +151,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-product-brand={productIdentity.brand}>
       <head>
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: APP_INSTALL_CAPTURE_SCRIPT }} />
@@ -160,12 +171,34 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Route titles are authored by many modules; keep their product suffix on the
+ * selected deployment identity without touching tenant data or page content. */
+function ProductMetadataBridge() {
+  useEffect(() => {
+    if (productIdentity.brand !== "enzua") return;
+    const update = () => {
+      if (document.title) {
+        const nextTitle = document.title.replaceAll("NEØ", productIdentity.name).replaceAll("NEO Kilele", productIdentity.name);
+        if (nextTitle !== document.title) document.title = nextTitle;
+      }
+      document.head.querySelectorAll<HTMLMetaElement>("meta[content]").forEach((meta) => {
+        const content = meta.content;
+        if (content.includes("NEØ") || content.includes("NEO Kilele")) {
+          meta.content = content.replaceAll("NEØ", productIdentity.name).replaceAll("NEO Kilele", productIdentity.name);
+        }
+      });
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["content"] });
+    return () => observer.disconnect();
+  }, []);
+  return null;
+}
+
 /**
- * The launch coordinator's only exit point. The launch shell leaves once the
- * session has been restored, the router has settled on a destination and that
- * destination has painted a stable frame — never merely because the bundle
- * loaded. Offline and error launches still resolve, so nobody is stranded on
- * the splash.
+ * The route owns its loading and error UI. Dismiss the launch frame when
+ * that route paints, even if background staff-session resolution is pending.
  */
 function LaunchGate() {
   const { loading } = useAuth();
@@ -184,11 +217,10 @@ function LaunchGate() {
   }, []);
 
   useEffect(() => {
-    if (loading) {
-      setLaunchState("restoring-session");
-      return;
-    }
-    markLaunch({ sessionResolvedAt: Math.round(performance.now()) });
+    if (!loading) markLaunch({ sessionResolvedAt: Math.round(performance.now()) });
+  }, [loading]);
+
+  useEffect(() => {
     if (routerStatus !== "idle") {
       setLaunchState("resolving-context");
       return;
@@ -196,11 +228,15 @@ function LaunchGate() {
     markLaunch({ contextResolvedAt: Math.round(performance.now()) });
     // Two frames: the destination has committed and the browser has painted it
     // underneath the launch shell before the cross-fade starts.
-    const frame = requestAnimationFrame(() =>
-      requestAnimationFrame(() => completeLaunch(destination)),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [loading, routerStatus, destination]);
+    let painted: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      painted = requestAnimationFrame(() => completeLaunch(destination));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (painted !== undefined) cancelAnimationFrame(painted);
+    };
+  }, [routerStatus, destination]);
 
   return null;
 }
@@ -210,18 +246,19 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <TenantProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <TenantProvider>
           <SessionProvider>
             <AppInstallationProvider>
+              <ProductMetadataBridge />
               <LaunchGate />
               {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
               <Outlet />
               <Toaster richColors position="top-right" />
             </AppInstallationProvider>
           </SessionProvider>
-        </AuthProvider>
-      </TenantProvider>
+        </TenantProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

@@ -6,6 +6,7 @@ import {
   stationAccountSignInPath,
   stationSignInDestination,
   productionDisplaySearch,
+  sharedDisplayHeading,
   DISPLAY_ROUTES,
 } from "@/lib/production-displays";
 import { pathPermitted } from "@/lib/capabilities";
@@ -21,6 +22,15 @@ const stations = [
 const canOnly = (module: string, feature: string) => (m: string, f: string, a?: string) =>
   m === module && f === feature && a === "view";
 describe("production display boundaries", () => {
+  it("shows the property name for a combined display with an older custodian-station label", () => {
+    const property = "Mawimbi Jiko";
+    const paired = [{ name: "Pastry" }, { name: "Main Kitchen" }, { name: "Coffee" }];
+    expect(sharedDisplayHeading({ label: "Pastry", property, stations: paired }))
+      .toBe("Combined display · Mawimbi Jiko");
+    expect(sharedDisplayHeading({ label: "Restaurant wall display", property, stations: paired }))
+      .toBe("Restaurant wall display");
+    expect(sharedDisplayHeading({ label: "Pastry", property, stations: paired.slice(0, 1) })).toBe("Pastry");
+  });
   it.each(["kitchen", "bar", "coffee", "pastry"] as const)("keeps the exact property and station through %s account sign-in", (department) => {
     const origin = "https://neo.example";
     const entrance = new URL(stationAccountSignInPath(department, "property&east", "station?one"), origin);

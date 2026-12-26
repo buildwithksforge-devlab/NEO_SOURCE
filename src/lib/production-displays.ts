@@ -23,6 +23,25 @@ export const DISPLAY_LABELS: Record<DisplayDepartment, string> = {
   overview: "Production Overview",
 };
 
+export function combinedDisplayLabel(propertyName?: string | null) {
+  const name = propertyName?.trim();
+  return (name ? `Combined display · ${name}` : "Combined display").slice(0, 80);
+}
+
+/** Older PIN sessions can carry the custodian's station name as their label. */
+export function sharedDisplayHeading(display?: {
+  label: string;
+  property: string;
+  stations: ReadonlyArray<{ name: string }>;
+}) {
+  const label = display?.label?.trim();
+  if (display && display.stations.length > 1) {
+    const stationLabel = display.stations.some((station) => station.name.trim().toLowerCase() === label?.toLowerCase());
+    if (!label || stationLabel) return combinedDisplayLabel(display.property);
+  }
+  return label || "Shared production display";
+}
+
 export function productionDisplaySearch(search: Record<string, unknown>): {
   station?: string | undefined; property?: string | undefined; stations?: string | undefined;
 } {

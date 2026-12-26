@@ -1,3 +1,5 @@
+import { productIdentity } from "./product-identity";
+
 /**
  * NEØ Pulse — the branded launch frame.
  *
@@ -21,15 +23,28 @@
  *    so the previous screen never flashes through;
  *  - reduced motion gets a single short cross-fade of the complete lockup;
  *  - it is aria-hidden, holds no focus and traps nothing;
- *  - a hard safety timer removes it even if hydration never happens.
+ *  - a stalled launch offers a reload even if hydration never happens.
  */
 
 /** Milliseconds the complete lockup stays up on a cold launch. */
 export const LAUNCH_COLD_FLOOR_MS = 1150;
 
-/** Canonical NEØ wordmark (same artwork the footer attribution uses). */
-const NEO_WORDMARK_URL =
-  "/neo-wordmark.png";
+/** Product/platform marks are selected with the app build identity. */
+const PLATFORM_WORDMARK_URL = productIdentity.brand === "enzua"
+  ? "/imarvo-wordmark.svg"
+  : productIdentity.wordmark;
+const IS_ENZUA_LAUNCH = productIdentity.brand === "enzua";
+const ENZUA_UNION_U_URL = "/brand/enzua/v0.9/master/enzua-union-u-wordmark.svg";
+const LAUNCH_BRAND_MARKUP = IS_ENZUA_LAUNCH
+  ? `<span id="neo-launch-wordmark" data-product-brand="enzua" class="neo-launch__wordmark" role="img" aria-label="enzua"><span>enz</span><img class="neo-launch__u" src="${ENZUA_UNION_U_URL}" alt="" decoding="async" /><span>a</span></span>
+    <p id="neo-launch-word" class="neo-launch__word" hidden>${productIdentity.name}</p>`
+  : `<p id="neo-launch-word" class="neo-launch__word">${productIdentity.name}</p>`;
+const LAUNCH_MARK_ORBIT = IS_ENZUA_LAUNCH
+  ? ""
+  : `<span class="neo-launch__halo"></span>`;
+const LAUNCH_MARK_SHEEN = IS_ENZUA_LAUNCH
+  ? ""
+  : `<span class="neo-launch__sheen"></span>`;
 
 /** Instagram glyph, identical in spirit to the footer creator credit. */
 const INSTAGRAM_GLYPH = `
@@ -52,19 +67,23 @@ export const LAUNCH_SPLASH_MARKUP = `
   <div class="neo-launch__ambient"></div>
   <div class="neo-launch__stage">
     <div class="neo-launch__markwrap">
-      <span class="neo-launch__halo"></span>
-      <img id="neo-launch-mark" class="neo-launch__mark" src="/neo-splash-mark.png" alt="" decoding="async" fetchpriority="high" />
-      <span class="neo-launch__sheen"></span>
+      ${LAUNCH_MARK_ORBIT}
+      <img id="neo-launch-mark" class="neo-launch__mark" src="${productIdentity.symbol}" alt="" decoding="async" fetchpriority="high" />
+      ${LAUNCH_MARK_SHEEN}
     </div>
-    <p id="neo-launch-word" class="neo-launch__word">NEØ</p>
+    ${LAUNCH_BRAND_MARKUP}
     <p id="neo-launch-sub" class="neo-launch__sub" hidden></p>
     <div class="neo-launch__powered">
       <span class="neo-launch__poweredlabel">Powered by</span>
       <span class="neo-launch__poweredmark">
-        <img src="${NEO_WORDMARK_URL}" alt="" decoding="async" />
+        <img src="${PLATFORM_WORDMARK_URL}" alt="" decoding="async" />
       </span>
     </div>
     <span class="neo-launch__bar"><i></i></span>
+    <div id="neo-launch-recovery" hidden>
+      <p role="status">${productIdentity.name} is taking longer to open.</p>
+      <button id="neo-launch-retry" type="button">Reload app</button>
+    </div>
   </div>
   <div class="neo-launch__credit">
     ${INSTAGRAM_GLYPH}
@@ -118,6 +137,9 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
 #neo-launch .neo-launch__bar i{display:block;height:100%;width:40%;border-radius:2px;
   background:linear-gradient(90deg,rgba(200,169,107,0),#C8A96B,rgba(200,169,107,0));
   animation:neo-launch-track 1.15s .75s cubic-bezier(.45,0,.35,1) infinite}
+#neo-launch-recovery{pointer-events:auto;font:inherit}
+#neo-launch-retry{margin-top:.5rem;padding:.55rem .9rem;border:1px solid #D6D1C8;border-radius:.4rem;
+  background:#0B0D0F;color:#F7F2E8;font:inherit;cursor:pointer}
 #neo-launch .neo-launch__credit{position:absolute;left:0;right:0;bottom:max(1.25rem,env(safe-area-inset-bottom));
   display:flex;align-items:center;justify-content:center;gap:.4rem;padding:0 1.25rem;
   font-size:.68rem;color:#D6D1C8;opacity:0;animation:neo-launch-rise .4s .78s ease-out forwards;
@@ -131,6 +153,13 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
   60%{opacity:1}100%{opacity:1;letter-spacing:.32em;text-indent:.32em}}
 @keyframes neo-launch-rise{to{opacity:1;transform:translateY(0)}}
 @keyframes neo-launch-track{0%{transform:translateX(-120%)}100%{transform:translateX(320%)}}
+@keyframes enzua-mark-arrive{
+  0%{opacity:0;transform:scale(.5) translateY(16px)}
+  62%{opacity:1;transform:scale(1.06) translateY(-2px)}
+  100%{opacity:1;transform:scale(1) translateY(0)}
+}
+@keyframes enzua-wordmark-in{to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes enzua-powered-in{to{opacity:1;transform:translateY(0)}}
 @media (prefers-reduced-motion: reduce){
   #neo-launch *{animation:none !important}
   #neo-launch .neo-launch__ambient{opacity:.7}
@@ -139,7 +168,29 @@ html.neo-launched,html.neo-launched body{transition:background-color .3s ease-ou
     opacity:1;transform:none}
   #neo-launch .neo-launch__word{letter-spacing:.32em;text-indent:.32em}
   #neo-launch .neo-launch__halo,#neo-launch .neo-launch__sheen{display:none}
-}`;
+}
+html[data-product-brand="enzua"]:not(.neo-launched),
+html[data-product-brand="enzua"]:not(.neo-launched) body{background-color:#FFF8E7}
+html[data-product-brand="enzua"] #neo-launch{background:#FFF8E7;color:#000000}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__ambient{
+  background:radial-gradient(58% 48% at 50% 38%,rgba(7,63,64,.11) 0%,rgba(227,38,54,.06) 42%,rgba(255,248,231,0) 76%)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__markwrap{width:96px;height:96px;display:grid;place-items:center;border-radius:50%;transform:scale(.5) translateY(16px);opacity:0;animation:enzua-mark-arrive .62s cubic-bezier(.16,.84,.24,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__mark{width:88px;height:88px;z-index:1;filter:drop-shadow(0 8px 18px rgba(7,63,64,.12))}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{display:inline-flex;align-items:baseline;white-space:nowrap;margin-top:.25rem;font:750 clamp(2.6rem,9vw,4rem)/1 "Manrope","Plus Jakarta Sans",system-ui,sans-serif;letter-spacing:-.075em;color:#000000;opacity:0;transform:translateY(8px) scale(.96);animation:enzua-wordmark-in .38s .28s cubic-bezier(.18,.7,.22,1) forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__u{height:1.34em;width:auto;display:block;flex:none;object-fit:contain;margin-bottom:-.18em}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__word{color:#000000;letter-spacing:.04em;text-indent:.04em}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel,
+html[data-product-brand="enzua"] #neo-launch .neo-launch__credit{color:#292929}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{gap:.55rem;margin-top:.7rem;opacity:0;transform:translateY(8px);animation:enzua-powered-in .32s .48s ease-out forwards}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredlabel{font-size:.8rem;letter-spacing:0;text-transform:none;color:#000000;font-weight:700}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark{background:transparent;padding:0;border-radius:0}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__poweredmark img{height:30px;width:auto;filter:brightness(0)}
+html[data-product-brand="enzua"] #neo-launch .neo-launch__bar{display:none}
+@media (prefers-reduced-motion: reduce){
+  html[data-product-brand="enzua"] #neo-launch .neo-launch__wordmark{opacity:1;transform:none}
+  html[data-product-brand="enzua"] #neo-launch .neo-launch__powered{opacity:1;transform:none}
+}
+html[data-product-brand="enzua"] #neo-launch-retry{border-color:#073F40;background:#111111;color:#FFF8E7}`;
 
 /**
  * Runs before hydration. Handles warm launches, the cached property logo, the
@@ -152,7 +203,7 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
   var root = document.documentElement;
   var removed = false;
   var born = Date.now();
-  var floor = ${LAUNCH_COLD_FLOOR_MS};
+  var floor = ${IS_ENZUA_LAUNCH ? 650 : LAUNCH_COLD_FLOOR_MS};
   function hide(){
     if (removed) return; removed = true;
     el.classList.add('neo-launch--out');
@@ -189,13 +240,16 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
       var brand = JSON.parse(raw);
       if (brand && brand.logo) {
         var img = document.getElementById('neo-launch-mark');
-        if (img) { img.onerror = function(){ img.src = '/neo-splash-mark.png'; }; img.src = brand.logo; }
+        if (img) { img.onerror = function(){ img.src = '${productIdentity.symbol}'; }; img.src = brand.logo; }
       }
       if (brand && brand.name) {
         var word = document.getElementById('neo-launch-word');
+        var wordmark = document.getElementById('neo-launch-wordmark');
         var sub = document.getElementById('neo-launch-sub');
-        if (word) { word.textContent = brand.name; word.style.letterSpacing = '.06em'; word.style.textIndent='.06em'; word.style.animation='neo-launch-rise .4s .26s ease-out forwards'; word.style.opacity='0'; word.style.transform='translateY(8px)'; }
-        if (sub) { sub.textContent = 'Guest Experience'; sub.hidden = false; }
+        var keepProductBrand = wordmark && wordmark.getAttribute('data-product-brand') === 'enzua';
+        if (wordmark && !keepProductBrand) wordmark.hidden = true;
+        if (word && !keepProductBrand) { word.textContent = brand.name; word.style.letterSpacing = '.06em'; word.style.textIndent='.06em'; word.style.animation='neo-launch-rise .4s .26s ease-out forwards'; word.style.opacity='0'; word.style.transform='translateY(8px)'; }
+        if (sub) { sub.textContent = keepProductBrand ? brand.name : 'Guest Experience'; sub.hidden = false; }
       }
     }
   } catch (e) { /* fall back to the NEØ mark */ }
@@ -208,6 +262,15 @@ export const LAUNCH_SPLASH_SCRIPT = `(function(){
     bundleStartedAt: null,
     buildVersion: document.documentElement.getAttribute('data-build') || null
   };
-  // Hard safety net only: nobody is ever trapped on the splash.
-  window.setTimeout(hide, 8000);
+  // If the app is still blank underneath, leave a working recovery control.
+  var retry = document.getElementById('neo-launch-retry');
+  if (retry) retry.addEventListener('click', function(){ window.location.reload(); });
+  window.setTimeout(function(){
+    if (removed) return;
+    var recovery = document.getElementById('neo-launch-recovery');
+    if (!recovery) return;
+    el.removeAttribute('aria-hidden');
+    el.removeAttribute('role');
+    recovery.hidden = false;
+  }, 5000);
 })();`;

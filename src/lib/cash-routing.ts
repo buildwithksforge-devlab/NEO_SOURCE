@@ -75,11 +75,11 @@ export type CashRequestResult = {
   assigned_cashier_id?: string;
 };
 
-export function useTillContext(branchId?: string | null) {
+export function useTillContext(branchId?: string | null, enabled = true) {
   const { organizationId } = useAuth();
   return useQuery({
     queryKey: ["cash", "till-context", organizationId, branchId ?? "all"],
-    enabled: Boolean(organizationId),
+    enabled: enabled && Boolean(organizationId),
     queryFn: () =>
       unwrap(
         guardedRpc<TillContext>(client, "neo_cash_till_context", { _branch: branchId ?? null }),

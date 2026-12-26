@@ -1,6 +1,6 @@
 BEGIN;
 DO $guard$ BEGIN
- IF md5(pg_get_functiondef(to_regprocedure('public.tg_folio_sync_reservation_payment_status()'))) IS DISTINCT FROM 'ce2c9bbed195311a903704ecc2f6a5ff' THEN RAISE EXCEPTION 'Folio status definition differs; inspect before correction'; END IF;
+ IF md5(pg_get_functiondef(to_regprocedure('public.tg_folio_sync_reservation_payment_status()'))) IS DISTINCT FROM 'e7bd3b82509cc0f183e24ef5292bb6c6' THEN RAISE EXCEPTION 'Folio status definition differs; inspect before correction'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('public.folios') AND tgname='folio_sync_reservation_payment_status' AND tgenabled IN ('O','A') AND md5(pg_get_triggerdef(oid))='10f8dc9c5804c831bdf68731aede8505') THEN RAISE EXCEPTION 'Folio status trigger differs'; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.tg_folio_sync_reservation_payment_status()

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { payrollTotals, type PayrollComputationRow } from "@/lib/hr-payroll";
+import { runWorkflowBurst, workflowBurstEnabled, workflowBurstTimeoutMs } from "./fixtures/workflow-burst";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 const sql = readFileSync(
@@ -84,6 +85,17 @@ CREATE FUNCTION neo_gl_post(uuid,uuid,text,text,uuid,text,date,text,text,jsonb) 
   });
   afterEach(async()=>{await db.exec("ROLLBACK");});
   it("preserves existing owners and execute permissions on repeated installation",async()=>{expect(await acl()).toEqual(originalACL);});
+  if (workflowBurstEnabled) {
+    it("replays payroll posting in a local workflow burst", async () => {
+      await compute();
+      const first = await post();
+      expect(first).toMatchObject({ ok: true });
+      await runWorkflowBurst("payroll journal posting replay", async () => {
+        expect(await post()).toMatchObject({ duplicate_prevented: true, journal_id: first["journal_id"] });
+      });
+      expect(await query("SELECT count(*)::int AS count FROM journal_entries")).toEqual([{ count: 1 }]);
+    }, workflowBurstTimeoutMs);
+  }
   it("posts rounded components once and keeps the saved snapshot",async()=>{const row=(await compute())[0];expect(Number(row?.["gross_pay"])).toBe(117);expect(Number(row?.["net_pay"])).toBe(100);const first=await post(),repeat=await post();expect(first["ok"]).toBe(true);expect(repeat["duplicate_prevented"]).toBe(true);expect(repeat["journal_id"]).toBe(first["journal_id"]);expect((await query("SELECT count(*) n FROM journal_entries"))[0]?.["n"]).toBe(1);});
   it.each([['daily',2,20,40],['hourly',0.01,0.5,0.01]])("calculates %s pay with component rounding",async(frequency,rate,units,expected)=>{await query("UPDATE employee_compensation SET pay_frequency=$1,base_amount=$2",[frequency,rate]);await query("UPDATE payroll_input_records SET worked_days=$1,worked_hours=$1,deductions=0",[units]);expect(Number((await compute())[0]?.["base_pay"])).toBe(expected);await post();});
   it("preserves posted pay when compensation changes during or after posting",async()=>{await db.exec("SELECT set_config('test.mode','change-compensation',true)");await post();expect(Number((await compute())[0]?.["base_pay"])).toBe(100);await db.exec("UPDATE employee_compensation SET base_amount=2000");expect(Number((await compute())[0]?.["net_pay"])).toBe(100);});

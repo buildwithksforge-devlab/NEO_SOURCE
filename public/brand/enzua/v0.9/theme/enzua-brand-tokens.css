@@ -1,0 +1,5 @@
+/* Candidate Horizon U v1 — use these tokens, not local hex overrides */
+:root { color-scheme:light; --brand-black:#000000; --brand-carbon:#111111; --brand-cream:#FFF8E7; --brand-white:#FFFFFF; --brand-teal:#073F40; --brand-red:#E32636; --surface:#FFFFFF; --surface-raised:#FFF8E7; --text:#000000; --accent:#073F40; --on-accent:#FFFFFF; --focus:#073F40; --border:#767676; }
+:root[data-theme="dark"] {color-scheme:dark;--surface:#111111;--surface-raised:#202020;--text:#FFF8E7;--accent:#FFF8E7;--on-accent:#111111;--focus:#FFF8E7;--border:#888888;}
+/* Red is signature art and emphasis; test text/action combinations before use.
+   Functional status semantics are separate from brand accents. */

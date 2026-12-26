@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { guardedRpc } from "@/lib/rpc-guard";
+import { STAFF_READ_DEADLINE_MS, startupReadSignal, withStartupDeadline } from "@/lib/startup-deadline";
 import type { KitchenTicket } from "@/lib/kitchen-tickets";
 
 export const DISPLAY_TOKEN_STORAGE_KEY =
@@ -91,12 +92,14 @@ export function productionActions(status: string): string[] {
 
 export async function readSharedDisplay(
   token: string,
+  signal?: AbortSignal,
 ): Promise<SharedDisplaySnapshot> {
-  const { data, error } = await guardedRpc<SharedDisplaySnapshot>(
+  const { data, error } = await withStartupDeadline(guardedRpc<SharedDisplaySnapshot>(
     supabase,
     "neo_production_display_read",
     { _token: token },
-  );
+    undefined, undefined, startupReadSignal(signal, STAFF_READ_DEADLINE_MS),
+  ), STAFF_READ_DEADLINE_MS + 1_000);
 
   if (error) throw new Error(error.message);
 
@@ -133,10 +136,11 @@ export async function actOnSharedDisplay(
   return data;
 }
 
-export async function sharedDisplayEntry(token: string, pin?: string) {
-  const { data, error } = await guardedRpc<{ ready: boolean; message?: string }>(
+export async function sharedDisplayEntry(token: string, pin?: string, signal?: AbortSignal) {
+  const { data, error } = await withStartupDeadline(guardedRpc<{ ready: boolean; message?: string }>(
     supabase, "neo_production_display_entry", { _token: token, _pin: pin ?? null },
-  );
+    undefined, undefined, startupReadSignal(signal, STAFF_READ_DEADLINE_MS),
+  ), STAFF_READ_DEADLINE_MS + 1_000);
   if (error) throw new Error(error.message);
   return data;
 }

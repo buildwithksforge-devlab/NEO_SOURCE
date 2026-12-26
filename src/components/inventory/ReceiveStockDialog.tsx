@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { FormDialog } from "@/components/common/FormDialog";
 import { NeoDatePicker } from "@/components/common/DatePicker";
 import { Input } from "@/components/ui/input";
@@ -31,9 +31,10 @@ export function ReceiveStockDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
 }) {
-  const items = useStockItems();
-  const locations = useStockLocations();
+  const items = useStockItems(open);
+  const locations = useStockLocations(open);
   const apply = useApplyMovement();
+  const pendingMovement = useRef<{ payload: string; key: string } | null>(null);
 
   const [item, setItem] = useState("");
   const [itemSearch, setItemSearch] = useState("");
@@ -67,8 +68,10 @@ export function ReceiveStockDialog({
 
   const effectiveUnit = unit || unitOptions[0] || "";
   const qty = Number(quantity);
+  const cost = unitCost.trim() === "" ? null : Number(unitCost);
   const canSubmit =
-    Boolean(item) && Boolean(location) && Boolean(effectiveUnit) && Number.isFinite(qty) && qty > 0;
+    Boolean(item) && Boolean(location) && Boolean(effectiveUnit) && Number.isFinite(qty) && qty > 0
+    && (cost === null || (Number.isFinite(cost) && cost >= 0));
 
   const reset = () => {
     setItem("");
@@ -84,21 +87,28 @@ export function ReceiveStockDialog({
   };
 
   const submit = () => {
-    apply.mutate(
-      {
+    if (!canSubmit || apply.isPending) return;
+    const movement = {
         item,
         location,
         quantity: qty,
         unit: effectiveUnit,
         movementType: mode === "opening" ? "opening" : "receipt",
-        unitCost: unitCost.trim() === "" ? null : Number(unitCost),
+        unitCost: cost,
         reason: reference.trim() === "" ? null : reference.trim(),
         referenceType: mode === "opening" ? "opening-balance" : "direct-receipt",
         batchNumber: batchNumber.trim() === "" ? null : batchNumber.trim(),
         expiry: expiry === "" ? null : expiry,
-      },
+    };
+    const payload = JSON.stringify(movement);
+    if (pendingMovement.current?.payload !== payload) {
+      pendingMovement.current = { payload, key: crypto.randomUUID() };
+    }
+    apply.mutate(
+      { ...movement, idempotencyKey: pendingMovement.current.key },
       {
         onSuccess: () => {
+          pendingMovement.current = null;
           reset();
           onOpenChange(false);
         },
@@ -164,7 +174,7 @@ export function ReceiveStockDialog({
           <Label htmlFor="receive-store">Store</Label>
           <Select value={location} onValueChange={setLocation}>
             <SelectTrigger id="receive-store">
-              <SelectValue placeholder="Select a store" />
+              <SelectValue placeholder={locations.isLoading ? "Loading stores…" : "Select a store"} />
             </SelectTrigger>
             <SelectContent>
               {locationRows.map((r) => (
@@ -174,6 +184,7 @@ export function ReceiveStockDialog({
               ))}
             </SelectContent>
           </Select>
+          {locations.error ? <p className="text-xs text-destructive">Could not load stores.</p> : null}
         </div>
 
         <div className="grid gap-1.5">
@@ -226,7 +237,7 @@ export function ReceiveStockDialog({
         </div>
 
         <div className="grid gap-1.5">
-          <Label htmlFor="receive-cost">Unit cost</Label>
+          <Label htmlFor="receive-cost">Cost per {effectiveUnit || "unit"}</Label>
           <Input
             id="receive-cost"
             inputMode="decimal"
@@ -234,6 +245,9 @@ export function ReceiveStockDialog({
             onChange={(e) => setUnitCost(e.target.value)}
             placeholder="Leave blank to keep the current average cost"
           />
+          <p className="text-xs text-muted-foreground">
+            Enter the price for the selected unit. Stock and average cost are converted to {String(selected?.["base_unit"] ?? "the stock unit")} automatically.
+          </p>
         </div>
 
         <div className="grid gap-1.5">

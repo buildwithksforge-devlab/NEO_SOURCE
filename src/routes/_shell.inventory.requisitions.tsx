@@ -251,11 +251,15 @@ function StoresRequisitionsPage() {
     const totalIssued = lines.reduce((sum, line) => sum + num(line["quantity_issued"]), 0);
     const fullyIssued = totalRequested > 0 && totalIssued >= totalRequested;
 
-    const shortage = lines.some((line) => {
+    const shortage = availabilityQuery.isSuccess && lines.some((line) => {
       const itemId = str(line["stock_item_id"], "");
-      const onHand = itemId ? ((sourceStoreId ? availability.get(`${sourceStoreId}:${itemId}`) ?? 0 : 0)) : 0;
-      return outstandingOf(line) > onHand;
+      const onHand = sourceStoreId
+        ? (availability.get(`${sourceStoreId}:${itemId}`) ?? 0)
+        : storeOptions.reduce((total, store) => total + (availability.get(`${String(store["id"])}:${itemId}`) ?? 0), 0);
+      return num(line["quantity_requested"]) - num(line["quantity_issued"]) > onHand;
     });
+    const canSendShortage = mayIssue && shortage &&
+      (canIssue || status === "awaiting-stores" || status === "issued" || status === "received");
 
     const issueLines = lines
       .map((line) => {
@@ -492,7 +496,7 @@ function StoresRequisitionsPage() {
               ) : null}
             </InspectorSection>
           ) : null}
-          {canIssue ? (
+          {canIssue || canSendShortage ? (
             <InspectorSection title="Reason">
               <Textarea
                 rows={2}
@@ -610,22 +614,19 @@ function StoresRequisitionsPage() {
               >
                 Return with reason
               </Button>
-              {shortage ? (
-                <Button
-                  variant="outline"
-                  disabled={replenish.isPending || Boolean(requisition["purchase_request_id"])}
-                  onClick={() =>
-                    replenish.mutate({
-                      requisition,
-                      notes:
-                        reason.trim() || "Stock unavailable to fulfil a department requisition",
-                    })
-                  }
-                >
-                  Send shortage to Procurement
-                </Button>
-              ) : null}
             </>
+          ) : null}
+          {canSendShortage ? (
+            <Button
+              variant="outline"
+              disabled={replenish.isPending || Boolean(requisition["purchase_request_id"])}
+              onClick={() => replenish.mutate({
+                requisition,
+                notes: reason.trim() || "Stock unavailable to fulfil a department requisition",
+              })}
+            >
+              Send shortage to Procurement
+            </Button>
           ) : null}
         </>
       ),
